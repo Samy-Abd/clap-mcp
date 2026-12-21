@@ -1,0 +1,137 @@
+import assert from "node:assert/strict";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+const refractToken = "refract-fake-test-token";
+const httpToken = "http-fake-test-token";
+const authorization = `Bearer ${httpToken}`;
+const execFileAsync = promisify(execFile);
+
+test("serves search_library over authenticated Streamable HTTP", { timeout: 10000 }, async (t) => {
+  const child = spawn(process.execPath, ["--import", "./test/fixtures/refract-fetch.js", "src/http.js"], {
+    cwd: root,
+    env: {
+      ...process.env,
+      PORT: "0",
+      REFRACT_TOKEN: refractToken,
+      MCP_HTTP_TOKEN: httpToken,
+      REFRACT_TEST_SCENARIO: "search",
+    },
+    stdio: ["ignore", "ignore", "pipe"],
+  });
+  const closed = once(child, "close");
+  const client = new Client({ name: "refract-mcp-http-tests", version: "1.0.0" });
+  t.after(async () => {
+    try {
+      await client.close();
+    } finally {
+      child.kill();
+      await closed;
+    }
+  });
+
+  let diagnostics = "";
+  const listening = new Promise((resolve) => {
+    child.stderr.setEncoding("utf8").on("data", (chunk) => {
+      diagnostics += chunk;
+      const match = /Refract MCP HTTP listening on http:\/\/0\.0\.0\.0:(\d+)\/mcp\r?\n/.exec(diagnostics);
+      if (match) resolve(new URL(`http://127.0.0.1:${match[1]}/mcp`));
+    });
+  });
+  const endpoint = await Promise.race([
+    listening,
+    closed.then(([code, signal]) => {
+      throw new Error(`HTTP server stopped (${code ?? signal}): ${diagnostics}`);
+    }),
+    once(AbortSignal.timeout(5000), "abort").then(() => {
+      throw new Error(`HTTP server did not start: ${diagnostics}`);
+    }),
+  ]);
+
+  for (const { path = endpoint, method = "POST", headers, status } of [
+    { status: 401 },
+    { headers: { authorization: `Bearer ${refractToken}` }, status: 401 },
+    { headers: { authorization, origin: "https://example.test" }, status: 403 },
+    { method: "OPTIONS", headers: { origin: "https://example.test" }, status: 403 },
+    { path: new URL("/other", endpoint), headers: { authorization }, status: 404 },
+  ]) {
+    const response = await fetch(path, { method, headers, signal: t.signal });
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    if (status === 401) assert.equal(response.headers.get("www-authenticate"), "Bearer");
+    assert.equal(await response.text(), "");
+  }
+
+  const legacy = await fetch(endpoint, {
+    method: "POST",
+    headers: {
+      authorization,
+      accept: "application/json, text/event-stream",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: {
+        protocolVersion: "2025-03-26",
+        capabilities: {},
+        clientInfo: { name: "refract-mcp-legacy-tests", version: "1.0.0" },
+      },
+    }),
+    signal: t.signal,
+  });
+  assert.equal(legacy.status, 200);
+  assert.match(legacy.headers.get("cache-control") ?? "", /\bno-store\b/i);
+  assert.equal(legacy.headers.has("mcp-session-id"), false);
+  assert.match(legacy.headers.get("content-type") ?? "", /^text\/event-stream\b/i);
+  const initialization = (await legacy.text()).split(/\r?\n/).find((line) => line.startsWith("data: "));
+  assert.ok(initialization);
+  assert.equal(JSON.parse(initialization.slice("data: ".length)).result.protocolVersion, "2025-03-26");
+
+  const responseHeaders = [];
+  const transport = new StreamableHTTPClientTransport(endpoint, {
+    requestInit: { headers: { authorization } },
+    async fetch(input, options) {
+      const response = await fetch(input, options);
+      responseHeaders.push(response.headers);
+      return response;
+    },
+  });
+  await client.connect(transport);
+  const { tools } = await client.listTools();
+  assert.ok(tools.some(({ name }) => name === "search_library"));
+
+  const result = await client.callTool({ name: "search_library", arguments: { query: "ETE" } });
+  assert.ok(!result.isError, result.content[0]?.text);
+  assert.deepEqual(
+    result.structuredContent.data.map(({ ids, type, is_anime }) => [ids.refract, type, is_anime]),
+    [["m_a", "movie", false], ["s_a", "show", true]],
+  );
+  assert.ok(responseHeaders.length > 0);
+  for (const headers of responseHeaders) {
+    assert.match(headers.get("cache-control") ?? "", /\bno-store\b/i);
+    assert.equal(headers.has("mcp-session-id"), false);
+  }
+  const surfaced = diagnostics + JSON.stringify([tools, result, responseHeaders.map((headers) => [...headers])]);
+  assert.ok(!surfaced.includes(httpToken));
+  assert.ok(!surfaced.includes(refractToken));
+});
+
+test("refuses to start with a shared HTTP and Refract token", async () => {
+  await assert.rejects(execFileAsync(process.execPath, ["src/http.js"], {
+    cwd: root,
+    env: { ...process.env, PORT: "0", REFRACT_TOKEN: refractToken, MCP_HTTP_TOKEN: refractToken },
+    timeout: 5000,
+  }), (error) => {
+    assert.equal(error.code, 1);
+    assert.match(error.stderr, /MCP_HTTP_TOKEN.+REFRACT_TOKEN/);
+    assert.ok(!error.stderr.includes(refractToken));
+    return true;
+  });
+});

@@ -2,3 +2,6 @@
 /refract-mcp-mvp.md
 /AGENTS.md
 /refract-openapi.json
+/node_modules/
+.env
+.env.*
