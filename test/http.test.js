@@ -12,7 +12,7 @@ const httpToken = "http-fake-test-token";
 const authorization = `Bearer ${httpToken}`;
 const execFileAsync = promisify(execFile);
 
-test("serves Refract tools over authenticated Streamable HTTP", { timeout: 10000 }, async (t) => {
+async function connectServer(t, scenario) {
   const child = spawn(process.execPath, ["--import", "./test/fixtures/refract-fetch.js", "src/http.js"], {
     cwd: root,
     env: {
@@ -20,7 +20,7 @@ test("serves Refract tools over authenticated Streamable HTTP", { timeout: 10000
       PORT: "0",
       REFRACT_TOKEN: refractToken,
       MCP_HTTP_TOKEN: httpToken,
-      REFRACT_TEST_SCENARIO: "search-and-library",
+      REFRACT_TEST_SCENARIO: scenario,
     },
     stdio: ["ignore", "ignore", "pipe"],
   });
@@ -53,6 +53,12 @@ test("serves Refract tools over authenticated Streamable HTTP", { timeout: 10000
     }),
   ]);
 
+  return { client, endpoint, get diagnostics() { return diagnostics; } };
+}
+
+test("serves Refract tools over authenticated Streamable HTTP", { timeout: 10000 }, async (t) => {
+  const server = await connectServer(t, "search-and-library");
+  const { client, endpoint } = server;
   for (const { path = endpoint, method = "POST", headers, status } of [
     { status: 401 },
     { headers: { authorization: `Bearer ${refractToken}` }, status: 401 },
@@ -119,6 +125,7 @@ test("serves Refract tools over authenticated Streamable HTTP", { timeout: 10000
   assert.ok(tools.some(({ name }) => name === "set_rating"));
   assert.ok(tools.some(({ name }) => name === "set_status"));
   assert.ok(tools.some(({ name }) => name === "set_watchlist"));
+  assert.ok(tools.some(({ name }) => name === "remove_from_library"));
 
   const result = await client.callTool({ name: "search_library", arguments: { query: "ETE" } });
   assert.ok(!result.isError, result.content[0]?.text);
@@ -314,7 +321,7 @@ test("serves Refract tools over authenticated Streamable HTTP", { timeout: 10000
     assert.match(headers.get("cache-control") ?? "", /\bno-store\b/i);
     assert.equal(headers.has("mcp-session-id"), false);
   }
-  const surfaced = diagnostics + JSON.stringify([
+  const surfaced = server.diagnostics + JSON.stringify([
     tools, result, invalidLibrary, library, entry, history, invalidHistory, upNext, watchlist, stats, analytics, ratings, loggedMovie, loggedEpisode,
     setEpisodeRating, setMovieStatus, addedToWatchlist, watchlistPreview, removedFromWatchlist, calendar,
     responseHeaders.map((headers) => [...headers]),
@@ -322,6 +329,48 @@ test("serves Refract tools over authenticated Streamable HTTP", { timeout: 10000
   assert.ok(!surfaced.includes(httpToken));
   assert.ok(!surfaced.includes(refractToken));
 });
+
+test("confirms remove_from_library across separate authenticated Streamable HTTP requests",
+  { timeout: 10000 }, async (t) => {
+    const { client, endpoint } = await connectServer(t, "remove-from-library-http");
+    await client.connect(new StreamableHTTPClientTransport(endpoint, {
+      requestInit: { headers: { authorization } },
+    }));
+
+    const id = "m_remove";
+    async function remove(args) {
+      const result = await client.callTool({ name: "remove_from_library", arguments: { id, ...args } });
+      assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
+      assert.ok(!JSON.stringify(result).includes(refractToken));
+      assert.ok(!JSON.stringify(result).includes(httpToken));
+      return result;
+    }
+
+    const missing = await remove({ confirm: true });
+    assert.equal(missing.isError, true);
+    assert.equal(missing.structuredContent.code, "INVALID_CONFIRMATION");
+
+    const preview = await remove({});
+    assert.ok(!preview.isError, preview.content[0].text);
+    const { confirmation_id, confirmation_required, message } = preview.structuredContent.data;
+    assert.equal(preview.structuredContent.data.id, id);
+    assert.equal(confirmation_required, true);
+    assert.match(confirmation_id, /^.{1,64}$/);
+    assert.match(message, /m_remove.*irréversible/);
+
+    const before = await client.callTool({ name: "get_stats", arguments: {} });
+    assert.ok(!before.isError, before.content[0].text);
+    const confirmed = { confirm: true, confirmation_id };
+    const removed = await remove(confirmed);
+    assert.ok(!removed.isError, removed.content[0].text);
+    assert.deepEqual(removed.structuredContent, { data: { id, in_library: false } });
+
+    const replay = await remove(confirmed);
+    assert.equal(replay.isError, true);
+    assert.equal(replay.structuredContent.code, "INVALID_CONFIRMATION");
+    const after = await client.callTool({ name: "get_stats", arguments: {} });
+    assert.ok(!after.isError, after.content[0].text);
+  });
 
 test("refuses to start with a shared HTTP and Refract token", async () => {
   await assert.rejects(execFileAsync(process.execPath, ["src/http.js"], {

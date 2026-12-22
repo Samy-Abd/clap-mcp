@@ -301,6 +301,14 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
       return item;
     },
 
+    async removeFromLibrary(id, { signal } = {}) {
+      validateWorkId(id);
+      await fetchJson(`${LIBRARY_URL}/${id}`, signal, "library", {
+        method: "DELETE",
+        successStatuses: [204],
+      });
+    },
+
     async setStatus(id, { status, signal } = {}) {
       validateWorkId(id);
       if (!LIBRARY_STATUSES.includes(status)) {

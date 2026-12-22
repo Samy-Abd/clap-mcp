@@ -1,6 +1,6 @@
 # Refract MCP
 
-Serveur MCP pour rechercher et consulter les films, séries et animes de votre bibliothèque Refract, modifier leur statut, consulter leur historique, enregistrer vos visionnages, attribuer des notes et gérer votre liste à voir. Il fonctionne en local via stdio ou à distance via Streamable HTTP.
+Serveur MCP pour rechercher et consulter les films, séries et animes de votre bibliothèque Refract, modifier leur statut, consulter leur historique, enregistrer vos visionnages, attribuer des notes, gérer votre liste à voir et retirer une œuvre de votre bibliothèque. Il fonctionne en local via stdio ou à distance via Streamable HTTP.
 
 ## Installation
 
@@ -10,7 +10,7 @@ Node.js 20 ou plus récent est requis.
 npm ci
 ```
 
-Pour les deux transports, définissez `REFRACT_TOKEN` dans l’environnement du serveur avec une clé personnelle ou un jeton OAuth Refract. Les outils de consultation de la bibliothèque, dont `get_watchlist`, utilisent `library:read`. Ajoutez `ratings:read` pour `get_library_entry` et `get_ratings`, `history:read` pour `get_history`, `get_up_next`, `get_stats` et `get_analytics`, `history:write` pour `log_watch`, `ratings:write` pour `set_rating` et `library:write` pour `set_status` et `set_watchlist`. Gardez les jetons hors du dépôt et des journaux. [Authentification Refract](https://getrefract.app/developers/authentication)
+Pour les deux transports, définissez `REFRACT_TOKEN` dans l’environnement du serveur avec une clé personnelle ou un jeton OAuth Refract. Les outils de consultation de la bibliothèque, dont `get_watchlist`, utilisent `library:read`. Ajoutez `ratings:read` pour `get_library_entry` et `get_ratings`, `history:read` pour `get_history`, `get_up_next`, `get_stats` et `get_analytics`, `history:write` pour `log_watch`, `ratings:write` pour `set_rating` et `library:write` pour `set_status` et `set_watchlist`. Pour confirmer une suppression avec `remove_from_library`, il faut les trois scopes `library:write`, `history:write` et `ratings:write`. Gardez les jetons hors du dépôt et des journaux. [Authentification Refract](https://getrefract.app/developers/authentication)
 
 ### Stdio
 
@@ -28,7 +28,7 @@ Démarrez le serveur avec `npm run start:http`. Quand `PORT` est absent, il éco
 
 Configurez votre client en Streamable HTTP avec l’URL `http://127.0.0.1:8080/mcp` en local ou l’URL HTTPS de votre hébergement suivie de `/mcp`. Le client envoie `Authorization: Bearer <MCP_HTTP_TOKEN>` à chaque requête. Toute personne qui détient ce jeton peut utiliser les outils de lecture et d’écriture permis par les scopes de `REFRACT_TOKEN`.
 
-Le serveur HTTP est sans état et émet `Cache-Control: no-store`. Il renvoie `404` pour un chemin autre que `/mcp`, `403` si l’en-tête `Origin` est présent et `401` si l’authentification Bearer manque ou échoue.
+Le transport HTTP fonctionne sans session MCP et émet `Cache-Control: no-store`. Il renvoie `404` pour un chemin autre que `/mcp`, `403` si l’en-tête `Origin` est présent et `401` si l’authentification Bearer manque ou échoue. En cas de déploiement avec plusieurs répliques, acheminez l’aperçu et la confirmation de [`remove_from_library`](#outil-remove_from_library) vers le même processus serveur, qui conserve l’aperçu en mémoire.
 
 ## Déploiement HTTP
 
@@ -522,14 +522,66 @@ Le résultat structuré est `{ start, end, timezone, data }`, également fourni 
 
 Les arguments invalides produisent une erreur de validation MCP. `401 INVALID_TOKEN` signale un jeton Refract invalide et `403 INSUFFICIENT_SCOPE` un scope manquant. Les erreurs Refract sont signalées par `isError` avec leur `code` et, si disponibles, `request_id` et `retry_after_seconds`. Une réponse invalide produit `INVALID_RESPONSE`. Sur `429 RATE_LIMITED`, le serveur respecte `Retry-After` et rejoue la requête une seule fois si le délai est un entier d’au plus 60 secondes. [Contrat OpenAPI Refract](https://getrefract.app/v1/openapi.json)
 
+## Outil `remove_from_library`
+
+Retirez un film, une série ou un anime de votre bibliothèque Refract. Ce retrait efface de façon irréversible son statut, ses visionnages (y compris les épisodes vus et les séances), sa note et sa critique. Une fois le retrait confirmé, l’outil appelle `DELETE /v1/library/{id}` sans corps avec les trois scopes `library:write`, `history:write` et `ratings:write`. [Suppressions dans l’API Refract](https://getrefract.app/developers/writing#removing)
+
+| Paramètre | Valeurs et défaut |
+| --- | --- |
+| `id` | Requis. `ids.refract` de l’œuvre, de 1 à 64 caractères parmi `A-Z`, `a-z`, `0-9`, `_` et `-`. |
+| `confirm` | Booléen facultatif, `false` par défaut. Utilisez `true` uniquement après l’accord explicite de l’utilisateur. |
+| `confirmation_id` | Chaîne d’au plus 64 caractères, sans valeur par défaut. Facultative dans le schéma, elle est requise avec `confirm: true` et doit reprendre la valeur renvoyée par l’aperçu pour le même `id`. |
+
+Après l’initialisation MCP, commencez par demander un aperçu. Les deux exemples fonctionnent sur stdio et Streamable HTTP. Remplacez `m_remove` par le `ids.refract` de l’œuvre dans les deux appels. L’aperçu est calculé localement, sans requête Refract ni scope de lecture requis.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 18,
+  "method": "tools/call",
+  "params": {
+    "name": "remove_from_library",
+    "arguments": { "id": "m_remove" }
+  }
+}
+```
+
+Le résultat est `{ data: { id, confirmation_required: true, confirmation_id, message } }` dans `structuredContent`, avec une copie dans `content[0].text` au format JSON. Présentez à l’utilisateur l’œuvre visée et les effets décrits dans `message`, puis demandez-lui de confirmer explicitement le retrait. Une fois son accord obtenu, envoyez l’appel suivant avec le même `id`, en remplaçant `REMPLACER_PAR_LE_CONFIRMATION_ID_DE_L_APERCU` par la valeur de `structuredContent.data.confirmation_id`.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 19,
+  "method": "tools/call",
+  "params": {
+    "name": "remove_from_library",
+    "arguments": {
+      "id": "m_remove",
+      "confirm": true,
+      "confirmation_id": "REMPLACER_PAR_LE_CONFIRMATION_ID_DE_L_APERCU"
+    }
+  }
+}
+```
+
+Le `DELETE` Refract est idempotent. Il répond `204` sans corps, y compris si l’œuvre est déjà absente. L’outil renvoie alors `{ "data": { "id": "m_remove", "in_library": false } }` dans `structuredContent` et dans le texte JSON. Côté MCP, chaque aperçu est utilisable une seule fois et est consommé avant l’envoi à Refract.
+
+L’aperçu expire après 10 minutes et reste en mémoire dans le processus qui l’a créé. Au-delà de 256 confirmations en attente, le plus ancien aperçu est évincé. Demandez un nouvel aperçu et un nouvel accord explicite après une expiration, une éviction ou un redémarrage, ainsi que pour réessayer après une erreur de suppression.
+
+Les arguments inconnus ou invalides déclenchent une erreur de validation MCP. Une confirmation absente, invalide, expirée ou déjà utilisée donne `isError` et `code: "INVALID_CONFIRMATION"`. Les erreurs Refract donnent aussi `isError`, avec leur `code` et, lorsqu’ils sont disponibles, `request_id` et `retry_after_seconds`. Les cas courants incluent `401 INVALID_TOKEN`, `403 INSUFFICIENT_SCOPE`, `404 NOT_FOUND`, `409 CONFLICT`, `422 WRITE_REFUSED` et `429 RATE_LIMITED`. Une réponse de succès hors contrat produit `INVALID_RESPONSE` et un problème de connexion produit `NETWORK_ERROR`. [Erreurs Refract](https://getrefract.app/developers/errors)
+
+Sur `429 RATE_LIMITED`, le serveur suit `Retry-After` et rejoue le même `DELETE` une seule fois si l’en-tête indique un délai entier de 0 à 60 secondes. Si le délai est absent, invalide ou supérieur à 60 secondes, ou si la reprise échoue, l’erreur est renvoyée. [Limites de l’API Refract](https://getrefract.app/developers/rate-limits)
+
 ## Vérification
 
 ```sh
 npm test
 ```
 
-Les 70 tests passent sous Windows avec Node.js 26.15.0 et des réponses Refract simulées, dont 10 tests stdio dédiés à `get_analytics` et un appel couvert par l’intégration Streamable HTTP. Ils exercent les points d’entrée MCP stdio et HTTP, l’authentification HTTP, la validation, la pagination, le tri, les lectures et les écritures. Le déploiement sur Railway ou Cloud Run et les appels avec un compte Refract authentifié restent à vérifier en conditions réelles. Ces vérifications pourront confirmer la création et la mise à jour des notes et leur visibilité pour `set_rating`, l’ajout à la liste à voir et l’enregistrement du premier visionnage d’un film passé à `completed` pour `set_status`, la lecture des prochains épisodes, des statistiques et des analyses avec `history:read` pour `get_up_next`, `get_stats` et `get_analytics`, et la lecture de la liste à voir avec `library:read` pour `get_watchlist`.
+Les 76 tests passent sous Windows avec Node.js 26.15.0 et des réponses Refract simulées, dont 10 tests stdio dédiés à `get_analytics` et un appel couvert par l’intégration Streamable HTTP. Ils exercent les points d’entrée MCP stdio et HTTP, l’authentification HTTP, la validation, la pagination, le tri, les lectures et les écritures. Le déploiement sur Railway ou Cloud Run et les appels avec un compte Refract authentifié restent à vérifier en conditions réelles. Ces vérifications pourront confirmer la création et la mise à jour des notes et leur visibilité pour `set_rating`, l’ajout à la liste à voir et l’enregistrement du premier visionnage d’un film passé à `completed` pour `set_status`, la lecture des prochains épisodes, des statistiques et des analyses avec `history:read` pour `get_up_next`, `get_stats` et `get_analytics`, et la lecture de la liste à voir avec `library:read` pour `get_watchlist`.
 
 `get_calendar` est couvert par quatre tests stdio et par un appel dans le test d’intégration Streamable HTTP. La lecture réelle et les valeurs par défaut restent à vérifier avec un compte authentifié disposant de `library:read`.
 
-`set_watchlist` est couvert par quatre tests stdio dédiés et par un scénario du test d’intégration Streamable HTTP (le fichier HTTP contient deux tests au total). Ces vérifications utilisent des réponses Refract simulées. L’ajout, le retrait confirmé, son idempotence et les refus `IN_LIBRARY` restent à vérifier avec un compte authentifié disposant de `library:write`.
+`set_watchlist` est couvert par quatre tests stdio dédiés et par un scénario du test d’intégration Streamable HTTP. Ces vérifications utilisent des réponses Refract simulées. L’ajout, le retrait confirmé, son idempotence et les refus `IN_LIBRARY` restent à vérifier avec un compte authentifié disposant de `library:write`.
+
+`remove_from_library` est couvert par cinq tests stdio et un test Streamable HTTP dédiés. La suppression et ses effets irréversibles restent à vérifier avec un compte Refract authentifié disposant des trois scopes d’écriture, après accord explicite sur l’aperçu de l’œuvre choisie.
