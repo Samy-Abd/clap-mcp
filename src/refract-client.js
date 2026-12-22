@@ -6,6 +6,7 @@ const RATINGS_URL = "https://getrefract.app/v1/ratings";
 const HISTORY_URL = "https://getrefract.app/v1/history";
 const UP_NEXT_URL = "https://getrefract.app/v1/up-next";
 const WATCHLIST_URL = "https://getrefract.app/v1/watchlist";
+const STATS_URL = "https://getrefract.app/v1/stats";
 const PAGE_LIMIT = 200;
 const UP_NEXT_PAGE_LIMIT = 50;
 const MAX_RETRY_WAIT_SECONDS = 60;
@@ -242,6 +243,14 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
       if (type !== undefined) url.searchParams.set("type", type);
       if (anime !== undefined) url.searchParams.set("anime", String(anime));
       yield* cursorPages(url, signal, "watchlist", { rejectToken: true });
+    },
+
+    async stats({ signal } = {}) {
+      const body = await fetchJson(STATS_URL, signal, "stats");
+      if (JSON.stringify(body)?.includes(tokenInJson)) {
+        throw protocolError("Refract returned an invalid stats response.");
+      }
+      return body;
     },
 
     async libraryEntry(id, { signal } = {}) {

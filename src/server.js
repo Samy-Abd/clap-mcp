@@ -3,6 +3,7 @@ import { registerGetHistory } from './get-history.js';
 import { registerGetLibrary } from './get-library.js';
 import { registerGetLibraryEntry } from './get-library-entry.js';
 import { registerGetRatings } from './get-ratings.js';
+import { registerGetStats } from './get-stats.js';
 import { registerGetUpNext } from './get-up-next.js';
 import { registerGetWatchlist } from './get-watchlist.js';
 import { registerLogWatch } from './log-watch.js';
@@ -26,6 +27,7 @@ export function createServerFactory(token) {
     registerLogWatch(server, client);
     registerSetRating(server, client);
     registerSetStatus(server, client);
+    registerGetStats(server, client);
     return server;
   };
 }

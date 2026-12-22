@@ -368,10 +368,45 @@ Le serveur demande jusqu’à 200 entrées par page et suit automatiquement les 
 
 Sur `429 RATE_LIMITED`, le serveur suit `Retry-After` et rejoue une seule fois la même page si le délai indiqué est un entier d’au plus 60 secondes. Sinon, il renvoie l’erreur. [Limites de l’API Refract](https://getrefract.app/developers/rate-limits)
 
+## Outil `get_stats`
+
+Consultez les statistiques générales de votre profil. L’outil appelle `GET /v1/stats` avec le scope `history:read`. Cette lecture est sans pagination et ne demande aucune confirmation. L’outil n’accepte aucun paramètre requis ou facultatif. Envoyez `arguments: {}` dans l’appel MCP. [Changelog Refract](https://getrefract.app/developers/changelog#2026-10-30) · [Contrat OpenAPI Refract](https://getrefract.app/v1/openapi.json)
+
+Après l’initialisation MCP, utilisez le même appel sur stdio ou Streamable HTTP.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 12,
+  "method": "tools/call",
+  "params": {
+    "name": "get_stats",
+    "arguments": {}
+  }
+}
+```
+
+Le résultat fournit les agrégats calculés par Refract dans `structuredContent.data` et une copie de l’enveloppe `{ data }` dans le contenu texte JSON.
+
+| Champ dans `data` | Signification |
+| --- | --- |
+| `watch_time` | Temps de visionnage en minutes, revisionnages compris et hors temps de jeu, au total (`total_minutes`) et par catégorie (`shows_minutes`, `anime_minutes`, `movies_minutes`). |
+| `shows`, `anime` | Nombre de titres (`titles`) et d’épisodes vus (`episodes_watched`), respectivement pour les séries hors anime et les animes. |
+| `movies.watched` | Nombre de films vus au moins une fois. |
+| `streak` | Série de jours d’activité fournie par Refract dans le fuseau du membre. `current_days` donne la durée en cours (0 après une interruption), `longest_days` la meilleure durée et `active_today` indique si une activité a été comptée aujourd’hui. |
+| `computed_at` | Date et heure du dernier calcul du temps de visionnage en UTC (RFC 3339), ou `null`. |
+| `refreshing` | `true` si Refract comptabilise encore un changement récent. Relancez l’appel après environ une minute pour lire les chiffres actualisés. |
+
+L’outil écarte le bloc `games` et les champs inconnus de la réponse Refract. [Contrat OpenAPI Refract](https://getrefract.app/v1/openapi.json)
+
+Un argument inconnu déclenche une erreur de validation MCP. Les erreurs Refract sont signalées par `isError` avec leur `code` et, lorsqu’ils sont disponibles, `request_id` et `retry_after_seconds`. Les cas courants incluent `401 INVALID_TOKEN`, `403 INSUFFICIENT_SCOPE` et `429 RATE_LIMITED`. Une réponse qui ne respecte pas le schéma des champs retournés produit `INVALID_RESPONSE`. Un problème de connexion produit `NETWORK_ERROR`. [Erreurs Refract](https://getrefract.app/developers/errors)
+
+Sur `429 RATE_LIMITED`, le serveur suit `Retry-After` et rejoue la requête une seule fois si l’en-tête indique un délai entier d’au plus 60 secondes. Si le délai est absent, invalide ou supérieur à 60 secondes, ou si la reprise échoue, l’erreur est renvoyée. [Limites de l’API Refract](https://getrefract.app/developers/rate-limits)
+
 ## Vérification
 
 ```sh
 npm test
 ```
 
-Les 46 tests passent sous Windows avec Node.js 26.15.0 lors d’une exécution en série des fichiers du script `npm test`, avec des réponses Refract simulées. Ils exercent les points d’entrée MCP stdio et HTTP, l’authentification HTTP, la validation, la pagination, le tri, les lectures et les écritures. Le déploiement sur Railway ou Cloud Run et les appels avec un compte Refract authentifié restent à vérifier en conditions réelles. Ces vérifications pourront confirmer la création et la mise à jour des notes et leur visibilité pour `set_rating`, l’ajout à la liste à voir et l’enregistrement du premier visionnage d’un film passé à `completed` pour `set_status`, la lecture des prochains épisodes avec `history:read` pour `get_up_next` et la lecture de la liste à voir avec `library:read` pour `get_watchlist`.
+Les 52 tests passent sous Windows avec Node.js 26.15.0 et des réponses Refract simulées. Ils exercent les points d’entrée MCP stdio et HTTP, l’authentification HTTP, la validation, la pagination, le tri, les lectures et les écritures. Le déploiement sur Railway ou Cloud Run et les appels avec un compte Refract authentifié restent à vérifier en conditions réelles. Ces vérifications pourront confirmer la création et la mise à jour des notes et leur visibilité pour `set_rating`, l’ajout à la liste à voir et l’enregistrement du premier visionnage d’un film passé à `completed` pour `set_status`, la lecture des prochains épisodes et des statistiques avec `history:read` pour `get_up_next` et `get_stats`, et la lecture de la liste à voir avec `library:read` pour `get_watchlist`.

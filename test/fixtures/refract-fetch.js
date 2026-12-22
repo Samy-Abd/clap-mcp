@@ -551,12 +551,33 @@ function history(url, collection) {
   }]);
 }
 
+function stats(url, options) {
+  assert.equal(url.href, "https://getrefract.app/v1/stats");
+  assert.equal(options.method, "GET");
+  assert.equal(options.body, undefined);
+  calls += 1;
+  if (scenario === "stats-retry" && calls === 1) return problem(429, "RATE_LIMITED", "stats/retry", { "retry-after": "0" });
+  if (scenario === "stats-rate-limited") return problem(429, "RATE_LIMITED", "stats/429", { "retry-after": "61" });
+  if (scenario === "stats-scope-error") return problem(403, "INSUFFICIENT_SCOPE", "stats/403");
+  const body = {
+    watch_time: { total_minutes: 300, shows_minutes: 100, anime_minutes: 80, movies_minutes: 120, extra: 7 },
+    shows: { titles: 2, episodes_watched: 4 }, anime: { titles: 1, episodes_watched: 2 },
+    movies: { watched: 1 }, streak: { current_days: 3, longest_days: 9, active_today: true },
+    computed_at: scenario === "stats-null" ? null : timestamp, refreshing: true,
+    games: { play_minutes: 123, played: 4, finished: 1 }, extra: "ignored",
+  };
+  if (scenario === "stats-invalid") body.movies.watched = "one";
+  if (scenario === "stats-reflected") body.extra = token;
+  return Response.json(body);
+}
+
 globalThis.fetch = async (input, options) => {
   const url = new URL(input);
   const headers = new Headers(options.headers);
   assert.equal(url.origin, "https://getrefract.app");
   assert.equal(options.redirect, "error");
   assert.ok(headers.get("authorization") === `Bearer ${token}`);
+  if (url.pathname === "/v1/stats") return stats(url, options);
   if (url.pathname === "/v1/watchlist") return watchlist(url, options, headers);
   assert.ok(!scenario?.startsWith("watchlist-"));
   if (url.pathname === "/v1/up-next") return upNext(url, options, headers);

@@ -112,6 +112,7 @@ test("serves Refract tools over authenticated Streamable HTTP", { timeout: 10000
   assert.ok(tools.some(({ name }) => name === "get_up_next"));
   assert.ok(tools.some(({ name }) => name === "get_watchlist"));
   assert.ok(tools.some(({ name }) => name === "get_ratings"));
+  assert.ok(tools.some(({ name }) => name === "get_stats"));
   assert.ok(tools.some(({ name }) => name === "log_watch"));
   assert.ok(tools.some(({ name }) => name === "set_rating"));
   assert.ok(tools.some(({ name }) => name === "set_status"));
@@ -182,6 +183,13 @@ test("serves Refract tools over authenticated Streamable HTTP", { timeout: 10000
     ids.refract, type, status, is_anime,
   ]), [["s_series", "show", "planned", false]]);
 
+  const stats = await client.callTool({ name: "get_stats", arguments: {} });
+  assert.ok(!stats.isError, stats.content[0]?.text);
+  assert.deepEqual(JSON.parse(stats.content[0].text), stats.structuredContent);
+  assert.equal(stats.structuredContent.data.watch_time.total_minutes, 300);
+  assert.equal(stats.structuredContent.data.refreshing, true);
+  assert.equal("games" in stats.structuredContent.data, false);
+
   const ratings = await client.callTool({ name: "get_ratings", arguments: { target: "episode" } });
   assert.ok(!ratings.isError, ratings.content[0]?.text);
   assert.deepEqual(JSON.parse(ratings.content[0].text), ratings.structuredContent);
@@ -242,7 +250,7 @@ test("serves Refract tools over authenticated Streamable HTTP", { timeout: 10000
     assert.equal(headers.has("mcp-session-id"), false);
   }
   const surfaced = diagnostics + JSON.stringify([
-    tools, result, invalidLibrary, library, entry, history, invalidHistory, upNext, watchlist, ratings, loggedMovie, loggedEpisode,
+    tools, result, invalidLibrary, library, entry, history, invalidHistory, upNext, watchlist, stats, ratings, loggedMovie, loggedEpisode,
     setEpisodeRating, setMovieStatus,
     responseHeaders.map((headers) => [...headers]),
   ]);
