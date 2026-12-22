@@ -12,7 +12,7 @@ const httpToken = "http-fake-test-token";
 const authorization = `Bearer ${httpToken}`;
 const execFileAsync = promisify(execFile);
 
-test("serves search_library over authenticated Streamable HTTP", { timeout: 10000 }, async (t) => {
+test("serves library tools over authenticated Streamable HTTP", { timeout: 10000 }, async (t) => {
   const child = spawn(process.execPath, ["--import", "./test/fixtures/refract-fetch.js", "src/http.js"], {
     cwd: root,
     env: {
@@ -20,7 +20,7 @@ test("serves search_library over authenticated Streamable HTTP", { timeout: 1000
       PORT: "0",
       REFRACT_TOKEN: refractToken,
       MCP_HTTP_TOKEN: httpToken,
-      REFRACT_TEST_SCENARIO: "search",
+      REFRACT_TEST_SCENARIO: "search-and-library",
     },
     stdio: ["ignore", "ignore", "pipe"],
   });
@@ -106,6 +106,7 @@ test("serves search_library over authenticated Streamable HTTP", { timeout: 1000
   await client.connect(transport);
   const { tools } = await client.listTools();
   assert.ok(tools.some(({ name }) => name === "search_library"));
+  assert.ok(tools.some(({ name }) => name === "get_library"));
 
   const result = await client.callTool({ name: "search_library", arguments: { query: "ETE" } });
   assert.ok(!result.isError, result.content[0]?.text);
@@ -113,12 +114,23 @@ test("serves search_library over authenticated Streamable HTTP", { timeout: 1000
     result.structuredContent.data.map(({ ids, type, is_anime }) => [ids.refract, type, is_anime]),
     [["m_a", "movie", false], ["s_a", "show", true]],
   );
+  const invalidLibrary = await client.callTool({ name: "get_library", arguments: { anime: "true" } });
+  assert.equal(invalidLibrary.isError, true);
+  const library = await client.callTool({ name: "get_library", arguments: { type: "show", anime: true } });
+  assert.ok(!library.isError, library.content[0]?.text);
+  assert.deepEqual(JSON.parse(library.content[0].text), library.structuredContent);
+  assert.deepEqual(
+    library.structuredContent.data.map(({ ids, type, is_anime }) => [ids.refract, type, is_anime]),
+    [["s_a", "show", true]],
+  );
   assert.ok(responseHeaders.length > 0);
   for (const headers of responseHeaders) {
     assert.match(headers.get("cache-control") ?? "", /\bno-store\b/i);
     assert.equal(headers.has("mcp-session-id"), false);
   }
-  const surfaced = diagnostics + JSON.stringify([tools, result, responseHeaders.map((headers) => [...headers])]);
+  const surfaced = diagnostics + JSON.stringify([
+    tools, result, invalidLibrary, library, responseHeaders.map((headers) => [...headers]),
+  ]);
   assert.ok(!surfaced.includes(httpToken));
   assert.ok(!surfaced.includes(refractToken));
 });

@@ -95,10 +95,13 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
   }
 
   return {
-    async *libraryPages({ signal } = {}) {
+    async *libraryPages({ type, status, anime, revisiting, signal } = {}) {
       const seenCursors = new Set();
       const url = new URL(LIBRARY_URL);
       url.searchParams.set("limit", String(PAGE_LIMIT));
+      for (const [name, value] of Object.entries({ type, status, anime, revisiting })) {
+        if (value !== undefined) url.searchParams.set(name, String(value));
+      }
 
       for (;;) {
         const page = await fetchPage(url.href, signal);

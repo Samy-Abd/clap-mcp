@@ -1,24 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
-import { Client } from "@modelcontextprotocol/client";
-import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
-
-const token = "refract-fake-test-token";
-const root = fileURLToPath(new URL("../", import.meta.url));
-
-async function connect(t, scenario) {
-  const client = new Client({ name: "refract-mcp-tests", version: "1.0.0" });
-  t.after(() => client.close());
-  await client.connect(new StdioClientTransport({
-    command: process.execPath,
-    args: ["--import", "./test/fixtures/refract-fetch.js", "src/index.js"],
-    cwd: root,
-    env: { REFRACT_TOKEN: token, REFRACT_TEST_SCENARIO: scenario },
-    stderr: "ignore",
-  }));
-  return client;
-}
+import { connect, token } from "./fixtures/stdio-client.js";
 
 test("publishes search_library and matches both title fields across pages and a retry", { timeout: 10000 }, async (t) => {
   const client = await connect(t, "search");

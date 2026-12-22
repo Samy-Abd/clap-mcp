@@ -1,22 +1,10 @@
 import * as z from 'zod/v4';
-import { RefractError } from './refract-client.js';
+import { refractErrorResponse } from './tool-response.js';
 
 const normalize = (value) =>
   typeof value === 'string'
     ? value.normalize('NFD').replace(/([\p{Script=Latin}])\p{M}+/gu, '$1').toLowerCase().trim()
     : '';
-
-function safeError(error) {
-  if (!(error instanceof RefractError)) return { code: 'REFRACT_ERROR' };
-  const result = {
-    code: error.code ?? 'REFRACT_ERROR',
-  };
-  if (typeof error?.requestId === 'string') result.request_id = error.requestId;
-  if (Number.isFinite(error?.retryAfterSeconds) && error.retryAfterSeconds >= 0) {
-    result.retry_after_seconds = error.retryAfterSeconds;
-  }
-  return result;
-}
 
 export function registerSearchLibrary(server, client) {
   server.registerTool(
@@ -53,8 +41,7 @@ export function registerSearchLibrary(server, client) {
           }
         }
       } catch (error) {
-        const output = safeError(error);
-        return { isError: true, structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };
+        return refractErrorResponse(error);
       }
 
       const output = { data };

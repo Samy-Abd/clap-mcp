@@ -1,6 +1,6 @@
 # Refract MCP
 
-Serveur MCP pour rechercher par titre les films, séries et animes de votre bibliothèque Refract. Il fonctionne en local via stdio ou à distance via Streamable HTTP.
+Serveur MCP pour rechercher et consulter les films, séries et animes de votre bibliothèque Refract. Il fonctionne en local via stdio ou à distance via Streamable HTTP.
 
 ## Installation
 
@@ -76,10 +76,45 @@ Si aucun titre ne correspond, `data` est vide et `message` invite à fournir un 
 
 Les erreurs d’appel sont signalées par `isError`. Un jeton Refract invalide peut produire `INVALID_TOKEN` (`401`) et un scope manquant `INSUFFICIENT_SCOPE` (`403`). En cas de `429 RATE_LIMITED`, le serveur réessaie une fois par page si `Retry-After` indique au plus 60 secondes. Les erreurs de lecture renvoient un `code` et, quand disponibles, `request_id` et `retry_after_seconds`. `NETWORK_ERROR`, `REQUEST_CANCELLED` et `INVALID_RESPONSE` signalent respectivement un problème de connexion à Refract, une annulation et une page ou une pagination invalide. [Limites de l’API Refract](https://getrefract.app/developers/rate-limits)
 
+## Outil `get_library`
+
+Cet outil consulte la bibliothèque personnelle avec `GET /v1/library` et le scope `library:read`. Il est en lecture seule et ne demande aucune confirmation. Les animes sont des films ou des séries signalés par `is_anime`. [Contrat OpenAPI Refract](https://getrefract.app/v1/openapi.json)
+
+Tous les paramètres sont facultatifs.
+
+| Paramètre | Valeurs et défaut |
+| --- | --- |
+| `type` | `movie` ou `show`. Par défaut, les deux types. |
+| `status` | `in_progress`, `up_to_date`, `completed`, `planned`, `on_hold` ou `dropped`. Par défaut, tous les statuts. |
+| `anime` | Booléen. `true` conserve les animes et `false` les exclut. Par défaut, aucun filtre. |
+| `revisiting` | Booléen. `true` conserve les œuvres avec un revisionnage en cours. Par défaut, aucun filtre. `false` est transmis à Refract et son effet exact reste à vérifier avec un compte authentifié. |
+| `sort_by` | `title`, `year`, `added_at` ou `updated_at`. Par défaut, l’ordre de Refract est conservé. |
+| `sort_order` | `asc` ou `desc`. Requiert `sort_by`. Si ce dernier est fourni seul, le sens vaut `asc`. |
+
+Les booléens sont transmis à Refract sous forme de chaînes `true` ou `false`. L’outil suit tous les curseurs avec les mêmes filtres et demande jusqu’à 200 entrées par page. Il accumule toutes les pages en mémoire avant de répondre. Le tri demandé est appliqué localement à l’ensemble des résultats et conserve l’ordre initial en cas d’égalité. Les titres localisés sont comparés selon les règles françaises sans distinction de casse ni d’accents. Les années sont triées numériquement et les dates UTC tiennent compte de leurs fractions de seconde. Les valeurs nulles figurent en dernier dans les deux sens.
+
+Après l’initialisation MCP, cet exemple filtre les séries non animées et les trie par titre.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "method": "tools/call",
+  "params": {
+    "name": "get_library",
+    "arguments": { "type": "show", "anime": false, "sort_by": "title", "sort_order": "asc" }
+  }
+}
+```
+
+Le résultat fournit `structuredContent.data` et une copie JSON dans le contenu texte MCP. Chaque entrée reprend les champs de la bibliothèque Refract, dont `type`, `is_anime`, `ids`, `title`, `original_title`, `year`, `status`, `rewatch_count`, `added_at`, `updated_at`, `progress` et `revisit`. Le tableau est vide lorsqu’aucune entrée ne correspond.
+
+Les erreurs sont signalées par `isError` avec un `code` et, lorsqu’ils sont disponibles, `request_id` et `retry_after_seconds`. Un jeton invalide peut produire `INVALID_TOKEN` et un scope manquant `INSUFFICIENT_SCOPE`. Sur `429 RATE_LIMITED`, le serveur attend `Retry-After` et réessaie une fois par page si le délai indiqué ne dépasse pas 60 secondes. Les erreurs `NETWORK_ERROR`, `REQUEST_CANCELLED` et `INVALID_RESPONSE` signalent une connexion impossible, une annulation ou une page invalide. Une erreur pendant la pagination ne renvoie pas de résultat partiel.
+
 ## Vérification
 
 ```sh
 npm test
 ```
 
-Les six tests passent sous Windows avec Node.js 26 et des réponses Refract simulées. Ils couvrent les points d’entrée MCP stdio et HTTP, l’authentification HTTP, la validation de la recherche, la pagination et le traitement des erreurs Refract. Le déploiement sur Railway ou Cloud Run et l’appel avec un compte Refract authentifié restent à vérifier en conditions réelles.
+Les dix tests passent sous Windows avec Node.js 26.15.0 et des réponses Refract simulées. Ils couvrent les points d’entrée MCP stdio et HTTP, l’authentification HTTP, la validation, la pagination, le tri et les erreurs Refract. Le déploiement sur Railway ou Cloud Run et les appels avec un compte Refract authentifié restent à vérifier en conditions réelles.
