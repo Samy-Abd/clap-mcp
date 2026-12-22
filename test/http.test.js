@@ -118,6 +118,7 @@ test("serves Refract tools over authenticated Streamable HTTP", { timeout: 10000
   assert.ok(tools.some(({ name }) => name === "log_watch"));
   assert.ok(tools.some(({ name }) => name === "set_rating"));
   assert.ok(tools.some(({ name }) => name === "set_status"));
+  assert.ok(tools.some(({ name }) => name === "set_watchlist"));
 
   const result = await client.callTool({ name: "search_library", arguments: { query: "ETE" } });
   assert.ok(!result.isError, result.content[0]?.text);
@@ -262,6 +263,37 @@ test("serves Refract tools over authenticated Streamable HTTP", { timeout: 10000
   const { data: planned } = setMovieStatus.structuredContent;
   assert.deepEqual([planned.type, planned.ids.refract, planned.status], ["movie", "m_a", "planned"]);
 
+  const watchlistId = "m_watchlist";
+  const addedToWatchlist = await client.callTool({
+    name: "set_watchlist",
+    arguments: { id: watchlistId, action: "add" },
+  });
+  assert.ok(!addedToWatchlist.isError, addedToWatchlist.content[0]?.text);
+  assert.deepEqual(JSON.parse(addedToWatchlist.content[0].text), addedToWatchlist.structuredContent);
+  const { data: added } = addedToWatchlist.structuredContent;
+  assert.deepEqual([added.ids.refract, added.status], [watchlistId, "planned"]);
+
+  const removeWatchlistItem = { id: watchlistId, action: "remove" };
+  const watchlistPreview = await client.callTool({
+    name: "set_watchlist",
+    arguments: removeWatchlistItem,
+  });
+  assert.ok(!watchlistPreview.isError, watchlistPreview.content[0]?.text);
+  assert.deepEqual(JSON.parse(watchlistPreview.content[0].text), watchlistPreview.structuredContent);
+  const { message, ...preview } = watchlistPreview.structuredContent.data;
+  assert.deepEqual(preview, { ...removeWatchlistItem, confirmation_required: true });
+  assert.match(message, /m_watchlist.*planned/);
+
+  const removedFromWatchlist = await client.callTool({
+    name: "set_watchlist",
+    arguments: { ...removeWatchlistItem, confirm: true },
+  });
+  assert.ok(!removedFromWatchlist.isError, removedFromWatchlist.content[0]?.text);
+  assert.deepEqual(JSON.parse(removedFromWatchlist.content[0].text), removedFromWatchlist.structuredContent);
+  assert.deepEqual(removedFromWatchlist.structuredContent, {
+    data: { ...removeWatchlistItem, on_watchlist: false },
+  });
+
   const calendar = await client.callTool({
     name: "get_calendar",
     arguments: { start: "2026-11-02", days: 7 },
@@ -284,7 +316,7 @@ test("serves Refract tools over authenticated Streamable HTTP", { timeout: 10000
   }
   const surfaced = diagnostics + JSON.stringify([
     tools, result, invalidLibrary, library, entry, history, invalidHistory, upNext, watchlist, stats, analytics, ratings, loggedMovie, loggedEpisode,
-    setEpisodeRating, setMovieStatus, calendar,
+    setEpisodeRating, setMovieStatus, addedToWatchlist, watchlistPreview, removedFromWatchlist, calendar,
     responseHeaders.map((headers) => [...headers]),
   ]);
   assert.ok(!surfaced.includes(httpToken));

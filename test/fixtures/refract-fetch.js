@@ -365,6 +365,72 @@ function setStatus(url, options, headers) {
   return Response.json({ ...item, status }, { status: previous ? 200 : 201 });
 }
 
+const watchlistWrites = new Set();
+let watchlistFetchCalls = 0;
+let watchlistWriteRateLimitedAt;
+
+function setWatchlist(url, options, headers) {
+  const { pathname } = url;
+  const id = pathname.slice("/v1/watchlist/".length);
+  assert.match(pathname, /^\/v1\/watchlist\/[A-Za-z0-9_-]{1,64}$/);
+  assert.equal(url.search, "");
+  assert.equal(url.hash, "");
+  assert.equal(options.body, undefined);
+  assert.deepEqual([...headers], [
+    ["accept", "application/json, application/problem+json"],
+    ["authorization", `Bearer ${token}`],
+  ]);
+  const item = libraryItem({ ids: { refract: id, tmdb: null, imdb: null, tvdb: null }, status: "planned" });
+
+  if (scenario === "set-watchlist-validation") {
+    // The boundary writes also check that the invalid calls and previews made no fetch.
+    assert.equal(options.method, "PUT");
+    assert.equal(id, ["A", "A_0-".repeat(16)][watchlistFetchCalls - 1]);
+    return Response.json(item, { status: 201 });
+  }
+
+  if (scenario === "set-watchlist-errors") {
+    if (id === "m_conflict" && options.method === "PUT") {
+      return problem(409, "IN_LIBRARY", "set-watchlist/add-409");
+    }
+    if (id === "m_conflict" && options.method === "DELETE") {
+      return problem(409, "IN_LIBRARY", "set-watchlist/remove-409");
+    }
+    if (id === "m_wrong_id" && options.method === "PUT") {
+      return Response.json({ ...item, ids: { ...item.ids, refract: "m_other" } });
+    }
+    if (id === "m_wrong_status" && options.method === "PUT") {
+      return Response.json({ ...item, status: "completed" });
+    }
+    if (id === "m_wrong_delete_status" && options.method === "DELETE") {
+      return Response.json(item);
+    }
+    assert.fail(`Unexpected watchlist error fixture: ${options.method} ${pathname}`);
+  }
+
+  assert.ok(["set-watchlist", "search-and-library"].includes(scenario));
+  assert.equal(id, "m_watchlist");
+  if (scenario === "set-watchlist") {
+    const expectedMethods = ["PUT", "PUT", "PUT", "DELETE", "DELETE", "PUT"];
+    assert.equal(options.method, expectedMethods[watchlistFetchCalls - 1]);
+    if (watchlistFetchCalls === 1) {
+      watchlistWriteRateLimitedAt = performance.now();
+      return problem(429, "RATE_LIMITED", "set-watchlist/retry-429", { "retry-after": "1" });
+    }
+    if (watchlistFetchCalls === 2) {
+      assert.ok(performance.now() - watchlistWriteRateLimitedAt >= 990);
+    }
+  }
+  if (options.method === "PUT") {
+    const existed = watchlistWrites.has(id);
+    watchlistWrites.add(id);
+    return Response.json(item, { status: existed ? 200 : 201 });
+  }
+  assert.equal(options.method, "DELETE");
+  watchlistWrites.delete(id);
+  return new Response(null, { status: 204 });
+}
+
 function personalRatings(url) {
   const expectedParams = { limit: "200" };
   if (scenario === "ratings-filtered" || scenario === "search-and-library") {
@@ -695,11 +761,15 @@ function calendar(url, options, headers) {
 }
 
 globalThis.fetch = async (input, options) => {
+  if (scenario?.startsWith("set-watchlist")) watchlistFetchCalls += 1;
   const url = new URL(input);
   const headers = new Headers(options.headers);
   assert.equal(url.origin, "https://getrefract.app");
   assert.equal(options.redirect, "error");
   assert.ok(headers.get("authorization") === `Bearer ${token}`);
+  if (scenario?.startsWith("set-watchlist") || url.pathname.startsWith("/v1/watchlist/")) {
+    return setWatchlist(url, options, headers);
+  }
   if (url.pathname === "/v1/calendar") return calendar(url, options, headers);
   assert.ok(!scenario?.startsWith("calendar-"));
   if (url.pathname === "/v1/stats") return stats(url, options);

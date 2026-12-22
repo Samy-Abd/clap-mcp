@@ -13,6 +13,7 @@ import { createRefractClient } from './refract-client.js';
 import { registerSearchLibrary } from './search-library.js';
 import { registerSetRating } from './set-rating.js';
 import { registerSetStatus } from './set-status.js';
+import { registerSetWatchlist } from './set-watchlist.js';
 
 export function createServerFactory(token) {
   const client = createRefractClient({ token });
@@ -29,6 +30,7 @@ export function createServerFactory(token) {
     registerLogWatch(server, client);
     registerSetRating(server, client);
     registerSetStatus(server, client);
+    registerSetWatchlist(server, client);
     registerGetStats(server, client);
     registerGetAnalytics(server, client);
     registerGetCalendar(server, client);

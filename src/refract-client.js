@@ -88,7 +88,7 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
   }
   const tokenInJson = JSON.stringify(token).slice(1, -1);
 
-  async function fetchJson(url, signal, resource, { method = "GET", payload, idempotencyKey } = {}) {
+  async function fetchJson(url, signal, resource, { method = "GET", payload, idempotencyKey, successStatuses } = {}) {
     const headers = {
       authorization: `Bearer ${token}`,
       accept: "application/json, application/problem+json",
@@ -114,6 +114,13 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
       }
 
       const { status } = response;
+      if (successStatuses && status >= 200 && status < 300) {
+        if (!successStatuses.includes(status)) {
+          throw protocolError(`Refract returned an invalid ${resource} response.`);
+        }
+        if (status === 204) return;
+      }
+
       const body = status === 204 ? undefined : await readJson(response, signal, resource);
       if (method === "GET" && status === 200) return body;
       if (method !== "GET" && (status === 200 || status === 201)) {
@@ -244,6 +251,27 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
       if (type !== undefined) url.searchParams.set("type", type);
       if (anime !== undefined) url.searchParams.set("anime", String(anime));
       yield* cursorPages(url, signal, "watchlist", { rejectToken: true });
+    },
+
+    async addToWatchlist(id, { signal } = {}) {
+      validateWorkId(id);
+      const item = await fetchJson(`${WATCHLIST_URL}/${id}`, signal, "watchlist", {
+        method: "PUT",
+        successStatuses: [200, 201],
+      });
+      validateLibraryEntry(item, id);
+      if (item.status !== "planned") {
+        throw protocolError("Refract returned an invalid watchlist status.");
+      }
+      return item;
+    },
+
+    async removeFromWatchlist(id, { signal } = {}) {
+      validateWorkId(id);
+      await fetchJson(`${WATCHLIST_URL}/${id}`, signal, "watchlist", {
+        method: "DELETE",
+        successStatuses: [204],
+      });
     },
 
     async stats({ signal } = {}) {
