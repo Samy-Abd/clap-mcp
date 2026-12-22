@@ -8,12 +8,13 @@ const UP_NEXT_URL = "https://getrefract.app/v1/up-next";
 const WATCHLIST_URL = "https://getrefract.app/v1/watchlist";
 const STATS_URL = "https://getrefract.app/v1/stats";
 const CALENDAR_URL = "https://getrefract.app/v1/calendar";
+const LISTS_URL = "https://getrefract.app/v1/lists";
 const CHANGES_URL = "https://getrefract.app/v1/changes";
 export const CHANGE_CURSOR_FORMAT = /^[A-Za-z0-9_-]{1,200}$/;
-const PAGE_LIMIT = 200;
+export const PAGE_LIMIT = 200;
 const UP_NEXT_PAGE_LIMIT = 50;
 const MAX_RETRY_WAIT_SECONDS = 60;
-const CURSOR_FORMAT = /^[A-Za-z0-9_-]{1,512}$/;
+export const CURSOR_FORMAT = /^[A-Za-z0-9_-]{1,512}$/;
 const WORK_ID_FORMAT = /^[A-Za-z0-9_-]{1,64}$/;
 export const LIBRARY_STATUSES = Object.freeze(["in_progress", "up_to_date", "completed", "planned", "on_hold", "dropped"]);
 export const IDEMPOTENCY_KEY_FORMAT = /^[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}$/;
@@ -322,6 +323,25 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
       const body = await fetchJson(url.href, signal, "calendar");
       if (JSON.stringify(body)?.includes(tokenInJson)) {
         throw protocolError("Refract returned an invalid calendar response.");
+      }
+      return body;
+    },
+
+    async lists({ cursor, limit = 50, signal } = {}) {
+      if (cursor !== undefined && (typeof cursor !== "string" || !CURSOR_FORMAT.test(cursor))) {
+        throw new TypeError("A valid lists cursor is required.");
+      }
+      if (!Number.isInteger(limit) || limit < 1 || limit > 10000) {
+        throw new TypeError("A lists limit between 1 and 10000 is required.");
+      }
+
+      const url = new URL(LISTS_URL);
+      url.searchParams.set("limit", String(Math.min(limit, PAGE_LIMIT)));
+      if (cursor !== undefined) url.searchParams.set("cursor", cursor);
+
+      const body = await fetchJson(url.href, signal, "lists");
+      if (JSON.stringify(body)?.includes(tokenInJson)) {
+        throw protocolError("Refract returned an invalid lists response.");
       }
       return body;
     },
