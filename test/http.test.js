@@ -108,6 +108,7 @@ test("serves library tools over authenticated Streamable HTTP", { timeout: 10000
   assert.ok(tools.some(({ name }) => name === "search_library"));
   assert.ok(tools.some(({ name }) => name === "get_library"));
   assert.ok(tools.some(({ name }) => name === "get_library_entry"));
+  assert.ok(tools.some(({ name }) => name === "get_history"));
 
   const result = await client.callTool({ name: "search_library", arguments: { query: "ETE" } });
   assert.ok(!result.isError, result.content[0]?.text);
@@ -129,13 +130,43 @@ test("serves library tools over authenticated Streamable HTTP", { timeout: 10000
   assert.deepEqual(JSON.parse(entry.content[0].text), entry.structuredContent);
   const { ids, type, is_anime, rating } = entry.structuredContent.data;
   assert.deepEqual([ids.refract, type, is_anime, rating], ["s_a", "show", true, 9]);
+
+  const history = await client.callTool({
+    name: "get_history",
+    arguments: { from: "2026-10-25", to: "2026-10-26" },
+  });
+  assert.ok(!history.isError, history.content[0]?.text);
+  assert.deepEqual(JSON.parse(history.content[0].text), history.structuredContent);
+  const { data: historyEntries } = history.structuredContent;
+  assert.equal(historyEntries.length, 3);
+  const [rewatch, anime, firstWatch] = historyEntries;
+  assert.deepEqual(
+    [rewatch.type, rewatch.id, rewatch.movie.ids.refract, rewatch.kind, rewatch.watched_at.local],
+    ["movie_play", "play_rewatch", "m_a", "rewatch", "2026-10-26T23:40:00-04:00"],
+  );
+  assert.deepEqual(
+    [anime.type, anime.show.ids.refract, anime.show.is_anime, anime.episode, anime.rewatch_count],
+    ["episode_watch", "s_a", true, { season: 1, number: 2 }, 3],
+  );
+  assert.deepEqual(
+    [firstWatch.type, firstWatch.id, firstWatch.movie.ids.refract, firstWatch.kind, firstWatch.watched_at.local],
+    ["movie_play", "play_first", "m_a", "first_watch", "2026-10-25"],
+  );
+  const invalidHistory = await client.callTool({
+    name: "get_history",
+    arguments: { from: "2026-10-26", to: "2026-10-25" },
+  });
+  assert.equal(invalidHistory.isError, true);
+  assert.match(invalidHistory.content[0].text, /invalid arguments|validation error/i);
+
   assert.ok(responseHeaders.length > 0);
   for (const headers of responseHeaders) {
     assert.match(headers.get("cache-control") ?? "", /\bno-store\b/i);
     assert.equal(headers.has("mcp-session-id"), false);
   }
   const surfaced = diagnostics + JSON.stringify([
-    tools, result, invalidLibrary, library, entry, responseHeaders.map((headers) => [...headers]),
+    tools, result, invalidLibrary, library, entry, history, invalidHistory,
+    responseHeaders.map((headers) => [...headers]),
   ]);
   assert.ok(!surfaced.includes(httpToken));
   assert.ok(!surfaced.includes(refractToken));

@@ -2,6 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 const LIBRARY_URL = "https://getrefract.app/v1/library";
 const RATINGS_URL = "https://getrefract.app/v1/ratings";
+const HISTORY_URL = "https://getrefract.app/v1/history";
 const PAGE_LIMIT = 200;
 const MAX_RETRY_WAIT_SECONDS = 60;
 const CURSOR_FORMAT = /^[A-Za-z0-9_-]{1,512}$/;
@@ -122,6 +123,15 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
   }
 
   return {
+    async *historyPages(collection, { signal } = {}) {
+      if (collection !== "movies" && collection !== "episodes") {
+        throw new TypeError("A movies or episodes history collection is required.");
+      }
+      const url = new URL(`${HISTORY_URL}/${collection}`);
+      url.searchParams.set("limit", String(PAGE_LIMIT));
+      yield* cursorPages(url, signal, "history");
+    },
+
     async *libraryPages({ type, status, anime, revisiting, signal } = {}) {
       const url = new URL(LIBRARY_URL);
       url.searchParams.set("limit", String(PAGE_LIMIT));

@@ -104,12 +104,72 @@ function ratings(url) {
   return page([showRating(entryId, 9)]);
 }
 
+const historyMovie = {
+  type: "movie", is_anime: false, ids: { refract: "m_a", tmdb: 123, imdb: null, tvdb: null },
+  title: "L’Été dernier", original_title: null, year: 2022,
+};
+const historyShow = showRating("s_a", 9).work;
+const firstPlay = {
+  id: "play_first", movie: historyMovie, kind: "first_watch",
+  watched_at: { local: "2026-10-25", tz: null },
+};
+const replay = {
+  id: "play_rewatch", movie: historyMovie, kind: "rewatch",
+  watched_at: { local: "2026-10-26T23:40:00-04:00", tz: "America/New_York" },
+};
+const episodeWatch = {
+  show: historyShow, episode: { season: 1, number: 2 }, episode_tmdb_id: 789,
+  watched_at: { local: "2026-10-26T00:15:00+09:00", tz: "Asia/Tokyo" },
+  rewatch_count: 3, is_special: false, runtime_minutes: 24,
+};
+const emptyHistoryCalls = new Set();
+
+function history(url, collection) {
+  assert.ok(["history", "history-empty", "history-scope-error", "history-invalid-page",
+    "search-and-library"].includes(scenario));
+  const cursor = url.searchParams.get("cursor");
+  const expectedParams = { limit: "200" };
+  if (cursor !== null) expectedParams.cursor = cursor;
+  assert.deepEqual([...url.searchParams].sort(), Object.entries(expectedParams).sort());
+
+  if (scenario === "history-empty") {
+    assert.equal(cursor, null);
+    assert.ok(!emptyHistoryCalls.has(collection));
+    emptyHistoryCalls.add(collection);
+    return page([]);
+  }
+  if (collection === "movies") {
+    if (cursor === null) return page([firstPlay], "movies_empty");
+    if (cursor === "movies_empty") return page([], "movies_last");
+    assert.equal(cursor, "movies_last");
+    return page([replay, { ...replay, id: "play_undated", watched_at: null }]);
+  }
+
+  if (cursor === null) return page([episodeWatch], "episodes_last");
+  assert.equal(cursor, "episodes_last");
+  if (scenario === "history-scope-error") {
+    return problem(403, "INSUFFICIENT_SCOPE", "history/request-403");
+  }
+  if (scenario === "history-invalid-page") {
+    return Response.json({ data: [], next_cursor: "episodes_last", has_more: true });
+  }
+  return page([{
+    ...episodeWatch,
+    episode: { season: 1, number: 3 },
+    episode_tmdb_id: 790,
+    watched_at: { local: "2026-10-27", tz: null },
+    rewatch_count: 0,
+  }]);
+}
+
 globalThis.fetch = async (input, options) => {
   const url = new URL(input);
   assert.equal(url.origin, "https://getrefract.app");
   assert.equal(options.method, "GET");
   assert.equal(options.redirect, "error");
   assert.ok(new Headers(options.headers).get("authorization") === `Bearer ${token}`);
+  if (url.pathname === "/v1/history/movies") return history(url, "movies");
+  if (url.pathname === "/v1/history/episodes") return history(url, "episodes");
   if (scenario === "library-entry" || scenario === "search-and-library") {
     if (url.pathname.startsWith("/v1/library/")) return libraryEntry(url);
     if (url.pathname === "/v1/ratings") return ratings(url);
