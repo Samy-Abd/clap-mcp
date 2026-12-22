@@ -1,12 +1,6 @@
 import * as z from 'zod/v4';
-import { RefractError } from './refract-client.js';
+import { daySchema, watchedDay } from './history-dates.js';
 import { refractErrorResponse } from './tool-response.js';
-
-const daySchema = z.iso.date();
-const calendarFactSchema = z.object({
-  local: z.union([daySchema, z.iso.datetime({ offset: true })]),
-  tz: z.string().min(1).nullable(),
-});
 
 const inputSchema = z.strictObject({
   from: daySchema.optional().describe('Premier jour inclus, au format YYYY-MM-DD'),
@@ -20,15 +14,6 @@ const collections = [
   { name: 'movies', workField: 'movie', workType: 'movie', type: 'movie_play' },
   { name: 'episodes', workField: 'show', workType: 'show', type: 'episode_watch' },
 ];
-
-function watchedDay(watchedAt) {
-  if (watchedAt === null) return null;
-  const parsed = calendarFactSchema.safeParse(watchedAt);
-  if (!parsed.success) {
-    throw new RefractError('Date de visionnage Refract invalide.', { code: 'INVALID_RESPONSE' });
-  }
-  return parsed.data.local.slice(0, 10);
-}
 
 function compareWatchedDays(left, right) {
   if (left.day === right.day) return 0;

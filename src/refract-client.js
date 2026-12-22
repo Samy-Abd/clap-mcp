@@ -213,7 +213,7 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
       }
       const url = new URL(`${HISTORY_URL}/${collection}`);
       url.searchParams.set("limit", String(PAGE_LIMIT));
-      yield* cursorPages(url, signal, "history");
+      yield* cursorPages(url, signal, "history", { rejectToken: true });
     },
 
     async *upNextPages({ signal } = {}) {

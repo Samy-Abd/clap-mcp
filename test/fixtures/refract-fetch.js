@@ -513,13 +513,49 @@ function logWatch(url, options, headers) {
   return Response.json({ result: "duplicate", play: null });
 }
 
+let analyticsRetry = false;
+
 function history(url, collection) {
   assert.ok(["history", "history-empty", "history-scope-error", "history-invalid-page",
-    "search-and-library"].includes(scenario));
+    "search-and-library", "analytics-anime", "analytics-movie", "analytics-show",
+    "analytics-retry", "analytics-reflected", "analytics-invalid-date"].includes(scenario));
   const cursor = url.searchParams.get("cursor");
   const expectedParams = { limit: "200" };
   if (cursor !== null) expectedParams.cursor = cursor;
   assert.deepEqual([...url.searchParams].sort(), Object.entries(expectedParams).sort());
+
+  if (scenario === "analytics-movie") assert.equal(collection, "movies");
+  if (scenario === "analytics-show") {
+    assert.equal(collection, "episodes");
+    assert.equal(cursor, null);
+    return page([{ ...episodeWatch, show: { ...historyShow, is_anime: false } }]);
+  }
+  if (collection === "movies" && scenario === "analytics-anime") {
+    if (cursor === null) {
+      return page([{ ...firstPlay, movie: { ...historyMovie, is_anime: true } }], "movies_empty");
+    }
+    if (cursor === "movies_last") {
+      return page([replay, {
+        ...firstPlay, id: "anime_film", movie: { ...historyMovie, is_anime: true },
+        watched_at: { local: "2025-11-15", tz: null },
+      }]);
+    }
+  }
+  if (collection === "movies" && scenario === "analytics-retry") {
+    if (cursor === "movies_empty") assert.equal(analyticsRetry, false);
+    if (cursor === "movies_last" && !analyticsRetry) {
+      analyticsRetry = true;
+      return problem(429, "RATE_LIMITED", "analytics/request-retry", { "retry-after": "0" });
+    }
+  }
+  if (collection === "episodes" && cursor === "episodes_last") {
+    if (scenario === "analytics-reflected") {
+      return page([{ ...episodeWatch, show: { ...historyShow, title: token } }]);
+    }
+    if (scenario === "analytics-invalid-date") {
+      return page([{ ...episodeWatch, watched_at: { local: "2026-04-31", tz: null } }]);
+    }
+  }
 
   if (scenario === "history-empty") {
     assert.equal(cursor, null);

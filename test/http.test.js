@@ -113,6 +113,7 @@ test("serves Refract tools over authenticated Streamable HTTP", { timeout: 10000
   assert.ok(tools.some(({ name }) => name === "get_watchlist"));
   assert.ok(tools.some(({ name }) => name === "get_ratings"));
   assert.ok(tools.some(({ name }) => name === "get_stats"));
+  assert.ok(tools.some(({ name }) => name === "get_analytics"));
   assert.ok(tools.some(({ name }) => name === "log_watch"));
   assert.ok(tools.some(({ name }) => name === "set_rating"));
   assert.ok(tools.some(({ name }) => name === "set_status"));
@@ -190,6 +191,22 @@ test("serves Refract tools over authenticated Streamable HTTP", { timeout: 10000
   assert.equal(stats.structuredContent.data.refreshing, true);
   assert.equal("games" in stats.structuredContent.data, false);
 
+  const analytics = await client.callTool({
+    name: "get_analytics",
+    arguments: { from: "2026-10-25", to: "2026-10-26", group_by: "day" },
+  });
+  assert.ok(!analytics.isError, analytics.content[0]?.text);
+  assert.deepEqual(JSON.parse(analytics.content[0].text), analytics.structuredContent);
+  assert.deepEqual(analytics.structuredContent.data, {
+    group_by: "day",
+    totals: { movie_first_watches: 1, movie_rewatches: 1, episode_first_watches: 1 },
+    periods: [
+      { period: "2026-10-25", movie_first_watches: 1, movie_rewatches: 0, episode_first_watches: 0 },
+      { period: "2026-10-26", movie_first_watches: 0, movie_rewatches: 1, episode_first_watches: 1 },
+    ],
+    undated: { movie_first_watches: 0, movie_rewatches: 0, episode_first_watches: 0 },
+  });
+
   const ratings = await client.callTool({ name: "get_ratings", arguments: { target: "episode" } });
   assert.ok(!ratings.isError, ratings.content[0]?.text);
   assert.deepEqual(JSON.parse(ratings.content[0].text), ratings.structuredContent);
@@ -250,7 +267,7 @@ test("serves Refract tools over authenticated Streamable HTTP", { timeout: 10000
     assert.equal(headers.has("mcp-session-id"), false);
   }
   const surfaced = diagnostics + JSON.stringify([
-    tools, result, invalidLibrary, library, entry, history, invalidHistory, upNext, watchlist, stats, ratings, loggedMovie, loggedEpisode,
+    tools, result, invalidLibrary, library, entry, history, invalidHistory, upNext, watchlist, stats, analytics, ratings, loggedMovie, loggedEpisode,
     setEpisodeRating, setMovieStatus,
     responseHeaders.map((headers) => [...headers]),
   ]);

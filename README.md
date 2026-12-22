@@ -10,7 +10,7 @@ Node.js 20 ou plus récent est requis.
 npm ci
 ```
 
-Pour les deux transports, définissez `REFRACT_TOKEN` dans l’environnement du serveur avec une clé personnelle ou un jeton OAuth Refract. Les outils de consultation de la bibliothèque, dont `get_watchlist`, utilisent `library:read`. Ajoutez `ratings:read` pour `get_library_entry` et `get_ratings`, `history:read` pour `get_history` et `get_up_next`, `history:write` pour `log_watch`, `ratings:write` pour `set_rating` et `library:write` pour `set_status`. Gardez les jetons hors du dépôt et des journaux. [Authentification Refract](https://getrefract.app/developers/authentication)
+Pour les deux transports, définissez `REFRACT_TOKEN` dans l’environnement du serveur avec une clé personnelle ou un jeton OAuth Refract. Les outils de consultation de la bibliothèque, dont `get_watchlist`, utilisent `library:read`. Ajoutez `ratings:read` pour `get_library_entry` et `get_ratings`, `history:read` pour `get_history`, `get_up_next`, `get_stats` et `get_analytics`, `history:write` pour `log_watch`, `ratings:write` pour `set_rating` et `library:write` pour `set_status`. Gardez les jetons hors du dépôt et des journaux. [Authentification Refract](https://getrefract.app/developers/authentication)
 
 ### Stdio
 
@@ -403,10 +403,45 @@ Un argument inconnu déclenche une erreur de validation MCP. Les erreurs Refract
 
 Sur `429 RATE_LIMITED`, le serveur suit `Retry-After` et rejoue la requête une seule fois si l’en-tête indique un délai entier d’au plus 60 secondes. Si le délai est absent, invalide ou supérieur à 60 secondes, ou si la reprise échoue, l’erreur est renvoyée. [Limites de l’API Refract](https://getrefract.app/developers/rate-limits)
 
+## Outil `get_analytics`
+
+Calculez des analyses de consommation à partir des séances de films et des épisodes visionnés. L’outil lit uniquement `GET /v1/history/movies` et `GET /v1/history/episodes` avec le scope `history:read`. Il est en lecture seule, sans écriture ni confirmation. Les données sont regroupées localement, sans extrapoler un temps de visionnage. [Contrat OpenAPI Refract](https://getrefract.app/v1/openapi.json)
+
+Tous les paramètres sont facultatifs.
+
+| Paramètre | Valeurs et défaut |
+| --- | --- |
+| `from` | Premier jour civil inclus au format `YYYY-MM-DD`. Par défaut, aucune borne de début. |
+| `to` | Dernier jour civil inclus au format `YYYY-MM-DD`. Par défaut, aucune borne de fin. `from` doit être antérieur ou égal à `to`. |
+| `group_by` | `day`, `month` ou `year`. Par défaut, `month`. |
+| `media_type` | `movie`, `show` ou `anime`. Par défaut, toutes les catégories. Un anime est identifié par `is_anime` et peut être un film ou une série. `movie` et `show` excluent les œuvres marquées anime. |
+
+Après l’initialisation MCP, cet appel produit les analyses des 25 et 26 octobre 2026. Le même JSON-RPC fonctionne via stdio et Streamable HTTP.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 13,
+  "method": "tools/call",
+  "params": {
+    "name": "get_analytics",
+    "arguments": {
+      "from": "2026-10-25",
+      "to": "2026-10-26",
+      "group_by": "day"
+    }
+  }
+}
+```
+
+Le résultat est disponible dans `structuredContent.data` et dans le contenu texte JSON sous la forme `{ data: { group_by, totals, periods, undated } }`. `totals`, `undated` et chaque période contiennent `movie_first_watches`, `movie_rewatches` et `episode_first_watches`. Les périodes non vides sont triées chronologiquement selon le jour local de `watched_at`. Le champ `period` vaut `YYYY-MM-DD` avec `day`, `YYYY-MM` avec `month` et `YYYY` avec `year`. `undated` compte les séances dont la date est inconnue lorsque l’appel n’a aucune borne et ces entrées sont incluses dans `totals`. Une entrée sans date est ignorée lorsqu’une borne est fournie. Les revisionnages d’épisodes sont exclus des agrégats, y compris des totaux, car leur compteur Refract ne fournit pas de dates. Les réponses vides renvoient des valeurs à zéro et `periods: []`.
+
+Le serveur demande jusqu’à 200 entrées par page et suit les curseurs. Des arguments invalides déclenchent une erreur de validation MCP. Les erreurs Refract sont signalées par `isError` avec leur `code` et, lorsqu’ils sont disponibles, `request_id` et `retry_after_seconds`. Un scope manquant peut produire `403 INSUFFICIENT_SCOPE`. Une pagination incohérente ou un champ de réponse utilisé par l’outil et hors contrat produit `INVALID_RESPONSE`. Une erreur de lecture invalide le résultat entier. Sur `429 RATE_LIMITED`, le serveur respecte `Retry-After` et rejoue une fois la même page si le délai est un entier d’au plus 60 secondes. [Limites de l’API Refract](https://getrefract.app/developers/rate-limits)
+
 ## Vérification
 
 ```sh
 npm test
 ```
 
-Les 52 tests passent sous Windows avec Node.js 26.15.0 et des réponses Refract simulées. Ils exercent les points d’entrée MCP stdio et HTTP, l’authentification HTTP, la validation, la pagination, le tri, les lectures et les écritures. Le déploiement sur Railway ou Cloud Run et les appels avec un compte Refract authentifié restent à vérifier en conditions réelles. Ces vérifications pourront confirmer la création et la mise à jour des notes et leur visibilité pour `set_rating`, l’ajout à la liste à voir et l’enregistrement du premier visionnage d’un film passé à `completed` pour `set_status`, la lecture des prochains épisodes et des statistiques avec `history:read` pour `get_up_next` et `get_stats`, et la lecture de la liste à voir avec `library:read` pour `get_watchlist`.
+Les 62 tests passent sous Windows avec Node.js 26.15.0 et des réponses Refract simulées, dont 10 tests stdio dédiés à `get_analytics` et un appel couvert par l’intégration Streamable HTTP. Ils exercent les points d’entrée MCP stdio et HTTP, l’authentification HTTP, la validation, la pagination, le tri, les lectures et les écritures. Le déploiement sur Railway ou Cloud Run et les appels avec un compte Refract authentifié restent à vérifier en conditions réelles. Ces vérifications pourront confirmer la création et la mise à jour des notes et leur visibilité pour `set_rating`, l’ajout à la liste à voir et l’enregistrement du premier visionnage d’un film passé à `completed` pour `set_status`, la lecture des prochains épisodes, des statistiques et des analyses avec `history:read` pour `get_up_next`, `get_stats` et `get_analytics`, et la lecture de la liste à voir avec `library:read` pour `get_watchlist`.
