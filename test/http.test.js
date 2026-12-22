@@ -114,6 +114,7 @@ test("serves Refract tools over authenticated Streamable HTTP", { timeout: 10000
   assert.ok(tools.some(({ name }) => name === "get_ratings"));
   assert.ok(tools.some(({ name }) => name === "get_stats"));
   assert.ok(tools.some(({ name }) => name === "get_analytics"));
+  assert.ok(tools.some(({ name }) => name === "get_calendar"));
   assert.ok(tools.some(({ name }) => name === "log_watch"));
   assert.ok(tools.some(({ name }) => name === "set_rating"));
   assert.ok(tools.some(({ name }) => name === "set_status"));
@@ -261,6 +262,21 @@ test("serves Refract tools over authenticated Streamable HTTP", { timeout: 10000
   const { data: planned } = setMovieStatus.structuredContent;
   assert.deepEqual([planned.type, planned.ids.refract, planned.status], ["movie", "m_a", "planned"]);
 
+  const calendar = await client.callTool({
+    name: "get_calendar",
+    arguments: { start: "2026-11-02", days: 7 },
+  });
+  assert.ok(!calendar.isError, calendar.content[0]?.text);
+  assert.deepEqual(JSON.parse(calendar.content[0].text), calendar.structuredContent);
+  const { start, end, timezone, data: episodes } = calendar.structuredContent;
+  assert.deepEqual([start, end, timezone], ["2026-11-02", "2026-11-08", "Europe/Paris"]);
+  assert.deepEqual(episodes.map(({ show, episode }) => [show.ids.refract, episode.season, episode.number]), [
+    ["s_series", 2, 1],
+    ["s_a", 0, 2],
+    ["s_a", 1, 3],
+  ]);
+  assert.equal("games" in calendar.structuredContent, false);
+
   assert.ok(responseHeaders.length > 0);
   for (const headers of responseHeaders) {
     assert.match(headers.get("cache-control") ?? "", /\bno-store\b/i);
@@ -268,7 +284,7 @@ test("serves Refract tools over authenticated Streamable HTTP", { timeout: 10000
   }
   const surfaced = diagnostics + JSON.stringify([
     tools, result, invalidLibrary, library, entry, history, invalidHistory, upNext, watchlist, stats, analytics, ratings, loggedMovie, loggedEpisode,
-    setEpisodeRating, setMovieStatus,
+    setEpisodeRating, setMovieStatus, calendar,
     responseHeaders.map((headers) => [...headers]),
   ]);
   assert.ok(!surfaced.includes(httpToken));

@@ -438,10 +438,36 @@ Le résultat est disponible dans `structuredContent.data` et dans le contenu tex
 
 Le serveur demande jusqu’à 200 entrées par page et suit les curseurs. Des arguments invalides déclenchent une erreur de validation MCP. Les erreurs Refract sont signalées par `isError` avec leur `code` et, lorsqu’ils sont disponibles, `request_id` et `retry_after_seconds`. Un scope manquant peut produire `403 INSUFFICIENT_SCOPE`. Une pagination incohérente ou un champ de réponse utilisé par l’outil et hors contrat produit `INVALID_RESPONSE`. Une erreur de lecture invalide le résultat entier. Sur `429 RATE_LIMITED`, le serveur respecte `Retry-After` et rejoue une fois la même page si le délai est un entier d’au plus 60 secondes. [Limites de l’API Refract](https://getrefract.app/developers/rate-limits)
 
+## Outil `get_calendar`
+
+Consultez les épisodes de séries et d’animes via `GET /v1/calendar`, avec le scope `library:read`. Cette lecture ne nécessite aucune confirmation.
+
+Tous les paramètres sont facultatifs. `start` est une date civile valide au format `YYYY-MM-DD`. Refract utilise par défaut le jour courant dans le fuseau du membre. `days` est un entier de 1 à 31 et vaut 7 par défaut. Les deux bornes de la fenêtre sont incluses.
+
+Après l’initialisation MCP, cet exemple JSON-RPC demande le calendrier du 2 au 8 novembre 2026 via stdio ou Streamable HTTP. Passez un objet vide dans `arguments` pour utiliser les valeurs par défaut.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 14,
+  "method": "tools/call",
+  "params": {
+    "name": "get_calendar",
+    "arguments": { "start": "2026-11-02", "days": 7 }
+  }
+}
+```
+
+Le résultat structuré est `{ start, end, timezone, data }`, également fourni en texte JSON. Chaque entrée décrit la série (`show`, identifiants, titres et année), l’épisode (saison, numéro et identifiant TMDB éventuel), son nom, sa date et son heure éventuelle de diffusion, les indicateurs de début ou fin de saison et son état de visionnage. `data` contient uniquement les épisodes de séries et d’animes dans l’ordre fourni par Refract. Un calendrier vide renvoie `data: []` avec les bornes et le fuseau. La réponse tient sur une seule page.
+
+Les arguments invalides produisent une erreur de validation MCP. `401 INVALID_TOKEN` signale un jeton Refract invalide et `403 INSUFFICIENT_SCOPE` un scope manquant. Les erreurs Refract sont signalées par `isError` avec leur `code` et, si disponibles, `request_id` et `retry_after_seconds`. Une réponse invalide produit `INVALID_RESPONSE`. Sur `429 RATE_LIMITED`, le serveur respecte `Retry-After` et rejoue la requête une seule fois si le délai est un entier d’au plus 60 secondes. [Contrat OpenAPI Refract](https://getrefract.app/v1/openapi.json)
+
 ## Vérification
 
 ```sh
 npm test
 ```
 
-Les 62 tests passent sous Windows avec Node.js 26.15.0 et des réponses Refract simulées, dont 10 tests stdio dédiés à `get_analytics` et un appel couvert par l’intégration Streamable HTTP. Ils exercent les points d’entrée MCP stdio et HTTP, l’authentification HTTP, la validation, la pagination, le tri, les lectures et les écritures. Le déploiement sur Railway ou Cloud Run et les appels avec un compte Refract authentifié restent à vérifier en conditions réelles. Ces vérifications pourront confirmer la création et la mise à jour des notes et leur visibilité pour `set_rating`, l’ajout à la liste à voir et l’enregistrement du premier visionnage d’un film passé à `completed` pour `set_status`, la lecture des prochains épisodes, des statistiques et des analyses avec `history:read` pour `get_up_next`, `get_stats` et `get_analytics`, et la lecture de la liste à voir avec `library:read` pour `get_watchlist`.
+Les 66 tests passent sous Windows avec Node.js 26.15.0 et des réponses Refract simulées, dont 10 tests stdio dédiés à `get_analytics` et un appel couvert par l’intégration Streamable HTTP. Ils exercent les points d’entrée MCP stdio et HTTP, l’authentification HTTP, la validation, la pagination, le tri, les lectures et les écritures. Le déploiement sur Railway ou Cloud Run et les appels avec un compte Refract authentifié restent à vérifier en conditions réelles. Ces vérifications pourront confirmer la création et la mise à jour des notes et leur visibilité pour `set_rating`, l’ajout à la liste à voir et l’enregistrement du premier visionnage d’un film passé à `completed` pour `set_status`, la lecture des prochains épisodes, des statistiques et des analyses avec `history:read` pour `get_up_next`, `get_stats` et `get_analytics`, et la lecture de la liste à voir avec `library:read` pour `get_watchlist`.
+
+`get_calendar` est couvert par quatre tests stdio et par un appel dans le test d’intégration Streamable HTTP. La lecture réelle et les valeurs par défaut restent à vérifier avec un compte authentifié disposant de `library:read`.

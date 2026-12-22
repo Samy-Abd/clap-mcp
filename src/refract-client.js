@@ -7,6 +7,7 @@ const HISTORY_URL = "https://getrefract.app/v1/history";
 const UP_NEXT_URL = "https://getrefract.app/v1/up-next";
 const WATCHLIST_URL = "https://getrefract.app/v1/watchlist";
 const STATS_URL = "https://getrefract.app/v1/stats";
+const CALENDAR_URL = "https://getrefract.app/v1/calendar";
 const PAGE_LIMIT = 200;
 const UP_NEXT_PAGE_LIMIT = 50;
 const MAX_RETRY_WAIT_SECONDS = 60;
@@ -249,6 +250,18 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
       const body = await fetchJson(STATS_URL, signal, "stats");
       if (JSON.stringify(body)?.includes(tokenInJson)) {
         throw protocolError("Refract returned an invalid stats response.");
+      }
+      return body;
+    },
+
+    async calendar({ start, days, signal } = {}) {
+      const url = new URL(CALENDAR_URL);
+      if (start !== undefined) url.searchParams.set("start", start);
+      if (days !== undefined) url.searchParams.set("days", String(days));
+
+      const body = await fetchJson(url.href, signal, "calendar");
+      if (JSON.stringify(body)?.includes(tokenInJson)) {
+        throw protocolError("Refract returned an invalid calendar response.");
       }
       return body;
     },

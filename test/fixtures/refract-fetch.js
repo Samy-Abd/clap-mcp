@@ -607,12 +607,101 @@ function stats(url, options) {
   return Response.json(body);
 }
 
+let calendarCalls = 0;
+let calendarRateLimitedAt;
+
+function calendar(url, options, headers) {
+  assert.equal(options.method, "GET");
+  assert.equal(options.body, undefined);
+  assert.equal(headers.has("idempotency-key"), false);
+  calendarCalls += 1;
+  const timezone = "Europe/Paris";
+
+  if (scenario === "calendar-empty") {
+    const expected = [
+      [{}, "2026-11-02", "2026-11-08"],
+      [{ start: "2028-02-29" }, "2028-02-29", "2028-03-06"],
+      [{ days: "1" }, "2026-11-02", "2026-11-02"],
+    ][calendarCalls - 1];
+    assert.ok(expected);
+    const [params, start, end] = expected;
+    assert.deepEqual([...url.searchParams], Object.entries(params));
+    return Response.json({ start, end, timezone, data: [], games: [] });
+  }
+
+  if (scenario === "calendar-scope-error" || scenario === "calendar-invalid-response") {
+    assert.equal(calendarCalls, 1);
+    assert.equal(url.search, "");
+    if (scenario === "calendar-scope-error") return problem(403, "INSUFFICIENT_SCOPE", "calendar/request-403");
+    return Response.json({ start: "2026-11-02", end: "2026-11-08", timezone, data: [{ show: seriesRating.work }], games: [] });
+  }
+
+  const retry = scenario === "calendar-retry";
+  assert.ok(retry || scenario === "search-and-library");
+  const start = "2026-11-02";
+  assert.deepEqual([...url.searchParams].sort(), [["days", retry ? "31" : "7"], ["start", start]]);
+  if (retry && calendarCalls === 1) {
+    calendarRateLimitedAt = performance.now();
+    return problem(429, "RATE_LIMITED", "calendar/request-429", { "retry-after": "1" });
+  }
+  assert.equal(calendarCalls, retry ? 2 : 1);
+  if (retry) assert.ok(performance.now() - calendarRateLimitedAt >= 990);
+
+  const seriesEpisode = {
+    show: { ...seriesRating.work, status: "up_to_date", ids: { ...seriesRating.work.ids, extra: "unused" } },
+    episode: { season: 2, number: 1, title: "unused" },
+    episode_tmdb_id: 790,
+    name: "After Hours",
+    air_date: "2026-11-03",
+    air_time: { kind: "instant", at: "2026-11-03T20:41:55.120Z", timezone: "UTC" },
+    is_season_premiere: true,
+    is_season_finale: false,
+    is_mid_season_finale: false,
+    watched: true,
+    extra: "unused",
+  };
+  const animeEpisode = {
+    ...seriesEpisode,
+    show: animeRating.work,
+    episode: { season: 0, number: 2 },
+    episode_tmdb_id: null,
+    name: null,
+    air_date: "2026-11-04",
+    air_time: { kind: "local_clock", time: "21:00" },
+    is_season_premiere: false,
+    is_season_finale: true,
+    watched: false,
+  };
+  return Response.json({
+    start,
+    end: retry ? "2026-12-02" : "2026-11-08",
+    timezone,
+    data: [
+      seriesEpisode,
+      { show: historyMovie },
+      animeEpisode,
+      { show: { type: "game" } },
+      { ...animeEpisode, episode: { season: 1, number: 3 }, air_date: "2026-11-06", air_time: null },
+    ],
+    games: [{
+      game: {
+        type: "game", ids: { refract: "g_game", rmdb: null },
+        title: "Test Game", original_title: null, year: 2026,
+      },
+      release_date: "2026-11-05",
+    }],
+    extra: "unused",
+  });
+}
+
 globalThis.fetch = async (input, options) => {
   const url = new URL(input);
   const headers = new Headers(options.headers);
   assert.equal(url.origin, "https://getrefract.app");
   assert.equal(options.redirect, "error");
   assert.ok(headers.get("authorization") === `Bearer ${token}`);
+  if (url.pathname === "/v1/calendar") return calendar(url, options, headers);
+  assert.ok(!scenario?.startsWith("calendar-"));
   if (url.pathname === "/v1/stats") return stats(url, options);
   if (url.pathname === "/v1/watchlist") return watchlist(url, options, headers);
   assert.ok(!scenario?.startsWith("watchlist-"));

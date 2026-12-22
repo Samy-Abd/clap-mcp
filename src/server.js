@@ -1,5 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { registerGetAnalytics } from './get-analytics.js';
+import { registerGetCalendar } from './get-calendar.js';
 import { registerGetHistory } from './get-history.js';
 import { registerGetLibrary } from './get-library.js';
 import { registerGetLibraryEntry } from './get-library-entry.js';
@@ -30,6 +31,7 @@ export function createServerFactory(token) {
     registerSetStatus(server, client);
     registerGetStats(server, client);
     registerGetAnalytics(server, client);
+    registerGetCalendar(server, client);
     return server;
   };
 }
