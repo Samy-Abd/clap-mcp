@@ -10,7 +10,7 @@ Node.js 20 ou plus récent est requis.
 npm ci
 ```
 
-Pour les deux transports, définissez `REFRACT_TOKEN` dans l’environnement du serveur avec une clé personnelle ou un jeton OAuth Refract. Les outils de consultation de la bibliothèque utilisent `library:read`. Ajoutez `ratings:read` pour `get_library_entry` et `get_ratings`, `history:read` pour `get_history`, `history:write` pour `log_watch`, `ratings:write` pour `set_rating` et `library:write` pour `set_status`. Gardez les jetons hors du dépôt et des journaux. [Authentification Refract](https://getrefract.app/developers/authentication)
+Pour les deux transports, définissez `REFRACT_TOKEN` dans l’environnement du serveur avec une clé personnelle ou un jeton OAuth Refract. Les outils de consultation de la bibliothèque utilisent `library:read`. Ajoutez `ratings:read` pour `get_library_entry` et `get_ratings`, `history:read` pour `get_history` et `get_up_next`, `history:write` pour `log_watch`, `ratings:write` pour `set_rating` et `library:write` pour `set_status`. Gardez les jetons hors du dépôt et des journaux. [Authentification Refract](https://getrefract.app/developers/authentication)
 
 ### Stdio
 
@@ -309,10 +309,38 @@ Les paramètres invalides déclenchent une erreur de validation MCP. Les erreurs
 
 Sur `429 RATE_LIMITED`, le serveur suit `Retry-After` et rejoue la même requête une seule fois si l’en-tête indique un délai entier d’au plus 60 secondes. Si le délai est absent, invalide ou supérieur à 60 secondes, ou si la reprise échoue, l’erreur est renvoyée. Une erreur réseau produit `NETWORK_ERROR` et aucune reprise automatique. [Limites de l’API Refract](https://getrefract.app/developers/rate-limits)
 
+## Outil `get_up_next`
+
+Consultez les prochains épisodes de vos séries et animes, du visionnage le plus récent au plus ancien selon l’ordre fourni par Refract. L’outil appelle `GET /v1/up-next` avec le scope `history:read`. Cet appel en lecture seule s’exécute sans confirmation et sans modifier vos données. [Contrat OpenAPI Refract](https://getrefract.app/v1/openapi.json)
+
+L’outil n’accepte aucun paramètre requis ou facultatif. Après l’initialisation MCP, utilisez le même appel via stdio ou Streamable HTTP.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 10,
+  "method": "tools/call",
+  "params": {
+    "name": "get_up_next",
+    "arguments": {}
+  }
+}
+```
+
+Le résultat contient les entrées dans `structuredContent.data` et une copie de l’enveloppe `{ data }` dans le contenu texte JSON. Chaque entrée inclut la série dans `show`, son statut dans la bibliothèque dans `status`, la date du dernier visionnage dans `last_watched_at` et le prochain épisode dans `next_episode`. Refract inclut les séries `in_progress`, `up_to_date` ou en cours de revisionnage. Le champ `show.is_anime` identifie les animes. Un prochain épisode annoncé peut avoir `aired: false`. Si aucun épisode ne reste à regarder et qu’aucun nouveau n’est annoncé, `next_episode` vaut `null`. [Contrat OpenAPI Refract](https://getrefract.app/v1/openapi.json)
+
+Le compteur `aired_episodes` exclut les épisodes spéciaux et se limite au périmètre du revisionnage lorsqu’il y en a un. `remaining_episodes` compte les épisodes diffusés qu’il reste à voir, les épisodes sautés étant comptés comme terminés. `revisit` décrit le revisionnage en cours lorsque le prochain épisode en fait partie et vaut `null` sinon. Si Refract ne renvoie aucune série ou anime à suivre, le résultat est `{"data":[]}`. [Contrat OpenAPI Refract](https://getrefract.app/v1/openapi.json)
+
+Le serveur demande 50 entrées par page et suit automatiquement `next_cursor` jusqu’à la dernière page. Un visionnage enregistré pendant la lecture peut faire remonter une série en tête et modifier l’ordre entre les pages. Relancez l’appel pour repartir de la première page. [Contrat OpenAPI Refract](https://getrefract.app/v1/openapi.json)
+
+Un paramètre inconnu déclenche une erreur de validation MCP. Les erreurs Refract sont signalées par `isError` avec un `code` et, lorsqu’ils sont disponibles, `request_id` et `retry_after_seconds`. Les cas courants incluent `401 INVALID_TOKEN`, `403 INSUFFICIENT_SCOPE` et `400 INVALID_CURSOR`. Une page incohérente produit `INVALID_RESPONSE` et une erreur réseau produit `NETWORK_ERROR`. Un échec pendant la pagination invalide le résultat entier. [Erreurs Refract](https://getrefract.app/developers/errors)
+
+Sur `429 RATE_LIMITED`, le serveur suit `Retry-After` et rejoue la même requête une seule fois pour la page concernée si l’en-tête indique un délai entier d’au plus 60 secondes. Si le délai est absent, invalide ou supérieur à 60 secondes, ou si la reprise échoue, l’erreur est renvoyée. [Limites de l’API Refract](https://getrefract.app/developers/rate-limits)
+
 ## Vérification
 
 ```sh
 npm test
 ```
 
-Les 34 tests passent sous Windows avec Node.js 26.15.0 et des réponses Refract simulées. Ils couvrent les points d’entrée MCP stdio et HTTP, l’authentification HTTP, la validation, la pagination, le tri, la lecture et l’écriture des notes, le filtrage de l’historique par jour vécu, l’enregistrement des visionnages, les changements de statut et les erreurs Refract. Le déploiement sur Railway ou Cloud Run et les appels avec un compte Refract authentifié restent à vérifier en conditions réelles. Ces vérifications pourront confirmer la création et la mise à jour des notes et leur visibilité pour `set_rating`, ainsi que l’ajout à la liste à voir et l’enregistrement du premier visionnage d’un film passé à `completed` pour `set_status`.
+Les 40 tests passent sous Windows avec Node.js 26.15.0 et des réponses Refract simulées. Ils couvrent les points d’entrée MCP stdio et HTTP, l’authentification HTTP, la validation, la pagination, le tri, la lecture et l’écriture des notes, le filtrage de l’historique par jour vécu, l’enregistrement des visionnages, les changements de statut, la lecture des prochains épisodes et les erreurs Refract. Le déploiement sur Railway ou Cloud Run et les appels avec un compte Refract authentifié restent à vérifier en conditions réelles. Ces vérifications pourront confirmer la création et la mise à jour des notes et leur visibilité pour `set_rating`, l’ajout à la liste à voir et l’enregistrement du premier visionnage d’un film passé à `completed` pour `set_status`, ainsi que la lecture des prochains épisodes avec `history:read` pour `get_up_next`.

@@ -127,6 +127,76 @@ const seriesRating = {
   },
 };
 
+const seriesUpNext = {
+  show: seriesRating.work,
+  status: "up_to_date",
+  next_episode: {
+    season: 2, number: 1, episode_tmdb_id: 790, name: "After Hours", aired: false,
+    is_season_premiere: true, is_season_finale: false, is_mid_season_finale: false,
+  },
+  aired_episodes: 8,
+  remaining_episodes: 0,
+  revisit: null,
+  last_watched_at: timestamp,
+};
+const animeUpNext = {
+  show: animeRating.work,
+  status: "completed",
+  next_episode: {
+    season: 1, number: 1, episode_tmdb_id: null, name: null, aired: true,
+    is_season_premiere: true, is_season_finale: true, is_mid_season_finale: false,
+  },
+  aired_episodes: 1,
+  remaining_episodes: 1,
+  revisit,
+  last_watched_at: null,
+};
+const caughtUpSeries = {
+  ...seriesUpNext,
+  show: { ...seriesUpNext.show, ids: { refract: "s_caught_up", tmdb: 591, imdb: null, tvdb: null } },
+  next_episode: null,
+};
+let upNextCalls = 0;
+let upNextRateLimitedAt;
+
+function upNext(url, options, headers) {
+  assert.equal(options.method, "GET");
+  assert.equal(options.body, undefined);
+  assert.equal(headers.has("idempotency-key"), false);
+  const cursor = url.searchParams.get("cursor");
+  const expectedParams = { limit: "50" };
+  if (cursor !== null) expectedParams.cursor = cursor;
+  assert.deepEqual([...url.searchParams].sort(), Object.entries(expectedParams).sort());
+
+  upNextCalls += 1;
+  if (upNextCalls === 1) {
+    assert.equal(cursor, null);
+    if (scenario === "up-next-empty") return page([]);
+    if (scenario === "search-and-library") return page([seriesUpNext]);
+    return page([seriesUpNext, { ...seriesUpNext, show: historyMovie }], "up_next_empty");
+  }
+  if (upNextCalls === 2) {
+    assert.equal(cursor, "up_next_empty");
+    if (scenario === "up-next-scope-error") return problem(403, "INSUFFICIENT_SCOPE", "up-next/request-403");
+    if (scenario === "up-next-repeated-cursor") return page([], cursor);
+    if (scenario === "up-next-too-many-items") return page(Array(51).fill(animeUpNext));
+    if (scenario === "up-next-reflected-token") {
+      return page([{ ...animeUpNext, show: { ...animeUpNext.show, title: token } }]);
+    }
+    assert.equal(scenario, "up-next-paginated");
+    upNextRateLimitedAt = performance.now();
+    return problem(429, "RATE_LIMITED", "up-next/request-429", { "retry-after": "1" });
+  }
+  if (upNextCalls === 3) {
+    assert.equal(cursor, "up_next_empty");
+    assert.ok(performance.now() - upNextRateLimitedAt >= 990);
+    return page([], "up_next_last");
+  }
+  assert.equal(upNextCalls, 4);
+  assert.equal(cursor, "up_next_last");
+  return page([animeUpNext, caughtUpSeries]);
+}
+
 const ratingWrites = new Set();
 let pendingRatingRetry;
 
@@ -437,6 +507,8 @@ globalThis.fetch = async (input, options) => {
   assert.equal(url.origin, "https://getrefract.app");
   assert.equal(options.redirect, "error");
   assert.ok(headers.get("authorization") === `Bearer ${token}`);
+  if (url.pathname === "/v1/up-next") return upNext(url, options, headers);
+  assert.ok(!scenario?.startsWith("up-next-"));
   assert.ok(!["set-rating-invalid", "set-status-invalid"].includes(scenario));
   if (scenario?.startsWith("set-status") || (options.method === "PUT" && url.pathname.startsWith("/v1/library/"))) {
     return setStatus(url, options, headers);

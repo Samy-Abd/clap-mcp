@@ -4,7 +4,9 @@ import { setTimeout as delay } from "node:timers/promises";
 const LIBRARY_URL = "https://getrefract.app/v1/library";
 const RATINGS_URL = "https://getrefract.app/v1/ratings";
 const HISTORY_URL = "https://getrefract.app/v1/history";
+const UP_NEXT_URL = "https://getrefract.app/v1/up-next";
 const PAGE_LIMIT = 200;
+const UP_NEXT_PAGE_LIMIT = 50;
 const MAX_RETRY_WAIT_SECONDS = 60;
 const CURSOR_FORMAT = /^[A-Za-z0-9_-]{1,512}$/;
 const WORK_ID_FORMAT = /^[A-Za-z0-9_-]{1,64}$/;
@@ -145,12 +147,13 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
     }
   }
 
-  async function* cursorPages(url, signal, resource) {
+  async function* cursorPages(url, signal, resource, { pageLimit = PAGE_LIMIT, rejectToken = false } = {}) {
     const seenCursors = new Set();
 
     for (;;) {
       const page = await fetchJson(url.href, signal, resource);
-      if (!Array.isArray(page?.data) || page.data.length > PAGE_LIMIT) {
+      if (!Array.isArray(page?.data) || page.data.length > pageLimit
+          || (rejectToken && JSON.stringify(page).includes(tokenInJson))) {
         throw protocolError(`Refract returned an invalid ${resource} page.`);
       }
 
@@ -209,6 +212,12 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
       const url = new URL(`${HISTORY_URL}/${collection}`);
       url.searchParams.set("limit", String(PAGE_LIMIT));
       yield* cursorPages(url, signal, "history");
+    },
+
+    async *upNextPages({ signal } = {}) {
+      const url = new URL(UP_NEXT_URL);
+      url.searchParams.set("limit", String(UP_NEXT_PAGE_LIMIT));
+      yield* cursorPages(url, signal, "up-next", { pageLimit: UP_NEXT_PAGE_LIMIT, rejectToken: true });
     },
 
     async *libraryPages({ type, status, anime, revisiting, signal } = {}) {
