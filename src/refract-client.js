@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 
 const LIBRARY_URL = "https://getrefract.app/v1/library";
@@ -7,6 +8,7 @@ const PAGE_LIMIT = 200;
 const MAX_RETRY_WAIT_SECONDS = 60;
 const CURSOR_FORMAT = /^[A-Za-z0-9_-]{1,512}$/;
 const WORK_ID_FORMAT = /^[A-Za-z0-9_-]{1,64}$/;
+export const IDEMPOTENCY_KEY_FORMAT = /^[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}$/;
 const PROBLEM_CODE_FORMAT = /^[A-Z][A-Z0-9_]{0,127}$/;
 
 export class RefractError extends Error {
@@ -37,9 +39,19 @@ async function readJson(response, signal, resource) {
   }
 }
 
-function safeProblemField(value, token) {
-  if (typeof value === "string" && !value.includes(token)) {
+function containsIdempotencyKey(value, idempotencyKey) {
+  return idempotencyKey !== undefined && value.toLowerCase().includes(idempotencyKey.toLowerCase());
+}
+
+function safeProblemField(value, token, idempotencyKey) {
+  if (typeof value === "string" && !value.includes(token) && !containsIdempotencyKey(value, idempotencyKey)) {
     return value;
+  }
+}
+
+function validateWorkId(id) {
+  if (typeof id !== "string" || !WORK_ID_FORMAT.test(id)) {
+    throw new TypeError("A valid Refract work id is required.");
   }
 }
 
@@ -47,35 +59,50 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
   if (typeof token !== "string" || !/^[\x21-\x7e]+$/.test(token)) {
     throw new TypeError("A valid Refract bearer token is required.");
   }
+  const tokenInJson = JSON.stringify(token).slice(1, -1);
 
-  async function fetchJson(url, signal, resource) {
+  async function fetchJson(url, signal, resource, { method = "GET", payload, idempotencyKey } = {}) {
+    const headers = {
+      authorization: `Bearer ${token}`,
+      accept: "application/json, application/problem+json",
+    };
+    const request = { method, headers, redirect: "error", signal };
+    if (payload !== undefined) {
+      headers["content-type"] = "application/json";
+      request.body = JSON.stringify(payload);
+    }
+    if (idempotencyKey !== undefined) {
+      headers["idempotency-key"] = `"${idempotencyKey}"`;
+    }
+
     for (let attempt = 0; ; attempt += 1) {
       if (signal?.aborted) throw cancellationError(resource);
 
       let response;
       try {
-        response = await fetchImpl(url, {
-          method: "GET",
-          headers: {
-            authorization: `Bearer ${token}`,
-            accept: "application/json, application/problem+json",
-          },
-          redirect: "error",
-          signal,
-        });
+        response = await fetchImpl(url, request);
       } catch {
         if (signal?.aborted) throw cancellationError(resource);
         throw new RefractError(`Unable to reach the Refract ${resource} API.`, { code: "NETWORK_ERROR" });
       }
 
-      const body = await readJson(response, signal, resource);
-      if (response.status === 200) return body;
+      const { status } = response;
+      const body = status === 204 ? undefined : await readJson(response, signal, resource);
+      if (method === "GET" && status === 200) return body;
+      if (method !== "GET" && (status === 200 || status === 201)) {
+        const serializedBody = JSON.stringify(body);
+        if (body === null || typeof body !== "object" || Array.isArray(body)
+            || serializedBody.includes(tokenInJson) || containsIdempotencyKey(serializedBody, idempotencyKey)) {
+          throw protocolError(`Refract returned an invalid ${resource} response.`);
+        }
+        return body;
+      }
 
       const retryAfter = response.headers.get("retry-after");
       const retryAfterSeconds = /^\d{1,6}$/.test(retryAfter) && retryAfter !== token
         ? Number(retryAfter)
         : undefined;
-      if (response.status === 429 && attempt === 0 && retryAfterSeconds <= MAX_RETRY_WAIT_SECONDS) {
+      if (status === 429 && attempt === 0 && retryAfterSeconds <= MAX_RETRY_WAIT_SECONDS) {
         try {
           await delay(retryAfterSeconds * 1000, undefined, { signal });
         } catch {
@@ -84,10 +111,9 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
         continue;
       }
 
-      const { status } = response;
-      const problemCode = safeProblemField(body?.code, token);
+      const problemCode = safeProblemField(body?.code, token, idempotencyKey);
       const code = PROBLEM_CODE_FORMAT.test(problemCode ?? "") ? problemCode : "HTTP_ERROR";
-      const requestId = safeProblemField(body?.request_id, token);
+      const requestId = safeProblemField(body?.request_id, token, idempotencyKey);
       throw new RefractError(`Refract ${resource} request failed (HTTP ${status}, ${code}).`, {
         status,
         code,
@@ -135,6 +161,32 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
   }
 
   return {
+    async logMovieWatch(id, { watchedAt, idempotencyKey = randomUUID(), signal } = {}) {
+      validateWorkId(id);
+      if (typeof idempotencyKey !== "string" || !IDEMPOTENCY_KEY_FORMAT.test(idempotencyKey)) {
+        throw new TypeError("A valid UUID idempotency key is required.");
+      }
+      return fetchJson(`${HISTORY_URL}/movies`, signal, "history", {
+        method: "POST",
+        payload: { movie_id: id, watched_at: watchedAt },
+        idempotencyKey,
+      });
+    },
+
+    async logEpisodeWatch(id, season, number, { watchedAt, signal } = {}) {
+      validateWorkId(id);
+      if (!Number.isInteger(season) || season < 0 || season > 10000) {
+        throw new TypeError("A TMDB season number between 0 and 10000 is required.");
+      }
+      if (!Number.isInteger(number) || number < 1 || number > 100000) {
+        throw new TypeError("A TMDB episode number between 1 and 100000 is required.");
+      }
+      return fetchJson(`${HISTORY_URL}/episodes/${id}/${season}/${number}`, signal, "history", {
+        method: "PUT",
+        payload: { watched_at: watchedAt },
+      });
+    },
+
     async *historyPages(collection, { signal } = {}) {
       if (collection !== "movies" && collection !== "episodes") {
         throw new TypeError("A movies or episodes history collection is required.");
@@ -154,9 +206,7 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
     },
 
     async libraryEntry(id, { signal } = {}) {
-      if (typeof id !== "string" || !WORK_ID_FORMAT.test(id)) {
-        throw new TypeError("A valid Refract work id is required.");
-      }
+      validateWorkId(id);
       const item = await fetchJson(`${LIBRARY_URL}/${id}`, signal, "library");
       if ((item?.type !== "movie" && item?.type !== "show") || item.ids?.refract !== id) {
         throw protocolError("Refract returned an invalid library entry.");

@@ -12,7 +12,7 @@ const httpToken = "http-fake-test-token";
 const authorization = `Bearer ${httpToken}`;
 const execFileAsync = promisify(execFile);
 
-test("serves library tools over authenticated Streamable HTTP", { timeout: 10000 }, async (t) => {
+test("serves Refract tools over authenticated Streamable HTTP", { timeout: 10000 }, async (t) => {
   const child = spawn(process.execPath, ["--import", "./test/fixtures/refract-fetch.js", "src/http.js"], {
     cwd: root,
     env: {
@@ -110,6 +110,7 @@ test("serves library tools over authenticated Streamable HTTP", { timeout: 10000
   assert.ok(tools.some(({ name }) => name === "get_library_entry"));
   assert.ok(tools.some(({ name }) => name === "get_history"));
   assert.ok(tools.some(({ name }) => name === "get_ratings"));
+  assert.ok(tools.some(({ name }) => name === "log_watch"));
 
   const result = await client.callTool({ name: "search_library", arguments: { query: "ETE" } });
   assert.ok(!result.isError, result.content[0]?.text);
@@ -172,13 +173,31 @@ test("serves library tools over authenticated Streamable HTTP", { timeout: 10000
     }],
   });
 
+  const loggedMovie = await client.callTool({
+    name: "log_watch",
+    arguments: { type: "movie", id: "m_a", watched_at: "2026-10-25T18:30:00+02:00" },
+  });
+  assert.ok(!loggedMovie.isError, loggedMovie.content[0]?.text);
+  assert.deepEqual(JSON.parse(loggedMovie.content[0].text), loggedMovie.structuredContent);
+  const { result: movieResult, play } = loggedMovie.structuredContent.data;
+  assert.deepEqual([movieResult, play.movie.ids.refract, play.watched_at.local], ["watched", "m_a", "2026-10-25T18:30:00+02:00"]);
+
+  const loggedEpisode = await client.callTool({
+    name: "log_watch",
+    arguments: { type: "episode", id: "s_a", season: 0, number: 2 },
+  });
+  assert.ok(!loggedEpisode.isError, loggedEpisode.content[0]?.text);
+  assert.deepEqual(JSON.parse(loggedEpisode.content[0].text), loggedEpisode.structuredContent);
+  const { show, episode, is_special } = loggedEpisode.structuredContent.data;
+  assert.deepEqual([show.ids.refract, episode, is_special], ["s_a", { season: 0, number: 2 }, true]);
+
   assert.ok(responseHeaders.length > 0);
   for (const headers of responseHeaders) {
     assert.match(headers.get("cache-control") ?? "", /\bno-store\b/i);
     assert.equal(headers.has("mcp-session-id"), false);
   }
   const surfaced = diagnostics + JSON.stringify([
-    tools, result, invalidLibrary, library, entry, history, invalidHistory, ratings,
+    tools, result, invalidLibrary, library, entry, history, invalidHistory, ratings, loggedMovie, loggedEpisode,
     responseHeaders.map((headers) => [...headers]),
   ]);
   assert.ok(!surfaced.includes(httpToken));

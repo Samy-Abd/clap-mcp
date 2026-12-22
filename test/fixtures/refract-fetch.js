@@ -184,6 +184,96 @@ const episodeWatch = {
   rewatch_count: 3, is_special: false, runtime_minutes: 24,
 };
 const emptyHistoryCalls = new Set();
+const firstWatchDate = "2026-10-25T18:30:00+02:00";
+const rewatchDate = "2026-10-26T23:40:00-04:00";
+const replayKey = "8E03978E-40D5-43E8-BC93-6894A57F9324";
+const usedMovieKeys = new Set();
+let pendingMovieRetry;
+let explicitMovieBody;
+let specialWatch;
+
+function logWatch(url, options, headers) {
+  assert.ok(["log-watch", "log-watch-keys", "log-watch-errors", "search-and-library"].includes(scenario));
+  assert.equal(url.search, "");
+  assert.equal(headers.get("content-type"), "application/json");
+  assert.equal(headers.get("accept"), "application/json, application/problem+json");
+  const body = JSON.parse(options.body);
+
+  if (options.method === "PUT") {
+    assert.equal(url.pathname, "/v1/history/episodes/s_a/0/2");
+    assert.equal(headers.has("idempotency-key"), false);
+    if (specialWatch) {
+      assert.deepEqual(body, { watched_at: rewatchDate });
+      return Response.json(specialWatch);
+    }
+    assert.deepEqual(body, {});
+    specialWatch = { ...episodeWatch, episode: { season: 0, number: 2 }, rewatch_count: 0, is_special: true };
+    return Response.json(specialWatch, { status: 201 });
+  }
+
+  assert.equal(options.method, "POST");
+  assert.equal(url.pathname, "/v1/history/movies");
+  const key = headers.get("idempotency-key");
+  assert.match(key ?? "", /^"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"$/i);
+  const watched = { result: "watched", play: firstPlay };
+
+  if (scenario === "log-watch-errors") {
+    assert.deepEqual(body, { movie_id: body.movie_id });
+    if (body.movie_id === "m_rate_limit") {
+      return problem(429, "RATE_LIMITED", "watch/request-429", { "retry-after": "120" });
+    }
+    if (body.movie_id === "m_reflected_error") {
+      return problem(403, "INSUFFICIENT_SCOPE", `request-${token}-${JSON.parse(key).toLowerCase()}`);
+    }
+    if (body.movie_id === "m_reflected_token" || body.movie_id === "m_reflected_key") {
+      const reflected = body.movie_id === "m_reflected_token" ? token : JSON.parse(key).toLowerCase();
+      return Response.json({
+        ...watched, play: { ...firstPlay, id: reflected, movie: { ...historyMovie, ids: { refract: body.movie_id } } },
+      }, { status: 201 });
+    }
+    assert.equal(body.movie_id, "m_a");
+    return Response.json({ ...watched, play: { ...firstPlay, movie: { ...historyMovie, type: "show" } } }, { status: 201 });
+  }
+
+  if (scenario === "log-watch-keys") {
+    assert.equal(key, JSON.stringify(replayKey));
+    if (explicitMovieBody === undefined) {
+      assert.deepEqual(body, { movie_id: "m_a" });
+      explicitMovieBody = options.body;
+      return Response.json(watched, { status: 201 });
+    }
+    if (options.body === explicitMovieBody) {
+      return Response.json(watched, { status: 201, headers: { "idempotent-replayed": "true" } });
+    }
+    assert.deepEqual(body, { movie_id: "m_a", watched_at: rewatchDate });
+    return problem(422, "IDEMPOTENCY_KEY_MISMATCH", "watch/request-422");
+  }
+
+  if (usedMovieKeys.size === 0) {
+    assert.deepEqual(body, { movie_id: "m_a", watched_at: firstWatchDate });
+    if (scenario === "log-watch") {
+      if (!pendingMovieRetry) {
+        pendingMovieRetry = { key, body: options.body, receivedAt: performance.now() };
+        return problem(429, "RATE_LIMITED", "watch/request-retry", { "retry-after": "1" });
+      }
+      assert.equal(key, pendingMovieRetry.key);
+      assert.equal(options.body, pendingMovieRetry.body);
+      assert.ok(performance.now() - pendingMovieRetry.receivedAt >= 990);
+    }
+    usedMovieKeys.add(key);
+    return Response.json({ ...watched, play: { ...firstPlay, watched_at: { local: firstWatchDate, tz: null } } }, { status: 201 });
+  }
+
+  assert.ok(!usedMovieKeys.has(key));
+  usedMovieKeys.add(key);
+  if (usedMovieKeys.size === 2) {
+    assert.deepEqual(body, { movie_id: "m_a", watched_at: rewatchDate });
+    return Response.json({ result: "rewatched", play: replay }, { status: 201 });
+  }
+  assert.equal(usedMovieKeys.size, 3);
+  assert.deepEqual(body, { movie_id: "m_a", watched_at: "2026-10-26T23:50:00-04:00" });
+  return Response.json({ result: "duplicate", play: null });
+}
 
 function history(url, collection) {
   assert.ok(["history", "history-empty", "history-scope-error", "history-invalid-page",
@@ -225,10 +315,11 @@ function history(url, collection) {
 
 globalThis.fetch = async (input, options) => {
   const url = new URL(input);
+  const headers = new Headers(options.headers);
   assert.equal(url.origin, "https://getrefract.app");
-  assert.equal(options.method, "GET");
   assert.equal(options.redirect, "error");
-  assert.ok(new Headers(options.headers).get("authorization") === `Bearer ${token}`);
+  assert.ok(headers.get("authorization") === `Bearer ${token}`);
+  if (options.method !== "GET") return logWatch(url, options, headers);
   if (url.pathname === "/v1/history/movies") return history(url, "movies");
   if (url.pathname === "/v1/history/episodes") return history(url, "episodes");
   if (url.pathname === "/v1/ratings"

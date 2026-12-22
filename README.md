@@ -1,6 +1,6 @@
 # Refract MCP
 
-Serveur MCP pour rechercher et consulter les films, séries et animes de votre bibliothèque Refract et leur historique de visionnage. Il fonctionne en local via stdio ou à distance via Streamable HTTP.
+Serveur MCP pour rechercher et consulter les films, séries et animes de votre bibliothèque Refract, consulter leur historique et enregistrer vos visionnages. Il fonctionne en local via stdio ou à distance via Streamable HTTP.
 
 ## Installation
 
@@ -10,7 +10,7 @@ Node.js 20 ou plus récent est requis.
 npm ci
 ```
 
-Pour les deux transports, définissez `REFRACT_TOKEN` dans l’environnement du serveur avec une clé personnelle ou un jeton OAuth Refract. Les outils de bibliothèque utilisent `library:read`. Ajoutez `ratings:read` pour `get_library_entry` et `get_ratings`, et `history:read` pour `get_history`. Gardez les jetons hors du dépôt et des journaux. [Authentification Refract](https://getrefract.app/developers/authentication)
+Pour les deux transports, définissez `REFRACT_TOKEN` dans l’environnement du serveur avec une clé personnelle ou un jeton OAuth Refract. Les outils de bibliothèque utilisent `library:read`. Ajoutez `ratings:read` pour `get_library_entry` et `get_ratings`, `history:read` pour `get_history` et `history:write` pour `log_watch`. Gardez les jetons hors du dépôt et des journaux. [Authentification Refract](https://getrefract.app/developers/authentication)
 
 ### Stdio
 
@@ -26,7 +26,7 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'
 
 Démarrez le serveur avec `npm run start:http`. Quand `PORT` est absent, il écoute sur `127.0.0.1:8080`. Quand `PORT` est défini, il écoute sur `0.0.0.0` au port indiqué par la variable.
 
-Configurez votre client en Streamable HTTP avec l’URL `http://127.0.0.1:8080/mcp` en local ou l’URL HTTPS de votre hébergement suivie de `/mcp`. Le client envoie `Authorization: Bearer <MCP_HTTP_TOKEN>` à chaque requête. Toute personne qui détient ce jeton peut consulter les données du compte accessibles avec les scopes de `REFRACT_TOKEN`.
+Configurez votre client en Streamable HTTP avec l’URL `http://127.0.0.1:8080/mcp` en local ou l’URL HTTPS de votre hébergement suivie de `/mcp`. Le client envoie `Authorization: Bearer <MCP_HTTP_TOKEN>` à chaque requête. Toute personne qui détient ce jeton peut utiliser les outils de lecture et d’écriture permis par les scopes de `REFRACT_TOKEN`.
 
 Le serveur HTTP est sans état et émet `Cache-Control: no-store`. Il renvoie `404` pour un chemin autre que `/mcp`, `403` si l’en-tête `Origin` est présent et `401` si l’authentification Bearer manque ou échoue.
 
@@ -195,10 +195,62 @@ Le résultat fournit `structuredContent.data` et une copie JSON dans le contenu 
 
 Les erreurs sont signalées par `isError` avec un `code` et, lorsqu’ils sont disponibles, `request_id` et `retry_after_seconds`. Un jeton invalide peut produire `INVALID_TOKEN` et un scope manquant `INSUFFICIENT_SCOPE`. Sur `429 RATE_LIMITED`, le serveur respecte `Retry-After` et réessaie une fois par page si le délai indiqué ne dépasse pas 60 secondes. Une pagination hors contrat ou une valeur de note qui n’est pas un entier de 1 à 10 produit `INVALID_RESPONSE` et aucun résultat partiel n’est renvoyé.
 
+## Outil `log_watch`
+
+Enregistrez une séance de film ou marquez un épisode de série ou d’anime comme vu. Les deux opérations requièrent le scope `history:write`. Cette écriture additive s’exécute sans confirmation. [Écritures Refract](https://getrefract.app/developers/writing)
+
+| Paramètre | Valeurs et défaut |
+| --- | --- |
+| `type` | Requis, sans valeur par défaut. Utilisez `movie` pour un film, y compris un film d’animation, ou `episode` pour un épisode. |
+| `id` | Requis, sans valeur par défaut. Utilisez le champ `ids.refract` du film ou de la série qui contient l’épisode. Cet identifiant d’œuvre est distinct de l’identifiant d’une séance. Il comporte de 1 à 64 lettres ASCII, chiffres, tirets ou tirets bas. |
+| `watched_at` | Facultatif. Date et heure RFC 3339 avec secondes et fuseau (`Z` ou `±HH:MM`), sur 40 caractères au maximum. Par défaut, Refract utilise l’heure actuelle. Refract refuse un visionnage daté de plus d’un jour dans le futur. |
+| `season` | Requis pour un épisode, sans valeur par défaut et réservé aux épisodes. Entier TMDB de 0 à 10 000. La saison 0 désigne les épisodes spéciaux. |
+| `number` | Requis pour un épisode, sans valeur par défaut et réservé aux épisodes. Numéro TMDB dans la saison, entier de 1 à 100 000. |
+| `idempotency_key` | Facultatif et réservé aux films. UUID au format hexadécimal 8-4-4-4-12, en majuscules ou minuscules. Le serveur génère une clé unique par défaut. |
+
+Après l’initialisation MCP, cet exemple enregistre une séance de film à l’heure indiquée. Remplacez les identifiants fictifs des exemples par les identifiants Refract des œuvres visées.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 6,
+  "method": "tools/call",
+  "params": {
+    "name": "log_watch",
+    "arguments": { "type": "movie", "id": "m_a", "watched_at": "2026-10-25T18:30:00+02:00" }
+  }
+}
+```
+
+Cet exemple marque l’épisode spécial 2 comme vu à l’heure actuelle.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 7,
+  "method": "tools/call",
+  "params": {
+    "name": "log_watch",
+    "arguments": { "type": "episode", "id": "s_a", "season": 0, "number": 2 }
+  }
+}
+```
+
+Le résultat fournit `structuredContent.data` et une copie de l’enveloppe `{ data }` au format JSON dans le contenu texte MCP.
+
+- Pour un film, `POST /v1/history/movies` renvoie un `MoviePlayResult` avec `result` et `play`. `result` vaut `watched` au premier visionnage ou `rewatched` pour un revisionnage. Dans les deux cas, `play` décrit la séance ajoutée et contient son identifiant `play.id`. Si une séance existe déjà à moins de 30 minutes de l’heure demandée, Refract renvoie `duplicate` et `play` contient la séance existante ou vaut `null`. [Écritures Refract](https://getrefract.app/developers/writing) · [Contrat OpenAPI Refract](https://getrefract.app/v1/openapi.json)
+- Pour un épisode, `PUT /v1/history/episodes/{id}/{season}/{number}` renvoie un `EpisodeWatch` avec la série, les coordonnées de l’épisode et la date du premier visionnage. Refract ajoute la série à la bibliothèque si nécessaire et met à jour la progression, le journal et les statistiques selon les règles de l’application. Un épisode déjà vu conserve sa date. Le revisionnage d’épisode est reporté tant que `POST /v1/history/rewatches` figure dans la section « Unreleased ». [Écritures Refract](https://getrefract.app/developers/writing) · [Changelog Refract](https://getrefract.app/developers/changelog#unreleased)
+
+Sur `429 RATE_LIMITED`, le serveur suit `Retry-After` et rejoue une seule fois la requête si le délai indiqué en secondes ne dépasse pas 60 secondes. Il conserve le corps et, pour un film, la même clé. Le client reçoit l’erreur Refract si le délai est absent, dépasse 60 secondes ou si la reprise échoue. [Limites de l’API Refract](https://getrefract.app/developers/rate-limits)
+
+Une erreur réseau est relayée sans reprise automatique. Pour pouvoir rejouer manuellement une tentative de film au résultat incertain, fournissez un UUID unique au premier appel, puis réutilisez-le dans les 24 heures avec exactement les mêmes paramètres. En dehors de cette fenêtre, une reprise peut ajouter une séance si elle échappe à la déduplication de 30 minutes. Refract renvoie `409 IDEMPOTENCY_KEY_IN_USE` si la première tentative est encore en cours et `422 IDEMPOTENCY_KEY_MISMATCH` si vous réutilisez la clé avec une requête différente. [Écritures Refract](https://getrefract.app/developers/writing)
+
+Les paramètres invalides déclenchent une erreur de validation MCP. Les erreurs Refract sont signalées par `isError` avec un `code` et, lorsqu’ils sont disponibles, `request_id` et `retry_after_seconds`. Les cas courants incluent `401 INVALID_TOKEN`, `403 INSUFFICIENT_SCOPE`, `404 NOT_FOUND` pour une œuvre ou un épisode introuvable et `NETWORK_ERROR` lorsque le serveur ne peut joindre Refract. `REQUEST_CANCELLED` signale une annulation et `INVALID_RESPONSE` signale une réponse de succès hors contrat. [Erreurs Refract](https://getrefract.app/developers/errors)
+
 ## Vérification
 
 ```sh
 npm test
 ```
 
-Les 23 tests passent sous Windows avec Node.js 26.15.0 et des réponses Refract simulées. Ils couvrent les points d’entrée MCP stdio et HTTP, l’authentification HTTP, la validation, la pagination, le tri, la lecture des notes, le filtrage de l’historique par jour vécu et les erreurs Refract. Le déploiement sur Railway ou Cloud Run et les appels avec un compte Refract authentifié restent à vérifier en conditions réelles.
+Les 28 tests passent sous Windows avec Node.js 26.15.0 et des réponses Refract simulées. Ils couvrent les points d’entrée MCP stdio et HTTP, l’authentification HTTP, la validation, la pagination, le tri, la lecture des notes, le filtrage de l’historique par jour vécu, l’enregistrement des visionnages et les erreurs Refract. Le déploiement sur Railway ou Cloud Run et les appels avec un compte Refract authentifié restent à vérifier en conditions réelles.
