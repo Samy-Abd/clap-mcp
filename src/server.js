@@ -5,6 +5,7 @@ import { registerGetChanges } from './get-changes.js';
 import { registerGetHistory } from './get-history.js';
 import { registerGetLibrary } from './get-library.js';
 import { registerGetLibraryEntry } from './get-library-entry.js';
+import { registerGetListItems } from './get-list-items.js';
 import { registerGetLists } from './get-lists.js';
 import { registerGetRatings } from './get-ratings.js';
 import { registerGetStats } from './get-stats.js';
@@ -40,6 +41,7 @@ export function createServerFactory(token) {
     registerGetAnalytics(server, client);
     registerGetCalendar(server, client);
     registerGetLists(server, client);
+    registerGetListItems(server, client);
     registerGetChanges(server, client);
     return server;
   };

@@ -10,7 +10,7 @@ Node.js 20 ou plus récent est requis.
 npm ci
 ```
 
-Pour les deux transports, définissez `REFRACT_TOKEN` dans l’environnement du serveur avec une clé personnelle ou un jeton OAuth Refract. Les outils de consultation de la bibliothèque, dont `get_watchlist`, utilisent `library:read`. Ajoutez `lists:read` pour `get_lists`, `ratings:read` pour `get_library_entry` et `get_ratings`, `history:read` pour `get_history`, `get_up_next`, `get_stats` et `get_analytics`, `history:write` pour `log_watch`, `ratings:write` pour `set_rating` et `library:write` pour `set_status` et `set_watchlist`. Pour confirmer une suppression avec `remove_from_library`, il faut les trois scopes `library:write`, `history:write` et `ratings:write`. Gardez les jetons hors du dépôt et des journaux. [Authentification Refract](https://getrefract.app/developers/authentication)
+Pour les deux transports, définissez `REFRACT_TOKEN` dans l’environnement du serveur avec une clé personnelle ou un jeton OAuth Refract. Les outils de consultation de la bibliothèque, dont `get_watchlist`, utilisent `library:read`. Ajoutez `lists:read` pour `get_lists` et `get_list_items`, `ratings:read` pour `get_library_entry` et `get_ratings`, `history:read` pour `get_history`, `get_up_next`, `get_stats` et `get_analytics`, `history:write` pour `log_watch`, `ratings:write` pour `set_rating` et `library:write` pour `set_status` et `set_watchlist`. Pour confirmer une suppression avec `remove_from_library`, il faut les trois scopes `library:write`, `history:write` et `ratings:write`. Gardez les jetons hors du dépôt et des journaux. [Authentification Refract](https://getrefract.app/developers/authentication)
 
 ### Stdio
 
@@ -73,6 +73,35 @@ Chaque appel renvoie une seule page `{ data, next_cursor, has_more }` dans `stru
 ```
 
 Les arguments inconnus ou invalides produisent une erreur de validation MCP. Les erreurs Refract incluent `400 INVALID_CURSOR`, `401 INVALID_TOKEN` et `403 INSUFFICIENT_SCOPE`. L’outil renvoie `isError`, le `code` et, selon la réponse, `request_id` et `retry_after_seconds`. Sur `429 RATE_LIMITED`, le serveur suit `Retry-After` et rejoue une fois la même requête si le délai indiqué est un entier de 0 à 60 secondes. Une réponse de succès hors contrat donne `INVALID_RESPONSE`.
+
+## Outil `get_list_items`
+
+Consultez les films, séries et animes d’une liste personnalisée du membre avec `GET /v1/lists/{id}/items` et le scope `lists:read`. L’appel est en lecture seule et s’exécute sans confirmation. [Journal des modifications Refract](https://getrefract.app/developers/changelog#2026-10-29)
+
+| Paramètre | Description |
+| --- | --- |
+| `id` | Requis, sans valeur par défaut. Utilisez le champ `id` de la liste renvoyée par [`get_lists`](#outil-get_lists). Il contient de 1 à 64 caractères parmi `A-Z`, `a-z`, `0-9`, `_` et `-`. |
+| `limit` | Facultatif, entier de 1 à 10000, 50 par défaut. Le serveur plafonne la taille demandée à 200. |
+| `cursor` | Facultatif, absent par défaut. Curseur opaque de 1 à 512 caractères parmi `A-Z`, `a-z`, `0-9`, `_` et `-`. |
+
+Chaque appel renvoie une seule page `{ data, next_cursor, has_more }` dans `structuredContent` et en JSON dans `content[0].text`. Les œuvres de `data` suivent l’ordre de la liste. Chaque entrée contient `type` (`movie` ou `show`), `is_anime`, les identifiants de l’œuvre (`ids.refract`, `ids.tmdb`, `ids.imdb` et `ids.tvdb`), `title`, `original_title`, `year`, `position`, `note` et `added_at` (date d’ajout UTC au format RFC 3339). Les identifiants externes, les titres, l’année et la note peuvent valoir `null`. L’outil ignore les types de média hors périmètre, dont les jeux, ainsi que les champs inconnus.
+
+Si `has_more` vaut `true`, transmettez `next_cursor` tel quel dans `cursor`, avec le même `id` et la même limite, même si `data` est vide. En dernière page, `has_more` vaut `false` et `next_cursor` vaut `null`.
+
+Remplacez `list_weekend` par l’identifiant de votre liste pour appeler l’outil via MCP.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": { "name": "get_list_items", "arguments": { "id": "list_weekend" } }
+}
+```
+
+Les arguments inconnus ou invalides produisent une erreur de validation MCP. Refract renvoie notamment `400 INVALID_CURSOR` pour un curseur invalide, `401 INVALID_TOKEN` pour un jeton invalide, `403 INSUFFICIENT_SCOPE` si le scope manque, `404 NOT_FOUND` si la liste est introuvable pour le membre et `422 SMART_LIST_UNSUPPORTED` pour le contenu d’une liste intelligente.
+
+Sur `429 RATE_LIMITED`, le serveur suit `Retry-After` et rejoue une fois la même requête si le délai indiqué est un entier de 0 à 60 secondes. Les erreurs Refract signalent `isError` et fournissent un `code` ainsi que `request_id` et `retry_after_seconds` selon les données disponibles. Une réponse de succès hors contrat donne `INVALID_RESPONSE`.
 
 ## Outil `search_library`
 

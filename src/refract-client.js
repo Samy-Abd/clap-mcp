@@ -15,7 +15,7 @@ export const PAGE_LIMIT = 200;
 const UP_NEXT_PAGE_LIMIT = 50;
 const MAX_RETRY_WAIT_SECONDS = 60;
 export const CURSOR_FORMAT = /^[A-Za-z0-9_-]{1,512}$/;
-const WORK_ID_FORMAT = /^[A-Za-z0-9_-]{1,64}$/;
+export const REFRACT_ID_FORMAT = /^[A-Za-z0-9_-]{1,64}$/;
 export const LIBRARY_STATUSES = Object.freeze(["in_progress", "up_to_date", "completed", "planned", "on_hold", "dropped"]);
 export const IDEMPOTENCY_KEY_FORMAT = /^[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}$/;
 const PROBLEM_CODE_FORMAT = /^[A-Z][A-Z0-9_]{0,127}$/;
@@ -59,7 +59,7 @@ function safeProblemField(value, token, idempotencyKey) {
 }
 
 function validateWorkId(id) {
-  if (typeof id !== "string" || !WORK_ID_FORMAT.test(id)) {
+  if (typeof id !== "string" || !REFRACT_ID_FORMAT.test(id)) {
     throw new TypeError("A valid Refract work id is required.");
   }
 }
@@ -158,6 +158,25 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
         retryAfterSeconds,
       });
     }
+  }
+
+  async function fetchListPage(endpoint, { cursor, limit = 50, signal } = {}) {
+    if (cursor !== undefined && (typeof cursor !== "string" || !CURSOR_FORMAT.test(cursor))) {
+      throw new TypeError("A valid lists cursor is required.");
+    }
+    if (!Number.isInteger(limit) || limit < 1 || limit > 10000) {
+      throw new TypeError("A lists limit between 1 and 10000 is required.");
+    }
+
+    const url = new URL(endpoint);
+    url.searchParams.set("limit", String(Math.min(limit, PAGE_LIMIT)));
+    if (cursor !== undefined) url.searchParams.set("cursor", cursor);
+
+    const body = await fetchJson(url.href, signal, "lists");
+    if (JSON.stringify(body)?.includes(tokenInJson)) {
+      throw protocolError("Refract returned an invalid lists response.");
+    }
+    return body;
   }
 
   async function* cursorPages(url, signal, resource, { pageLimit = PAGE_LIMIT, rejectToken = false } = {}) {
@@ -327,23 +346,15 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
       return body;
     },
 
-    async lists({ cursor, limit = 50, signal } = {}) {
-      if (cursor !== undefined && (typeof cursor !== "string" || !CURSOR_FORMAT.test(cursor))) {
-        throw new TypeError("A valid lists cursor is required.");
-      }
-      if (!Number.isInteger(limit) || limit < 1 || limit > 10000) {
-        throw new TypeError("A lists limit between 1 and 10000 is required.");
-      }
+    async lists(options) {
+      return fetchListPage(LISTS_URL, options);
+    },
 
-      const url = new URL(LISTS_URL);
-      url.searchParams.set("limit", String(Math.min(limit, PAGE_LIMIT)));
-      if (cursor !== undefined) url.searchParams.set("cursor", cursor);
-
-      const body = await fetchJson(url.href, signal, "lists");
-      if (JSON.stringify(body)?.includes(tokenInJson)) {
-        throw protocolError("Refract returned an invalid lists response.");
+    async listItems(id, options) {
+      if (typeof id !== "string" || !REFRACT_ID_FORMAT.test(id)) {
+        throw new TypeError("A valid Refract list id is required.");
       }
-      return body;
+      return fetchListPage(`${LISTS_URL}/${id}/items`, options);
     },
 
     async libraryEntry(id, { signal } = {}) {
