@@ -10,7 +10,7 @@ Node.js 20 ou plus récent est requis.
 npm ci
 ```
 
-Pour les deux transports, définissez `REFRACT_TOKEN` dans l’environnement du serveur avec une clé personnelle ou un jeton OAuth Refract. Les outils de consultation de la bibliothèque, dont `get_watchlist`, utilisent `library:read`. Ajoutez `ratings:read` pour `get_library_entry` et `get_ratings`, `history:read` pour `get_history`, `get_up_next`, `get_stats` et `get_analytics`, `history:write` pour `log_watch`, `ratings:write` pour `set_rating` et `library:write` pour `set_status` et `set_watchlist`. Pour confirmer une suppression avec `remove_from_library`, il faut les trois scopes `library:write`, `history:write` et `ratings:write`. Gardez les jetons hors du dépôt et des journaux. [Authentification Refract](https://getrefract.app/developers/authentication)
+Pour les deux transports, définissez `REFRACT_TOKEN` dans l’environnement du serveur avec une clé personnelle ou un jeton OAuth Refract. Les outils de consultation de la bibliothèque, dont `get_watchlist`, utilisent `library:read`. Ajoutez `lists:read` pour `get_lists`, `ratings:read` pour `get_library_entry` et `get_ratings`, `history:read` pour `get_history`, `get_up_next`, `get_stats` et `get_analytics`, `history:write` pour `log_watch`, `ratings:write` pour `set_rating` et `library:write` pour `set_status` et `set_watchlist`. Pour confirmer une suppression avec `remove_from_library`, il faut les trois scopes `library:write`, `history:write` et `ratings:write`. Gardez les jetons hors du dépôt et des journaux. [Authentification Refract](https://getrefract.app/developers/authentication)
 
 ### Stdio
 
@@ -51,6 +51,28 @@ gcloud run deploy refract-mcp --source . --region europe-west1 --set-build-env-v
 Ajoutez `/mcp` à l’URL HTTPS affichée après le déploiement. Si le service conserve le contrôle IAM, le client doit avoir le droit d’invoquer le service et envoyer deux en-têtes. Placez le jeton d’identité Google dans `X-Serverless-Authorization: Bearer <ID_TOKEN>` et le jeton MCP dans `Authorization: Bearer <MCP_HTTP_TOKEN>`. [Authentification Cloud Run](https://docs.cloud.google.com/run/docs/authenticating/service-to-service)
 
 Si vous souhaitez que le point d’accès public repose uniquement sur le jeton MCP, ajoutez `--no-invoker-iam-check` au déploiement. Cette option désactive le contrôle IAM d’invocation pour le service. Avec une entrée publique, toute requête peut alors atteindre le serveur HTTP, qui contrôle `MCP_HTTP_TOKEN` sur `/mcp`. [Contrôle d’accès Cloud Run](https://docs.cloud.google.com/run/docs/authenticating/public)
+
+## Outil `get_lists`
+
+Consultez une page des métadonnées des listes du membre, y compris les listes intelligentes, avec `GET /v1/lists` et le scope `lists:read`. L’outil est en lecture seule. [Journal des modifications Refract](https://getrefract.app/developers/changelog#2026-10-29)
+
+| Paramètre | Description |
+| --- | --- |
+| `limit` | Facultatif, entier de 1 à 10000, 50 par défaut. Le client plafonne la taille demandée à 200. |
+| `cursor` | Facultatif, absent par défaut. Curseur opaque de 1 à 512 caractères parmi `A-Z`, `a-z`, `0-9`, `_` et `-`. |
+
+Chaque appel renvoie une seule page `{ data, next_cursor, has_more }` dans `structuredContent` et en JSON dans `content[0].text`. Chaque liste contient `id`, `name`, `description`, `visibility`, `is_smart`, `item_count`, `url`, `created_at` et `updated_at`. `description` et `url` peuvent valoir `null`. Si `has_more` vaut `true`, transmettez `next_cursor` tel quel à l’appel suivant avec la même limite, même si `data` est vide. En dernière page, `has_more` vaut `false` et `next_cursor` vaut `null`.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": { "name": "get_lists", "arguments": { "limit": 2 } }
+}
+```
+
+Les arguments inconnus ou invalides produisent une erreur de validation MCP. Les erreurs Refract incluent `400 INVALID_CURSOR`, `401 INVALID_TOKEN` et `403 INSUFFICIENT_SCOPE`. L’outil renvoie `isError`, le `code` et, selon la réponse, `request_id` et `retry_after_seconds`. Sur `429 RATE_LIMITED`, le serveur suit `Retry-After` et rejoue une fois la même requête si le délai indiqué est un entier de 0 à 60 secondes. Une réponse de succès hors contrat donne `INVALID_RESPONSE`.
 
 ## Outil `search_library`
 

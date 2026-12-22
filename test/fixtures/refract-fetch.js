@@ -828,6 +828,68 @@ function calendar(url, options, headers) {
   });
 }
 
+let listsCalls = 0;
+let listsRateLimitedAt;
+
+function lists(url, options, headers) {
+  assert.equal(url.pathname, "/v1/lists");
+  assert.equal(options.method, "GET");
+  assert.equal(options.body, undefined);
+  assert.equal(headers.has("idempotency-key"), false);
+  listsCalls += 1;
+
+  const normal = {
+    id: "list_weekend", name: "Sélection du week-end", description: "Films à revoir",
+    visibility: "public", is_smart: false, item_count: 7,
+    url: "https://getrefract.app/list/weekend", created_at: "2026-10-25T18:30:00Z", updated_at: timestamp,
+    items: [{ type: "game" }],
+  };
+  const smart = {
+    id: "list_smart", name: "Animes à découvrir", description: null, visibility: "new_visibility",
+    is_smart: true, item_count: 0, url: null, created_at: timestamp, updated_at: timestamp,
+    filters: { anime: true },
+  };
+  const empty = { data: [], next_cursor: null, has_more: false };
+
+  if (scenario === "lists-pages" || scenario === "search-and-library") {
+    const limit = scenario === "lists-pages" ? "200" : "2";
+    const pages = [
+      [null, { data: [normal, smart], next_cursor: "Ab_-9Q", has_more: true, extra: "unused" }],
+      ["Ab_-9Q", { ...empty, next_cursor: "q_8-B", has_more: true }],
+      ["q_8-B", empty],
+    ];
+    const [cursor, page] = pages[listsCalls - 1];
+    const query = cursor === null ? { limit } : { limit, cursor };
+    assert.deepEqual(Object.fromEntries(url.searchParams), query);
+    assert.equal(url.searchParams.size, Object.keys(query).length);
+    return Response.json(page);
+  }
+
+  if (scenario === "lists-retry") {
+    assert.deepEqual([...url.searchParams].sort(), [["cursor", "Ab_-9Q"], ["limit", "1"]]);
+    if (listsCalls === 1) {
+      listsRateLimitedAt = performance.now();
+      return problem(429, "RATE_LIMITED", "lists/request-429", { "retry-after": "1" });
+    }
+    assert.equal(listsCalls, 2);
+    assert.ok(performance.now() - listsRateLimitedAt >= 990);
+    return Response.json(empty);
+  }
+
+  assert.equal(listsCalls, 1);
+  if (scenario === "lists-cursor-error") {
+    assert.deepEqual([...url.searchParams].sort(), [["cursor", "expired"], ["limit", "50"]]);
+    return problem(400, "INVALID_CURSOR", "lists/request-400");
+  }
+  assert.deepEqual([...url.searchParams], [["limit", "50"]]);
+  if (scenario === "lists-scope-error") return problem(403, "INSUFFICIENT_SCOPE", "lists/request-403");
+  if (scenario === "lists-invalid-page") return Response.json({ ...empty, has_more: true });
+  if (scenario === "lists-invalid-list") return Response.json({ ...empty, data: [{ ...normal, item_count: "7" }] });
+  if (scenario === "lists-reflected") return Response.json({ ...empty, data: [{ ...normal, description: token }] });
+  assert.equal(scenario, "lists-default");
+  return Response.json(empty);
+}
+
 globalThis.fetch = async (input, options) => {
   if (removalExpected) return removeFromLibrary(input, options);
   if (scenario?.startsWith("set-watchlist")) watchlistFetchCalls += 1;
@@ -840,6 +902,7 @@ globalThis.fetch = async (input, options) => {
     return setWatchlist(url, options, headers);
   }
   if (scenario?.startsWith("changes-")) return changes(url, options, headers);
+  if (scenario?.startsWith("lists-") || url.pathname === "/v1/lists") return lists(url, options, headers);
   if (url.pathname === "/v1/calendar") return calendar(url, options, headers);
   assert.ok(!scenario?.startsWith("calendar-"));
   if (url.pathname === "/v1/stats") return stats(url, options);

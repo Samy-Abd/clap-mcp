@@ -121,6 +121,7 @@ test("serves Refract tools over authenticated Streamable HTTP", { timeout: 10000
   assert.ok(tools.some(({ name }) => name === "get_stats"));
   assert.ok(tools.some(({ name }) => name === "get_analytics"));
   assert.ok(tools.some(({ name }) => name === "get_calendar"));
+  assert.ok(tools.some(({ name }) => name === "get_lists"));
   assert.ok(tools.some(({ name }) => name === "log_watch"));
   assert.ok(tools.some(({ name }) => name === "set_rating"));
   assert.ok(tools.some(({ name }) => name === "set_status"));
@@ -215,6 +216,20 @@ test("serves Refract tools over authenticated Streamable HTTP", { timeout: 10000
     ],
     undated: { movie_first_watches: 0, movie_rewatches: 0, episode_first_watches: 0 },
   });
+
+  const lists = await client.callTool({ name: "get_lists", arguments: { limit: 2 } });
+  assert.ok(!lists.isError, lists.content[0]?.text);
+  assert.deepEqual(JSON.parse(lists.content[0].text), lists.structuredContent);
+  const { data: listEntries, next_cursor: cursor, has_more: hasMoreLists } = lists.structuredContent;
+  assert.deepEqual(listEntries.map(({ id, is_smart }) => [id, is_smart]), [
+    ["list_weekend", false], ["list_smart", true],
+  ]);
+  assert.equal(cursor, "Ab_-9Q");
+  assert.equal(hasMoreLists, true);
+  const nextLists = await client.callTool({ name: "get_lists", arguments: { limit: 2, cursor } });
+  assert.ok(!nextLists.isError, nextLists.content[0]?.text);
+  assert.deepEqual(JSON.parse(nextLists.content[0].text), nextLists.structuredContent);
+  assert.deepEqual(nextLists.structuredContent, { data: [], next_cursor: "q_8-B", has_more: true });
 
   const ratings = await client.callTool({ name: "get_ratings", arguments: { target: "episode" } });
   assert.ok(!ratings.isError, ratings.content[0]?.text);
