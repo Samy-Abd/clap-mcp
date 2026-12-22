@@ -107,6 +107,7 @@ test("serves library tools over authenticated Streamable HTTP", { timeout: 10000
   const { tools } = await client.listTools();
   assert.ok(tools.some(({ name }) => name === "search_library"));
   assert.ok(tools.some(({ name }) => name === "get_library"));
+  assert.ok(tools.some(({ name }) => name === "get_library_entry"));
 
   const result = await client.callTool({ name: "search_library", arguments: { query: "ETE" } });
   assert.ok(!result.isError, result.content[0]?.text);
@@ -123,13 +124,18 @@ test("serves library tools over authenticated Streamable HTTP", { timeout: 10000
     library.structuredContent.data.map(({ ids, type, is_anime }) => [ids.refract, type, is_anime]),
     [["s_a", "show", true]],
   );
+  const entry = await client.callTool({ name: "get_library_entry", arguments: { id: "s_a" } });
+  assert.ok(!entry.isError, entry.content[0]?.text);
+  assert.deepEqual(JSON.parse(entry.content[0].text), entry.structuredContent);
+  const { ids, type, is_anime, rating } = entry.structuredContent.data;
+  assert.deepEqual([ids.refract, type, is_anime, rating], ["s_a", "show", true, 9]);
   assert.ok(responseHeaders.length > 0);
   for (const headers of responseHeaders) {
     assert.match(headers.get("cache-control") ?? "", /\bno-store\b/i);
     assert.equal(headers.has("mcp-session-id"), false);
   }
   const surfaced = diagnostics + JSON.stringify([
-    tools, result, invalidLibrary, library, responseHeaders.map((headers) => [...headers]),
+    tools, result, invalidLibrary, library, entry, responseHeaders.map((headers) => [...headers]),
   ]);
   assert.ok(!surfaced.includes(httpToken));
   assert.ok(!surfaced.includes(refractToken));

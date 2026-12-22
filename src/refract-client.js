@@ -1,9 +1,11 @@
 import { setTimeout as delay } from "node:timers/promises";
 
 const LIBRARY_URL = "https://getrefract.app/v1/library";
+const RATINGS_URL = "https://getrefract.app/v1/ratings";
 const PAGE_LIMIT = 200;
 const MAX_RETRY_WAIT_SECONDS = 60;
 const CURSOR_FORMAT = /^[A-Za-z0-9_-]{1,512}$/;
+const WORK_ID_FORMAT = /^[A-Za-z0-9_-]{1,64}$/;
 const PROBLEM_CODE_FORMAT = /^[A-Z][A-Z0-9_]{0,127}$/;
 
 export class RefractError extends Error {
@@ -17,19 +19,19 @@ export class RefractError extends Error {
   }
 }
 
-function cancellationError() {
-  return new RefractError("Refract library request cancelled.", { code: "REQUEST_CANCELLED" });
+function cancellationError(resource) {
+  return new RefractError(`Refract ${resource} request cancelled.`, { code: "REQUEST_CANCELLED" });
 }
 
 function protocolError(message) {
   return new RefractError(message, { code: "INVALID_RESPONSE" });
 }
 
-async function readJson(response, signal) {
+async function readJson(response, signal, resource) {
   try {
     return await response.json();
   } catch {
-    if (signal?.aborted) throw cancellationError();
+    if (signal?.aborted) throw cancellationError(resource);
     return undefined;
   }
 }
@@ -45,9 +47,9 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
     throw new TypeError("A valid Refract bearer token is required.");
   }
 
-  async function fetchPage(url, signal) {
+  async function fetchJson(url, signal, resource) {
     for (let attempt = 0; ; attempt += 1) {
-      if (signal?.aborted) throw cancellationError();
+      if (signal?.aborted) throw cancellationError(resource);
 
       let response;
       try {
@@ -61,11 +63,11 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
           signal,
         });
       } catch {
-        if (signal?.aborted) throw cancellationError();
-        throw new RefractError("Unable to reach the Refract library API.", { code: "NETWORK_ERROR" });
+        if (signal?.aborted) throw cancellationError(resource);
+        throw new RefractError(`Unable to reach the Refract ${resource} API.`, { code: "NETWORK_ERROR" });
       }
 
-      const body = await readJson(response, signal);
+      const body = await readJson(response, signal, resource);
       if (response.status === 200) return body;
 
       const retryAfter = response.headers.get("retry-after");
@@ -76,7 +78,7 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
         try {
           await delay(retryAfterSeconds * 1000, undefined, { signal });
         } catch {
-          throw cancellationError();
+          throw cancellationError(resource);
         }
         continue;
       }
@@ -85,7 +87,7 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
       const problemCode = safeProblemField(body?.code, token);
       const code = PROBLEM_CODE_FORMAT.test(problemCode ?? "") ? problemCode : "HTTP_ERROR";
       const requestId = safeProblemField(body?.request_id, token);
-      throw new RefractError(`Refract library request failed (HTTP ${status}, ${code}).`, {
+      throw new RefractError(`Refract ${resource} request failed (HTTP ${status}, ${code}).`, {
         status,
         code,
         requestId,
@@ -94,35 +96,69 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
     }
   }
 
+  async function* cursorPages(url, signal, resource) {
+    const seenCursors = new Set();
+
+    for (;;) {
+      const page = await fetchJson(url.href, signal, resource);
+      if (!Array.isArray(page?.data) || page.data.length > PAGE_LIMIT) {
+        throw protocolError(`Refract returned an invalid ${resource} page.`);
+      }
+
+      const nextCursor = page.next_cursor;
+      const canContinue = typeof nextCursor === "string" && CURSOR_FORMAT.test(nextCursor);
+      if (page.has_more !== canContinue || (nextCursor !== null && !canContinue)) {
+        throw protocolError(`Refract returned invalid ${resource} pagination.`);
+      }
+      if (seenCursors.has(nextCursor)) {
+        throw protocolError(`Refract returned a repeated ${resource} cursor.`);
+      }
+
+      yield page.data;
+      if (nextCursor === null) return;
+      seenCursors.add(nextCursor);
+      url.searchParams.set("cursor", nextCursor);
+    }
+  }
+
   return {
     async *libraryPages({ type, status, anime, revisiting, signal } = {}) {
-      const seenCursors = new Set();
       const url = new URL(LIBRARY_URL);
       url.searchParams.set("limit", String(PAGE_LIMIT));
       for (const [name, value] of Object.entries({ type, status, anime, revisiting })) {
         if (value !== undefined) url.searchParams.set(name, String(value));
       }
+      yield* cursorPages(url, signal, "library");
+    },
 
-      for (;;) {
-        const page = await fetchPage(url.href, signal);
-        if (!Array.isArray(page?.data) || page.data.length > PAGE_LIMIT) {
-          throw protocolError("Refract returned an invalid library page.");
-        }
-
-        const nextCursor = page.next_cursor;
-        const canContinue = typeof nextCursor === "string" && CURSOR_FORMAT.test(nextCursor);
-        if (page.has_more !== canContinue || (nextCursor !== null && !canContinue)) {
-          throw protocolError("Refract returned invalid library pagination.");
-        }
-        if (seenCursors.has(nextCursor)) {
-          throw protocolError("Refract returned a repeated library cursor.");
-        }
-
-        yield page.data;
-        if (nextCursor === null) return;
-        seenCursors.add(nextCursor);
-        url.searchParams.set("cursor", nextCursor);
+    async libraryEntry(id, { signal } = {}) {
+      if (typeof id !== "string" || !WORK_ID_FORMAT.test(id)) {
+        throw new TypeError("A valid Refract work id is required.");
       }
+      const item = await fetchJson(`${LIBRARY_URL}/${id}`, signal, "library");
+      if ((item?.type !== "movie" && item?.type !== "show") || item.ids?.refract !== id) {
+        throw protocolError("Refract returned an invalid library entry.");
+      }
+      return item;
+    },
+
+    async ratingForWork(id, target, { signal } = {}) {
+      if (target !== "movie" && target !== "show") {
+        throw new TypeError("A movie or show rating target is required.");
+      }
+      const url = new URL(RATINGS_URL);
+      url.searchParams.set("target", target);
+      url.searchParams.set("limit", String(PAGE_LIMIT));
+      for await (const items of cursorPages(url, signal, "ratings")) {
+        const rating = items.find((item) => item?.target === target && item.work?.ids?.refract === id);
+        if (rating) {
+          if (!Number.isInteger(rating.value) || rating.value < 1 || rating.value > 10) {
+            throw protocolError("Refract returned an invalid rating value.");
+          }
+          return rating.value;
+        }
+      }
+      return null;
     },
   };
 }

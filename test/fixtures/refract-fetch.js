@@ -4,13 +4,16 @@ const scenario = process.env.REFRACT_TEST_SCENARIO;
 const token = process.env.REFRACT_TOKEN;
 let calls = 0;
 let rateLimitedAt;
+let entryId;
+let ratingCalls = 0;
+let ratingRateLimitedAt;
+const timestamp = "2026-10-27T20:41:55.120Z";
 const revisit = {
   run_number: 3, started_at: "2026-10-27T20:41:55Z", start: null, end: null,
   watched_episodes: 0, skipped_episodes: 0, total_episodes: 1,
 };
 
 function libraryItem(fields) {
-  const timestamp = "2026-10-27T20:41:55.120Z";
   return {
     type: "movie",
     is_anime: false,
@@ -27,6 +30,28 @@ function libraryItem(fields) {
   };
 }
 
+function animeEntry(id = "s_a") {
+  return libraryItem({
+    ids: { refract: id, tmdb: 456, imdb: null, tvdb: null },
+    type: "show",
+    is_anime: true,
+    title: "Un Été Magique",
+    original_title: "A Magical Summer",
+    status: "in_progress",
+    rewatch_count: 2,
+    progress: { watched_episodes: 2, last_watched: { season: 1, number: 2 }, last_watched_at: timestamp },
+    revisit,
+  });
+}
+
+function showRating(id, value) {
+  const { type, is_anime, ids, title, original_title, year } = animeEntry(id);
+  return {
+    target: "show", work: { type, is_anime, ids, title, original_title, year }, value,
+    episode: null, completed_on: null, rated_at: timestamp, updated_at: timestamp,
+  };
+}
+
 function page(data, next_cursor = null) {
   return Response.json({ data, next_cursor, has_more: next_cursor !== null });
 }
@@ -38,12 +63,58 @@ function problem(status, code, request_id, headers = {}) {
   );
 }
 
+function libraryEntry(url) {
+  assert.equal(url.search, "");
+  const id = url.pathname.slice("/v1/library/".length);
+  if (entryId === "m_missing") assert.equal(ratingCalls, 0);
+  entryId = id;
+  ratingCalls = 0;
+  if (id === "s_a") return Response.json(animeEntry());
+  assert.equal(scenario, "library-entry");
+  assert.ok(["m_unrated", "m_missing", "m_denied", "s_malformed_rating"].includes(id));
+  if (id === "m_missing") return problem(404, "NOT_FOUND", "entry/request-404");
+  if (id === "s_malformed_rating") return Response.json(animeEntry(id));
+  return Response.json(libraryItem({
+    ids: { refract: id, tmdb: null, imdb: null, tvdb: null }, title: "Le Film",
+  }));
+}
+
+function ratings(url) {
+  ratingCalls += 1;
+  const target = entryId?.startsWith("s_") ? "show" : "movie";
+  const expectedParams = { limit: "200", target };
+  if (entryId === "s_a" && scenario === "library-entry" && ratingCalls > 1) {
+    expectedParams.cursor = "ratings_next";
+  }
+  assert.deepEqual([...url.searchParams].sort(), Object.entries(expectedParams).sort());
+
+  if (entryId === "s_malformed_rating") return page([showRating(entryId, 11)]);
+  if (entryId === "m_unrated") return page([]);
+  if (entryId === "m_denied") return problem(403, "INSUFFICIENT_SCOPE", "ratings/request-403");
+
+  assert.equal(entryId, "s_a");
+  if (scenario === "search-and-library") return page([showRating(entryId, 9)]);
+  if (ratingCalls === 1) return page([showRating("s_other", 5)], "ratings_next");
+  if (ratingCalls === 2) {
+    ratingRateLimitedAt = performance.now();
+    return problem(429, "RATE_LIMITED", "ratings/request-429", { "retry-after": "1" });
+  }
+  assert.equal(ratingCalls, 3);
+  assert.ok(performance.now() - ratingRateLimitedAt >= 990);
+  return page([showRating(entryId, 9)]);
+}
+
 globalThis.fetch = async (input, options) => {
   const url = new URL(input);
-  assert.equal(url.origin + url.pathname, "https://getrefract.app/v1/library");
+  assert.equal(url.origin, "https://getrefract.app");
   assert.equal(options.method, "GET");
   assert.equal(options.redirect, "error");
   assert.ok(new Headers(options.headers).get("authorization") === `Bearer ${token}`);
+  if (scenario === "library-entry" || scenario === "search-and-library") {
+    if (url.pathname.startsWith("/v1/library/")) return libraryEntry(url);
+    if (url.pathname === "/v1/ratings") return ratings(url);
+  }
+  assert.equal(url.pathname, "/v1/library");
   assert.equal(url.searchParams.get("limit"), "200");
   const cursor = url.searchParams.get("cursor");
   const expectedParams = { limit: "200" };

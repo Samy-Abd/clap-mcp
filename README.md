@@ -10,7 +10,7 @@ Node.js 20 ou plus récent est requis.
 npm ci
 ```
 
-Pour les deux transports, définissez `REFRACT_TOKEN` dans l’environnement du serveur avec une clé personnelle ou un jeton OAuth Refract disposant du scope `library:read`. Gardez les jetons hors du dépôt et des journaux. [Authentification Refract](https://getrefract.app/developers/authentication)
+Pour les deux transports, définissez `REFRACT_TOKEN` dans l’environnement du serveur avec une clé personnelle ou un jeton OAuth Refract disposant du scope `library:read`. Ajoutez le scope `ratings:read` pour utiliser `get_library_entry`. Gardez les jetons hors du dépôt et des journaux. [Authentification Refract](https://getrefract.app/developers/authentication)
 
 ### Stdio
 
@@ -111,10 +111,36 @@ Le résultat fournit `structuredContent.data` et une copie JSON dans le contenu 
 
 Les erreurs sont signalées par `isError` avec un `code` et, lorsqu’ils sont disponibles, `request_id` et `retry_after_seconds`. Un jeton invalide peut produire `INVALID_TOKEN` et un scope manquant `INSUFFICIENT_SCOPE`. Sur `429 RATE_LIMITED`, le serveur attend `Retry-After` et réessaie une fois par page si le délai indiqué ne dépasse pas 60 secondes. Les erreurs `NETWORK_ERROR`, `REQUEST_CANCELLED` et `INVALID_RESPONSE` signalent une connexion impossible, une annulation ou une page invalide. Une erreur pendant la pagination ne renvoie pas de résultat partiel.
 
+## Outil `get_library_entry`
+
+Consultez le statut, la progression et la note personnelle d’un film, d’une série ou d’un anime de votre bibliothèque. L’outil est en lecture seule et s’exécute sans confirmation.
+
+Le seul paramètre, `id`, est obligatoire et sans valeur par défaut. Utilisez le champ `ids.refract` de l’œuvre renvoyé par `search_library` ou `get_library`. Il doit compter de 1 à 64 caractères parmi les lettres ASCII, les chiffres, le tiret `-` et le tiret bas `_`.
+
+Après l’initialisation MCP, cet exemple lit l’entrée d’une série animée dans les données simulées des tests. Remplacez `s_a` par l’identifiant d’une œuvre de votre bibliothèque.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 3,
+  "method": "tools/call",
+  "params": {
+    "name": "get_library_entry",
+    "arguments": { "id": "s_a" }
+  }
+}
+```
+
+Le résultat fournit `structuredContent.data` et une copie JSON dans le contenu texte MCP. L’objet reprend le `LibraryItem` de Refract, dont `status`, `progress` pour les séries et `revisit` pour le revisionnage. Il ajoute `rating`, un entier de 1 à 10 ou `null` si vous n’avez pas noté l’œuvre.
+
+L’outil lit l’entrée via `GET /v1/library/{id}` avec le scope `library:read`. Pour obtenir la note, il appelle `GET /v1/ratings` avec le scope `ratings:read` et le filtre `target` correspondant au type de l’œuvre (`movie` ou `show`). Il suit les curseurs à raison de 200 notes au maximum par page jusqu’à trouver une correspondance dans `work.ids.refract` ou épuiser les pages. [Contrat OpenAPI Refract](https://getrefract.app/v1/openapi.json)
+
+Les erreurs Refract sont signalées par `isError` avec un `code` et, lorsqu’ils sont disponibles, `request_id` et `retry_after_seconds`. Une œuvre absente de la bibliothèque produit `404 NOT_FOUND`, un scope manquant peut produire `403 INSUFFICIENT_SCOPE` et un jeton invalide `401 INVALID_TOKEN`. Sur `429 RATE_LIMITED`, le serveur attend et réessaie une fois par requête si `Retry-After` indique un délai de 60 secondes au plus. `INVALID_RESPONSE` signale notamment un type ou un identifiant incohérent dans l’entrée, une pagination invalide ou une note correspondante hors du format attendu. Une erreur pendant la lecture des notes fait échouer l’appel MCP et aucun résultat partiel n’est renvoyé.
+
 ## Vérification
 
 ```sh
 npm test
 ```
 
-Les dix tests passent sous Windows avec Node.js 26.15.0 et des réponses Refract simulées. Ils couvrent les points d’entrée MCP stdio et HTTP, l’authentification HTTP, la validation, la pagination, le tri et les erreurs Refract. Le déploiement sur Railway ou Cloud Run et les appels avec un compte Refract authentifié restent à vérifier en conditions réelles.
+Les 14 tests passent sous Windows avec Node.js 26.15.0 et des réponses Refract simulées. Ils couvrent les points d’entrée MCP stdio et HTTP, l’authentification HTTP, la validation, la pagination, le tri, la lecture de la note et les erreurs Refract. Le déploiement sur Railway ou Cloud Run et les appels avec un compte Refract authentifié restent à vérifier en conditions réelles.
