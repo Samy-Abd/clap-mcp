@@ -431,6 +431,74 @@ function setWatchlist(url, options, headers) {
   return new Response(null, { status: 204 });
 }
 
+const removalCheckpoint = ["GET", "/v1/stats"];
+const removalWrite = ["DELETE", "/v1/library/m_remove"];
+const removalExpected = {
+  "remove-from-library-validation": [removalCheckpoint],
+  "remove-from-library-confirmation": [
+    removalCheckpoint, removalWrite, removalWrite, removalWrite, removalCheckpoint,
+  ],
+  "remove-from-library-errors": [
+    ["DELETE", "/v1/library/m_scope"],
+    ["DELETE", "/v1/library/m_conflict"],
+    ["DELETE", "/v1/library/m_wrong_status"],
+    removalCheckpoint,
+  ],
+  "remove-from-library-expiry": [removalCheckpoint, removalWrite, removalCheckpoint],
+  "remove-from-library-limit": [removalWrite, removalCheckpoint],
+  "remove-from-library-http": [removalCheckpoint, removalWrite, removalCheckpoint],
+}[scenario];
+let removalFetches = 0;
+let removalFixtureError;
+let removalRateLimitedAt;
+let removalTime = Date.now();
+if (scenario === "remove-from-library-expiry") Date.now = () => removalTime;
+
+function removeFromLibrary(input, options) {
+  try {
+    // Keep failed fixture assertions visible even if the server catches the fetch error.
+    if (removalFixtureError) throw removalFixtureError;
+    const request = removalFetches++;
+    const url = new URL(input);
+    const headers = new Headers(options.headers);
+    assert.deepEqual([options.method, url.pathname], removalExpected[request]);
+    assert.equal(url.origin, "https://getrefract.app");
+    assert.equal(url.search, "");
+    assert.equal(url.hash, "");
+    assert.equal(options.redirect, "error");
+    assert.equal(headers.get("authorization"), `Bearer ${token}`);
+    if (options.method === "GET") {
+      if (scenario === "remove-from-library-expiry") removalTime += 10 * 60 * 1000;
+      return stats(url, options);
+    }
+
+    assert.equal(options.body, undefined);
+    assert.deepEqual([...headers], [
+      ["accept", "application/json, application/problem+json"],
+      ["authorization", `Bearer ${token}`],
+    ]);
+
+    if (scenario === "remove-from-library-confirmation") {
+      if (request === 1) {
+        removalRateLimitedAt = performance.now();
+        return problem(429, "RATE_LIMITED", "remove-from-library/retry-429", { "retry-after": "1" });
+      }
+      if (request === 2) assert.ok(performance.now() - removalRateLimitedAt >= 990);
+    }
+    if (url.pathname === "/v1/library/m_scope") {
+      return problem(403, "INSUFFICIENT_SCOPE", "remove-from-library/403");
+    }
+    if (url.pathname === "/v1/library/m_conflict") {
+      return problem(409, "CONFLICT", "remove-from-library/409");
+    }
+    if (url.pathname === "/v1/library/m_wrong_status") return Response.json({});
+    return new Response(null, { status: 204 });
+  } catch (error) {
+    removalFixtureError = error;
+    throw error;
+  }
+}
+
 function personalRatings(url) {
   const expectedParams = { limit: "200" };
   if (scenario === "ratings-filtered" || scenario === "search-and-library") {
@@ -761,6 +829,7 @@ function calendar(url, options, headers) {
 }
 
 globalThis.fetch = async (input, options) => {
+  if (removalExpected) return removeFromLibrary(input, options);
   if (scenario?.startsWith("set-watchlist")) watchlistFetchCalls += 1;
   const url = new URL(input);
   const headers = new Headers(options.headers);

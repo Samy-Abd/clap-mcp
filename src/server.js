@@ -10,6 +10,7 @@ import { registerGetUpNext } from './get-up-next.js';
 import { registerGetWatchlist } from './get-watchlist.js';
 import { registerLogWatch } from './log-watch.js';
 import { createRefractClient } from './refract-client.js';
+import { createRemoveFromLibraryRegistration } from './remove-from-library.js';
 import { registerSearchLibrary } from './search-library.js';
 import { registerSetRating } from './set-rating.js';
 import { registerSetStatus } from './set-status.js';
@@ -17,6 +18,7 @@ import { registerSetWatchlist } from './set-watchlist.js';
 
 export function createServerFactory(token) {
   const client = createRefractClient({ token });
+  const registerRemoveFromLibrary = createRemoveFromLibraryRegistration(client);
 
   return function createServer() {
     const server = new McpServer({ name: 'refract-mcp', version: '0.1.0' });
@@ -31,6 +33,7 @@ export function createServerFactory(token) {
     registerSetRating(server, client);
     registerSetStatus(server, client);
     registerSetWatchlist(server, client);
+    registerRemoveFromLibrary(server);
     registerGetStats(server, client);
     registerGetAnalytics(server, client);
     registerGetCalendar(server, client);
