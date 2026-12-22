@@ -55,6 +55,21 @@ function validateWorkId(id) {
   }
 }
 
+function validateEpisodeCoordinates(season, number) {
+  if (!Number.isInteger(season) || season < 0 || season > 10000) {
+    throw new TypeError("A TMDB season number between 0 and 10000 is required.");
+  }
+  if (!Number.isInteger(number) || number < 1 || number > 100000) {
+    throw new TypeError("A TMDB episode number between 1 and 100000 is required.");
+  }
+}
+
+function validateRatingTarget(target) {
+  if (target !== "show" && target !== "movie" && target !== "episode") {
+    throw new TypeError("A show, movie or episode rating target is required.");
+  }
+}
+
 export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
   if (typeof token !== "string" || !/^[\x21-\x7e]+$/.test(token)) {
     throw new TypeError("A valid Refract bearer token is required.");
@@ -151,9 +166,7 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
   async function* ratingsPages({ target, signal } = {}) {
     const url = new URL(RATINGS_URL);
     if (target !== undefined) {
-      if (target !== "show" && target !== "movie" && target !== "episode") {
-        throw new TypeError("A show, movie or episode rating target is required.");
-      }
+      validateRatingTarget(target);
       url.searchParams.set("target", target);
     }
     url.searchParams.set("limit", String(PAGE_LIMIT));
@@ -175,12 +188,7 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
 
     async logEpisodeWatch(id, season, number, { watchedAt, signal } = {}) {
       validateWorkId(id);
-      if (!Number.isInteger(season) || season < 0 || season > 10000) {
-        throw new TypeError("A TMDB season number between 0 and 10000 is required.");
-      }
-      if (!Number.isInteger(number) || number < 1 || number > 100000) {
-        throw new TypeError("A TMDB episode number between 1 and 100000 is required.");
-      }
+      validateEpisodeCoordinates(season, number);
       return fetchJson(`${HISTORY_URL}/episodes/${id}/${season}/${number}`, signal, "history", {
         method: "PUT",
         payload: { watched_at: watchedAt },
@@ -215,6 +223,30 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
     },
 
     ratingsPages,
+
+    async setRating(id, { target, value, visibility, season, number, signal } = {}) {
+      validateWorkId(id);
+      validateRatingTarget(target);
+      if (!Number.isInteger(value) || value < 1 || value > 10) {
+        throw new TypeError("An integer rating value between 1 and 10 is required.");
+      }
+      if (visibility !== undefined && visibility !== "public" && visibility !== "followers" && visibility !== "private") {
+        throw new TypeError("Rating visibility must be public, followers or private.");
+      }
+
+      let url = `${RATINGS_URL}/${target}s/${id}`;
+      if (target === "episode") {
+        validateEpisodeCoordinates(season, number);
+        url += `/${season}/${number}`;
+      } else if (season !== undefined || number !== undefined) {
+        throw new TypeError("TMDB season and episode numbers are only accepted for episode ratings.");
+      }
+
+      return fetchJson(url, signal, "ratings", {
+        method: "PUT",
+        payload: { value, visibility },
+      });
+    },
 
     async ratingForWork(id, target, { signal } = {}) {
       if (target !== "movie" && target !== "show") {

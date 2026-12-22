@@ -127,6 +127,68 @@ const seriesRating = {
   },
 };
 
+const ratingWrites = new Set();
+let pendingRatingRetry;
+
+function setRating(url, options, headers) {
+  assert.equal(options.method, "PUT");
+  assert.equal(url.search, "");
+  assert.equal(headers.get("content-type"), "application/json");
+  assert.equal(headers.get("accept"), "application/json, application/problem+json");
+  assert.equal(headers.has("idempotency-key"), false);
+  const body = JSON.parse(options.body);
+
+  if (scenario === "set-rating-errors") {
+    assert.deepEqual(body, { value: 7 });
+    const errors = {
+      "/v1/ratings/movies/m_conflict": [409, "CONFLICT", "set-rating/request-409"],
+      "/v1/ratings/movies/m_denied": [403, "INSUFFICIENT_SCOPE", "set-rating/request-403"],
+      "/v1/ratings/movies/m_rate_limit": [429, "RATE_LIMITED", "set-rating/request-429", { "retry-after": "120" }],
+    };
+    if (url.pathname === "/v1/ratings/movies/m_a") {
+      return Response.json({
+        ...movieRating, work: { ...historyMovie, ids: { ...historyMovie.ids, refract: "m_other" } },
+      });
+    }
+    if (url.pathname === "/v1/ratings/movies/m_bad_value") {
+      return Response.json({ ...movieRating, value: 8 });
+    }
+    if (url.pathname === "/v1/ratings/episodes/s_a/0/2") {
+      return Response.json({ ...episodeRating, value: body.value });
+    }
+    if (url.pathname === "/v1/ratings/movies/m_incomplete") {
+      return Response.json({ target: "movie", value: body.value });
+    }
+    assert.ok(errors[url.pathname]);
+    return problem(...errors[url.pathname]);
+  }
+
+  assert.ok(["set-rating", "search-and-library"].includes(scenario));
+  const written = ratingWrites.has(url.pathname);
+  const specialRating = { ...episodeRating, episode: { ...episodeRating.episode, season: 0 }, completed_on: null };
+  const current = {
+    "/v1/ratings/movies/m_a": [movieRating, { value: 7 }, { value: 10, visibility: "public" }],
+    "/v1/ratings/shows/s_a": [animeRating, { value: 9, visibility: "followers" }, { value: 1 }],
+    "/v1/ratings/episodes/s_a/0/2": [specialRating, { value: 8, visibility: "private" }, { value: 10 }],
+  }[url.pathname];
+  assert.ok(current);
+  const [rating, createBody, updateBody] = current;
+  assert.deepEqual(body, written ? updateBody : createBody);
+
+  if (scenario === "set-rating" && url.pathname === "/v1/ratings/movies/m_a" && !written) {
+    const request = [url.href, options.method, [...headers], options.body];
+    if (!pendingRatingRetry) {
+      pendingRatingRetry = { request, at: performance.now() };
+      return problem(429, "RATE_LIMITED", "set-rating/retry-429", { "retry-after": "1" });
+    }
+    assert.deepEqual(request, pendingRatingRetry.request);
+    assert.ok(performance.now() - pendingRatingRetry.at >= 990);
+  }
+
+  ratingWrites.add(url.pathname);
+  return Response.json({ ...rating, value: body.value }, { status: written ? 200 : 201 });
+}
+
 function personalRatings(url) {
   const expectedParams = { limit: "200" };
   if (scenario === "ratings-filtered" || scenario === "search-and-library") {
@@ -319,6 +381,10 @@ globalThis.fetch = async (input, options) => {
   assert.equal(url.origin, "https://getrefract.app");
   assert.equal(options.redirect, "error");
   assert.ok(headers.get("authorization") === `Bearer ${token}`);
+  assert.notEqual(scenario, "set-rating-invalid");
+  if (options.method === "PUT" && url.pathname.startsWith("/v1/ratings/")) {
+    return setRating(url, options, headers);
+  }
   if (options.method !== "GET") return logWatch(url, options, headers);
   if (url.pathname === "/v1/history/movies") return history(url, "movies");
   if (url.pathname === "/v1/history/episodes") return history(url, "episodes");

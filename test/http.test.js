@@ -111,6 +111,7 @@ test("serves Refract tools over authenticated Streamable HTTP", { timeout: 10000
   assert.ok(tools.some(({ name }) => name === "get_history"));
   assert.ok(tools.some(({ name }) => name === "get_ratings"));
   assert.ok(tools.some(({ name }) => name === "log_watch"));
+  assert.ok(tools.some(({ name }) => name === "set_rating"));
 
   const result = await client.callTool({ name: "search_library", arguments: { query: "ETE" } });
   assert.ok(!result.isError, result.content[0]?.text);
@@ -191,6 +192,21 @@ test("serves Refract tools over authenticated Streamable HTTP", { timeout: 10000
   const { show, episode, is_special } = loggedEpisode.structuredContent.data;
   assert.deepEqual([show.ids.refract, episode, is_special], ["s_a", { season: 0, number: 2 }, true]);
 
+  const setEpisodeRating = await client.callTool({
+    name: "set_rating",
+    arguments: { target: "episode", id: "s_a", season: 0, number: 2, value: 8, visibility: "private" },
+  });
+  assert.ok(!setEpisodeRating.isError, setEpisodeRating.content[0]?.text);
+  assert.deepEqual(JSON.parse(setEpisodeRating.content[0].text), setEpisodeRating.structuredContent);
+  assert.deepEqual(setEpisodeRating.structuredContent, {
+    data: {
+      target: "episode", value: 8, work: null,
+      episode: { show_tmdb_id: 456, season: 0, number: 2, episode_tmdb_id: null },
+      completed_on: null,
+      rated_at: "2026-10-26T20:41:55.120Z", updated_at: "2026-10-27T20:41:55.120Z",
+    },
+  });
+
   assert.ok(responseHeaders.length > 0);
   for (const headers of responseHeaders) {
     assert.match(headers.get("cache-control") ?? "", /\bno-store\b/i);
@@ -198,6 +214,7 @@ test("serves Refract tools over authenticated Streamable HTTP", { timeout: 10000
   }
   const surfaced = diagnostics + JSON.stringify([
     tools, result, invalidLibrary, library, entry, history, invalidHistory, ratings, loggedMovie, loggedEpisode,
+    setEpisodeRating,
     responseHeaders.map((headers) => [...headers]),
   ]);
   assert.ok(!surfaced.includes(httpToken));

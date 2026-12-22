@@ -1,6 +1,6 @@
 # Refract MCP
 
-Serveur MCP pour rechercher et consulter les films, séries et animes de votre bibliothèque Refract, consulter leur historique et enregistrer vos visionnages. Il fonctionne en local via stdio ou à distance via Streamable HTTP.
+Serveur MCP pour rechercher et consulter les films, séries et animes de votre bibliothèque Refract, consulter leur historique, enregistrer vos visionnages et attribuer des notes. Il fonctionne en local via stdio ou à distance via Streamable HTTP.
 
 ## Installation
 
@@ -10,7 +10,7 @@ Node.js 20 ou plus récent est requis.
 npm ci
 ```
 
-Pour les deux transports, définissez `REFRACT_TOKEN` dans l’environnement du serveur avec une clé personnelle ou un jeton OAuth Refract. Les outils de bibliothèque utilisent `library:read`. Ajoutez `ratings:read` pour `get_library_entry` et `get_ratings`, `history:read` pour `get_history` et `history:write` pour `log_watch`. Gardez les jetons hors du dépôt et des journaux. [Authentification Refract](https://getrefract.app/developers/authentication)
+Pour les deux transports, définissez `REFRACT_TOKEN` dans l’environnement du serveur avec une clé personnelle ou un jeton OAuth Refract. Les outils de bibliothèque utilisent `library:read`. Ajoutez `ratings:read` pour `get_library_entry` et `get_ratings`, `history:read` pour `get_history`, `history:write` pour `log_watch` et `ratings:write` pour `set_rating`. Gardez les jetons hors du dépôt et des journaux. [Authentification Refract](https://getrefract.app/developers/authentication)
 
 ### Stdio
 
@@ -247,10 +247,43 @@ Une erreur réseau est relayée sans reprise automatique. Pour pouvoir rejouer m
 
 Les paramètres invalides déclenchent une erreur de validation MCP. Les erreurs Refract sont signalées par `isError` avec un `code` et, lorsqu’ils sont disponibles, `request_id` et `retry_after_seconds`. Les cas courants incluent `401 INVALID_TOKEN`, `403 INSUFFICIENT_SCOPE`, `404 NOT_FOUND` pour une œuvre ou un épisode introuvable et `NETWORK_ERROR` lorsque le serveur ne peut joindre Refract. `REQUEST_CANCELLED` signale une annulation et `INVALID_RESPONSE` signale une réponse de succès hors contrat. [Erreurs Refract](https://getrefract.app/developers/errors)
 
+## Outil `set_rating`
+
+Attribuez ou modifiez la note d’un film, d’une série, d’un anime ou d’un épisode avec le scope `ratings:write`. Aucun visionnage préalable n’est requis. L’appel s’exécute sans confirmation et fixe la valeur de la note, en remplaçant la précédente si elle existe. Le paramètre `visibility` peut aussi modifier qui peut voir la note. Les routes `PUT` sont idempotentes et l’appel s’effectue sans clé d’idempotence. [Écritures Refract](https://getrefract.app/developers/writing)
+
+| Paramètre | Valeurs et défaut |
+| --- | --- |
+| `target` | Requis, sans valeur par défaut. Choisissez `movie` pour un film, `show` pour une série ou `episode` pour un épisode. Pour un anime, choisissez la cible qui correspond à son format. |
+| `id` | Requis, sans valeur par défaut. Utilisez `ids.refract` du film ou de la série. Pour un épisode, fournissez l’identifiant de la série. L’identifiant comporte de 1 à 64 lettres ASCII, chiffres, tirets ou tirets bas. |
+| `value` | Requis, sans valeur par défaut. Entier de 1 à 10. |
+| `visibility` | Facultatif. Valeurs possibles `public`, `followers` et `private`. Si omis, Refract crée une note publique ou conserve la visibilité de la note existante. |
+| `season` | Requis et réservé aux épisodes, sans valeur par défaut. Numéro de saison TMDB, entier de 0 à 10 000. La saison 0 désigne les épisodes spéciaux. |
+| `number` | Requis et réservé aux épisodes, sans valeur par défaut. Numéro TMDB dans la saison, entier de 1 à 100 000. |
+
+Après l’initialisation MCP, cet exemple attribue une note privée de 8 sur 10 à l’épisode spécial 2. Il s’utilise en stdio et en Streamable HTTP. Remplacez `s_a` par l’identifiant Refract de votre série.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 8,
+  "method": "tools/call",
+  "params": {
+    "name": "set_rating",
+    "arguments": { "target": "episode", "id": "s_a", "season": 0, "number": 2, "value": 8, "visibility": "private" }
+  }
+}
+```
+
+L’outil appelle `PUT /v1/ratings/movies/{id}`, `PUT /v1/ratings/shows/{id}` ou `PUT /v1/ratings/episodes/{id}/{season}/{number}` selon la cible. Refract renvoie une note `Rating` avec le statut `201` à la création ou `200` à la mise à jour ou si la note est déjà dans l’état demandé. Le résultat MCP contient cette note dans `structuredContent.data` et une copie de l’enveloppe `{ data }` dans le contenu texte JSON. La note contient `target`, `value`, `work`, `episode`, `completed_on`, `rated_at` et `updated_at`. Selon la cible et les données de Refract, `work`, `episode` et `completed_on` peuvent valoir `null`. [Contrat OpenAPI Refract](https://getrefract.app/v1/openapi.json)
+
+Les paramètres invalides déclenchent une erreur de validation MCP. Les erreurs Refract sont signalées par `isError` avec un `code` et, lorsqu’ils sont disponibles, `request_id` et `retry_after_seconds`. Les cas courants incluent `401 INVALID_TOKEN` pour un jeton invalide, `403 INSUFFICIENT_SCOPE` pour un scope manquant, `404 NOT_FOUND` pour une cible introuvable, `409 CONFLICT` pour une modification concurrente et `422 WRITE_REFUSED` pour un changement refusé par Refract. Une réponse de succès hors contrat peut produire `INVALID_RESPONSE`. [Erreurs Refract](https://getrefract.app/developers/errors)
+
+Sur `429 RATE_LIMITED`, le serveur suit `Retry-After` et rejoue la même requête une seule fois si l’en-tête indique un délai entier d’au plus 60 secondes. Un délai absent, invalide ou supérieur à 60 secondes entraîne le renvoi de l’erreur Refract. Une erreur réseau produit `NETWORK_ERROR` et aucune reprise automatique. [Limites de l’API Refract](https://getrefract.app/developers/rate-limits)
+
 ## Vérification
 
 ```sh
 npm test
 ```
 
-Les 28 tests passent sous Windows avec Node.js 26.15.0 et des réponses Refract simulées. Ils couvrent les points d’entrée MCP stdio et HTTP, l’authentification HTTP, la validation, la pagination, le tri, la lecture des notes, le filtrage de l’historique par jour vécu, l’enregistrement des visionnages et les erreurs Refract. Le déploiement sur Railway ou Cloud Run et les appels avec un compte Refract authentifié restent à vérifier en conditions réelles.
+Les 31 tests passent sous Windows avec Node.js 26.15.0 et des réponses Refract simulées. Ils couvrent les points d’entrée MCP stdio et HTTP, l’authentification HTTP, la validation, la pagination, le tri, la lecture et l’écriture des notes, le filtrage de l’historique par jour vécu, l’enregistrement des visionnages et les erreurs Refract. Le déploiement sur Railway ou Cloud Run et les appels avec un compte Refract authentifié restent à vérifier en conditions réelles. Pour `set_rating`, une vérification réelle pourra confirmer la création et la mise à jour des notes et leur visibilité dans Refract.
