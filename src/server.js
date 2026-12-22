@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { registerGetHistory } from './get-history.js';
 import { registerGetLibrary } from './get-library.js';
 import { registerGetLibraryEntry } from './get-library-entry.js';
+import { registerGetRatings } from './get-ratings.js';
 import { createRefractClient } from './refract-client.js';
 import { registerSearchLibrary } from './search-library.js';
 
@@ -14,6 +15,7 @@ export function createServerFactory(token) {
     registerGetLibrary(server, client);
     registerGetLibraryEntry(server, client);
     registerGetHistory(server, client);
+    registerGetRatings(server, client);
     return server;
   };
 }

@@ -79,7 +79,7 @@ function libraryEntry(url) {
   }));
 }
 
-function ratings(url) {
+function libraryEntryRatings(url) {
   ratingCalls += 1;
   const target = entryId?.startsWith("s_") ? "show" : "movie";
   const expectedParams = { limit: "200", target };
@@ -109,6 +109,67 @@ const historyMovie = {
   title: "L’Été dernier", original_title: null, year: 2022,
 };
 const historyShow = showRating("s_a", 9).work;
+const episodeRating = {
+  target: "episode", value: 10, work: null,
+  episode: { show_tmdb_id: 456, season: 1, number: 2, episode_tmdb_id: null },
+  completed_on: { local: "2026-10-25", tz: null },
+  rated_at: "2026-10-26T20:41:55.120Z", updated_at: timestamp,
+};
+const movieRating = { ...showRating("s_a", 7), target: "movie", work: historyMovie };
+const animeRating = showRating("s_a", 9);
+const seriesRating = {
+  ...animeRating,
+  value: 1,
+  work: {
+    ...animeRating.work,
+    ids: { refract: "s_series", tmdb: 654, imdb: null, tvdb: null },
+    is_anime: false, title: "Série du soir", original_title: null,
+  },
+};
+
+function personalRatings(url) {
+  const expectedParams = { limit: "200" };
+  if (scenario === "ratings-filtered" || scenario === "search-and-library") {
+    expectedParams.target = "episode";
+  }
+  const cursor = url.searchParams.get("cursor");
+  if (cursor !== null) expectedParams.cursor = cursor;
+  assert.deepEqual([...url.searchParams].sort(), Object.entries(expectedParams).sort());
+
+  if (scenario === "search-and-library") {
+    assert.equal(cursor, null);
+    return page([episodeRating]);
+  }
+  ratingCalls += 1;
+  if (ratingCalls === 1) {
+    assert.equal(cursor, null);
+    if (scenario === "ratings-empty") return page([]);
+    return page([episodeRating, movieRating, { target: "game" }], "ratings_empty");
+  }
+  if (ratingCalls === 2) {
+    assert.equal(cursor, "ratings_empty");
+    if (scenario === "ratings-scope-error") {
+      return problem(403, "INSUFFICIENT_SCOPE", "ratings/request-403");
+    }
+    if (scenario === "ratings-invalid-value") return page([{ ...animeRating, value: 11 }]);
+    if (scenario === "ratings-filtered") {
+      ratingRateLimitedAt = performance.now();
+      return problem(429, "RATE_LIMITED", "ratings/request-429", { "retry-after": "1" });
+    }
+    return page([], "ratings_last");
+  }
+  if (scenario === "ratings-filtered" && ratingCalls === 3) {
+    assert.equal(cursor, "ratings_empty");
+    assert.ok(performance.now() - ratingRateLimitedAt >= 990);
+    return page([], "ratings_last");
+  }
+  assert.equal(ratingCalls, scenario === "ratings-filtered" ? 4 : 3);
+  assert.equal(cursor, "ratings_last");
+  return page([animeRating, { target: "season" }, seriesRating, {
+    ...episodeRating, value: 8, episode: null, completed_on: null,
+  }]);
+}
+
 const firstPlay = {
   id: "play_first", movie: historyMovie, kind: "first_watch",
   watched_at: { local: "2026-10-25", tz: null },
@@ -170,9 +231,14 @@ globalThis.fetch = async (input, options) => {
   assert.ok(new Headers(options.headers).get("authorization") === `Bearer ${token}`);
   if (url.pathname === "/v1/history/movies") return history(url, "movies");
   if (url.pathname === "/v1/history/episodes") return history(url, "episodes");
+  if (url.pathname === "/v1/ratings"
+      && (scenario?.startsWith("ratings-")
+        || (scenario === "search-and-library" && url.searchParams.get("target") === "episode"))) {
+    return personalRatings(url);
+  }
   if (scenario === "library-entry" || scenario === "search-and-library") {
     if (url.pathname.startsWith("/v1/library/")) return libraryEntry(url);
-    if (url.pathname === "/v1/ratings") return ratings(url);
+    if (url.pathname === "/v1/ratings") return libraryEntryRatings(url);
   }
   assert.equal(url.pathname, "/v1/library");
   assert.equal(url.searchParams.get("limit"), "200");

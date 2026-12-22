@@ -10,7 +10,7 @@ Node.js 20 ou plus récent est requis.
 npm ci
 ```
 
-Pour les deux transports, définissez `REFRACT_TOKEN` dans l’environnement du serveur avec une clé personnelle ou un jeton OAuth Refract. Les outils de bibliothèque utilisent `library:read`. Ajoutez `ratings:read` pour `get_library_entry` et `history:read` pour `get_history`. Gardez les jetons hors du dépôt et des journaux. [Authentification Refract](https://getrefract.app/developers/authentication)
+Pour les deux transports, définissez `REFRACT_TOKEN` dans l’environnement du serveur avec une clé personnelle ou un jeton OAuth Refract. Les outils de bibliothèque utilisent `library:read`. Ajoutez `ratings:read` pour `get_library_entry` et `get_ratings`, et `history:read` pour `get_history`. Gardez les jetons hors du dépôt et des journaux. [Authentification Refract](https://getrefract.app/developers/authentication)
 
 ### Stdio
 
@@ -171,10 +171,34 @@ Le résultat fournit `structuredContent.data` et une copie JSON dans le contenu 
 
 Une date invalide ou un intervalle inversé provoque une erreur de validation MCP. Les erreurs de lecture sont signalées par `isError` avec un `code` et, lorsqu’ils sont disponibles, `request_id` et `retry_after_seconds`. Les cas courants incluent `401 INVALID_TOKEN`, `403 INSUFFICIENT_SCOPE`, `NETWORK_ERROR` et `INVALID_RESPONSE` pour une page, une pagination ou une date de visionnage invalide. Sur `429 RATE_LIMITED`, le serveur suit `Retry-After` et réessaie une fois par page si le délai indiqué en secondes est de 60 secondes au plus. Une erreur de lecture fait échouer tout l’appel. [Limites de l’API Refract](https://getrefract.app/developers/rate-limits)
 
+## Outil `get_ratings`
+
+Consultez les notes personnelles des films, séries, animes et épisodes avec `GET /v1/ratings` et le scope `ratings:read`. L’outil est en lecture seule et s’exécute sans confirmation. [Contrat OpenAPI Refract](https://getrefract.app/v1/openapi.json)
+
+Le paramètre facultatif `target` filtre la cible des notes avec `movie`, `show` ou `episode`. En son absence, l’outil lit toutes les cibles prises en charge (films, séries, animes et épisodes). Le filtre est conservé sur toutes les pages.
+
+Après l’initialisation MCP, cet exemple lit uniquement les notes d’épisodes.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 5,
+  "method": "tools/call",
+  "params": {
+    "name": "get_ratings",
+    "arguments": { "target": "episode" }
+  }
+}
+```
+
+Le résultat fournit `structuredContent.data` et une copie JSON dans le contenu texte MCP. Chaque entrée conserve les champs Refract, dont `target`, `value`, `work`, `episode`, `completed_on`, `rated_at` et `updated_at`. `value` est un entier de 1 à 10. Les champs `work` et `episode` peuvent être `null` selon la cible et les données renvoyées par Refract. Les pages sont demandées avec une limite interne de 200 notes, suivies avec leurs curseurs jusqu’à la fin, sans modifier l’ordre Refract. `data` vaut `[]` lorsqu’aucune note ne correspond.
+
+Les erreurs sont signalées par `isError` avec un `code` et, lorsqu’ils sont disponibles, `request_id` et `retry_after_seconds`. Un jeton invalide peut produire `INVALID_TOKEN` et un scope manquant `INSUFFICIENT_SCOPE`. Sur `429 RATE_LIMITED`, le serveur respecte `Retry-After` et réessaie une fois par page si le délai indiqué ne dépasse pas 60 secondes. Une pagination hors contrat ou une valeur de note qui n’est pas un entier de 1 à 10 produit `INVALID_RESPONSE` et aucun résultat partiel n’est renvoyé.
+
 ## Vérification
 
 ```sh
 npm test
 ```
 
-Les 18 tests passent sous Windows avec Node.js 26.15.0 et des réponses Refract simulées. Ils couvrent les points d’entrée MCP stdio et HTTP, l’authentification HTTP, la validation, la pagination, le tri, la lecture de la note, le filtrage de l’historique par jour vécu et les erreurs Refract. Le déploiement sur Railway ou Cloud Run et les appels avec un compte Refract authentifié restent à vérifier en conditions réelles.
+Les 23 tests passent sous Windows avec Node.js 26.15.0 et des réponses Refract simulées. Ils couvrent les points d’entrée MCP stdio et HTTP, l’authentification HTTP, la validation, la pagination, le tri, la lecture des notes, le filtrage de l’historique par jour vécu et les erreurs Refract. Le déploiement sur Railway ou Cloud Run et les appels avec un compte Refract authentifié restent à vérifier en conditions réelles.

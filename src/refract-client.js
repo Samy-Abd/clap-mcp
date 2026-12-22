@@ -122,6 +122,18 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
     }
   }
 
+  async function* ratingsPages({ target, signal } = {}) {
+    const url = new URL(RATINGS_URL);
+    if (target !== undefined) {
+      if (target !== "show" && target !== "movie" && target !== "episode") {
+        throw new TypeError("A show, movie or episode rating target is required.");
+      }
+      url.searchParams.set("target", target);
+    }
+    url.searchParams.set("limit", String(PAGE_LIMIT));
+    yield* cursorPages(url, signal, "ratings");
+  }
+
   return {
     async *historyPages(collection, { signal } = {}) {
       if (collection !== "movies" && collection !== "episodes") {
@@ -152,14 +164,13 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
       return item;
     },
 
+    ratingsPages,
+
     async ratingForWork(id, target, { signal } = {}) {
       if (target !== "movie" && target !== "show") {
         throw new TypeError("A movie or show rating target is required.");
       }
-      const url = new URL(RATINGS_URL);
-      url.searchParams.set("target", target);
-      url.searchParams.set("limit", String(PAGE_LIMIT));
-      for await (const items of cursorPages(url, signal, "ratings")) {
+      for await (const items of ratingsPages({ target, signal })) {
         const rating = items.find((item) => item?.target === target && item.work?.ids?.refract === id);
         if (rating) {
           if (!Number.isInteger(rating.value) || rating.value < 1 || rating.value > 10) {

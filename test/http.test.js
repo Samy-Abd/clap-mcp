@@ -109,6 +109,7 @@ test("serves library tools over authenticated Streamable HTTP", { timeout: 10000
   assert.ok(tools.some(({ name }) => name === "get_library"));
   assert.ok(tools.some(({ name }) => name === "get_library_entry"));
   assert.ok(tools.some(({ name }) => name === "get_history"));
+  assert.ok(tools.some(({ name }) => name === "get_ratings"));
 
   const result = await client.callTool({ name: "search_library", arguments: { query: "ETE" } });
   assert.ok(!result.isError, result.content[0]?.text);
@@ -159,13 +160,25 @@ test("serves library tools over authenticated Streamable HTTP", { timeout: 10000
   assert.equal(invalidHistory.isError, true);
   assert.match(invalidHistory.content[0].text, /invalid arguments|validation error/i);
 
+  const ratings = await client.callTool({ name: "get_ratings", arguments: { target: "episode" } });
+  assert.ok(!ratings.isError, ratings.content[0]?.text);
+  assert.deepEqual(JSON.parse(ratings.content[0].text), ratings.structuredContent);
+  assert.deepEqual(ratings.structuredContent, {
+    data: [{
+      target: "episode", value: 10, work: null,
+      episode: { show_tmdb_id: 456, season: 1, number: 2, episode_tmdb_id: null },
+      completed_on: { local: "2026-10-25", tz: null },
+      rated_at: "2026-10-26T20:41:55.120Z", updated_at: "2026-10-27T20:41:55.120Z",
+    }],
+  });
+
   assert.ok(responseHeaders.length > 0);
   for (const headers of responseHeaders) {
     assert.match(headers.get("cache-control") ?? "", /\bno-store\b/i);
     assert.equal(headers.has("mcp-session-id"), false);
   }
   const surfaced = diagnostics + JSON.stringify([
-    tools, result, invalidLibrary, library, entry, history, invalidHistory,
+    tools, result, invalidLibrary, library, entry, history, invalidHistory, ratings,
     responseHeaders.map((headers) => [...headers]),
   ]);
   assert.ok(!surfaced.includes(httpToken));
