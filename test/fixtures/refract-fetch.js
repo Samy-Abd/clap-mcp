@@ -890,6 +890,70 @@ function lists(url, options, headers) {
   return Response.json(empty);
 }
 
+let listItemsCalls = 0;
+let listItemsRateLimitedAt;
+
+function listItems(url, options, headers) {
+  listItemsCalls += 1;
+  const id = {
+    "list-items-smart": "list_smart",
+    "list-items-missing": "list_missing",
+  }[scenario] ?? "list_weekend";
+  assert.equal(url.pathname, `/v1/lists/${id}/items`);
+  assert.equal(options.method, "GET");
+  assert.equal(options.body, undefined);
+  assert.equal(headers.has("idempotency-key"), false);
+
+  const { type, is_anime, ids, title, original_title, year } = animeEntry();
+  const anime = { type, is_anime, ids, title, original_title, year, position: 4, note: null, added_at: timestamp };
+  const movie = {
+    type: "movie", is_anime: false, ids: { refract: "m_a", tmdb: 123, imdb: "tt1234567", tvdb: null },
+    title: "Un autre jour", original_title: "Another Day", year: 2001,
+    position: 9, note: "À revoir", added_at: "2026-10-25T18:30:00Z",
+  };
+  const items = [anime, { type: "future_type" }, movie];
+
+  if (scenario === "list-items-pages") {
+    const cursors = [null, "Ab_-9Q", "q_8-B"];
+    assert.ok(listItemsCalls <= cursors.length);
+    const cursor = cursors[listItemsCalls - 1];
+    const query = cursor === null ? [["limit", "200"]] : [["cursor", cursor], ["limit", "200"]];
+    assert.deepEqual([...url.searchParams].sort(), query);
+    if (listItemsCalls === 1) return page(items, cursors[1]);
+    if (listItemsCalls === 2) return page([{ type: "game" }], cursors[2]);
+    return page([]);
+  }
+
+  if (scenario === "list-items-retry") {
+    assert.deepEqual([...url.searchParams].sort(), [["cursor", "Ab_-9Q"], ["limit", "1"]]);
+    if (listItemsCalls === 1) {
+      listItemsRateLimitedAt = performance.now();
+      return problem(429, "RATE_LIMITED", "list-items/request-429", { "retry-after": "1" });
+    }
+    assert.equal(listItemsCalls, 2);
+    assert.ok(performance.now() - listItemsRateLimitedAt >= 990);
+    return page([]);
+  }
+
+  assert.equal(listItemsCalls, 1);
+  if (scenario === "list-items-cursor") {
+    assert.deepEqual([...url.searchParams].sort(), [["cursor", "expired"], ["limit", "50"]]);
+    return problem(400, "INVALID_CURSOR", "list-items/request-400");
+  }
+  assert.deepEqual([...url.searchParams], [["limit", "50"]]);
+  if (scenario === "list-items-scope") return problem(403, "INSUFFICIENT_SCOPE", "list-items/request-403");
+  if (scenario === "list-items-missing") return problem(404, "NOT_FOUND", "list-items/request-404");
+  if (scenario === "list-items-smart") return problem(422, "SMART_LIST_UNSUPPORTED", "list-items/request-422");
+  if (scenario === "list-items-invalid-page") {
+    return Response.json({ data: [], next_cursor: null, has_more: true });
+  }
+  if (scenario === "list-items-invalid-item") return page([{ ...movie, position: "9" }]);
+  if (scenario === "list-items-reflected") return page([{ ...movie, note: token }]);
+  if (scenario === "search-and-library") return page(items);
+  assert.equal(scenario, "list-items-default");
+  return page([]);
+}
+
 globalThis.fetch = async (input, options) => {
   if (removalExpected) return removeFromLibrary(input, options);
   if (scenario?.startsWith("set-watchlist")) watchlistFetchCalls += 1;
@@ -902,6 +966,9 @@ globalThis.fetch = async (input, options) => {
     return setWatchlist(url, options, headers);
   }
   if (scenario?.startsWith("changes-")) return changes(url, options, headers);
+  if (scenario?.startsWith("list-items-") || /^\/v1\/lists\/[^/]+\/items$/.test(url.pathname)) {
+    return listItems(url, options, headers);
+  }
   if (scenario?.startsWith("lists-") || url.pathname === "/v1/lists") return lists(url, options, headers);
   if (url.pathname === "/v1/calendar") return calendar(url, options, headers);
   assert.ok(!scenario?.startsWith("calendar-"));

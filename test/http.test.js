@@ -122,6 +122,7 @@ test("serves Refract tools over authenticated Streamable HTTP", { timeout: 10000
   assert.ok(tools.some(({ name }) => name === "get_analytics"));
   assert.ok(tools.some(({ name }) => name === "get_calendar"));
   assert.ok(tools.some(({ name }) => name === "get_lists"));
+  assert.ok(tools.some(({ name }) => name === "get_list_items"));
   assert.ok(tools.some(({ name }) => name === "log_watch"));
   assert.ok(tools.some(({ name }) => name === "set_rating"));
   assert.ok(tools.some(({ name }) => name === "set_status"));
@@ -230,6 +231,14 @@ test("serves Refract tools over authenticated Streamable HTTP", { timeout: 10000
   assert.ok(!nextLists.isError, nextLists.content[0]?.text);
   assert.deepEqual(JSON.parse(nextLists.content[0].text), nextLists.structuredContent);
   assert.deepEqual(nextLists.structuredContent, { data: [], next_cursor: "q_8-B", has_more: true });
+
+  const listItems = await client.callTool({ name: "get_list_items", arguments: { id: listEntries[0].id } });
+  assert.ok(!listItems.isError, listItems.content[0]?.text);
+  assert.deepEqual(JSON.parse(listItems.content[0].text), listItems.structuredContent);
+  const { data: items, next_cursor: listItemsCursor, has_more: hasMoreListItems } = listItems.structuredContent;
+  assert.deepEqual(items.map(({ ids, position }) => [ids.refract, position]), [["s_a", 4], ["m_a", 9]]);
+  assert.equal(listItemsCursor, null);
+  assert.equal(hasMoreListItems, false);
 
   const ratings = await client.callTool({ name: "get_ratings", arguments: { target: "episode" } });
   assert.ok(!ratings.isError, ratings.content[0]?.text);
