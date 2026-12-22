@@ -10,7 +10,7 @@ Node.js 20 ou plus récent est requis.
 npm ci
 ```
 
-Pour les deux transports, définissez `REFRACT_TOKEN` dans l’environnement du serveur avec une clé personnelle ou un jeton OAuth Refract. Les outils de consultation de la bibliothèque utilisent `library:read`. Ajoutez `ratings:read` pour `get_library_entry` et `get_ratings`, `history:read` pour `get_history` et `get_up_next`, `history:write` pour `log_watch`, `ratings:write` pour `set_rating` et `library:write` pour `set_status`. Gardez les jetons hors du dépôt et des journaux. [Authentification Refract](https://getrefract.app/developers/authentication)
+Pour les deux transports, définissez `REFRACT_TOKEN` dans l’environnement du serveur avec une clé personnelle ou un jeton OAuth Refract. Les outils de consultation de la bibliothèque, dont `get_watchlist`, utilisent `library:read`. Ajoutez `ratings:read` pour `get_library_entry` et `get_ratings`, `history:read` pour `get_history` et `get_up_next`, `history:write` pour `log_watch`, `ratings:write` pour `set_rating` et `library:write` pour `set_status`. Gardez les jetons hors du dépôt et des journaux. [Authentification Refract](https://getrefract.app/developers/authentication)
 
 ### Stdio
 
@@ -337,10 +337,41 @@ Un paramètre inconnu déclenche une erreur de validation MCP. Les erreurs Refra
 
 Sur `429 RATE_LIMITED`, le serveur suit `Retry-After` et rejoue la même requête une seule fois pour la page concernée si l’en-tête indique un délai entier d’au plus 60 secondes. Si le délai est absent, invalide ou supérieur à 60 secondes, ou si la reprise échoue, l’erreur est renvoyée. [Limites de l’API Refract](https://getrefract.app/developers/rate-limits)
 
+## Outil `get_watchlist`
+
+Consultez les films, séries et animes au statut `planned` dans votre liste à voir. L’outil appelle `GET /v1/watchlist` avec le scope `library:read`. Il est en lecture seule et ne demande aucune confirmation. [Contrat OpenAPI Refract](https://getrefract.app/v1/openapi.json)
+
+Aucun paramètre n’est requis. Les deux filtres sont facultatifs.
+
+| Paramètre | Valeurs et défaut |
+| --- | --- |
+| `type` | `movie` ou `show`. Par défaut, les deux types. |
+| `anime` | Booléen. `true` conserve seulement les animes et `false` les exclut. Par défaut, les deux. |
+
+Après l’initialisation MCP, cet exemple lit les séries en excluant les animes via stdio ou Streamable HTTP.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 11,
+  "method": "tools/call",
+  "params": {
+    "name": "get_watchlist",
+    "arguments": { "type": "show", "anime": false }
+  }
+}
+```
+
+Le résultat fournit `structuredContent.data` et une copie de l’enveloppe `{ data }` dans le contenu texte JSON. Chaque entrée conserve les champs `LibraryItem` fournis par Refract, notamment `ids`, `type`, `is_anime`, `title`, `status`, `progress`, `revisit`, `added_at` et `updated_at`. L’ordre fourni par l’API est conservé. Sans correspondance, le résultat est `{"data":[]}`. [Contrat OpenAPI Refract](https://getrefract.app/v1/openapi.json)
+
+Le serveur demande jusqu’à 200 entrées par page et suit automatiquement les curseurs avec les mêmes filtres. Un filtre inconnu ou mal typé entraîne une erreur de validation MCP. Les erreurs Refract sont signalées par `isError` avec leur `code` et, lorsqu’ils sont disponibles, `request_id` et `retry_after_seconds`. Un jeton invalide peut produire `401 INVALID_TOKEN`, un scope manquant `403 INSUFFICIENT_SCOPE`, et un curseur invalide `400 INVALID_CURSOR`. Une page ou une pagination incohérente produit `INVALID_RESPONSE`. Un problème de connexion produit `NETWORK_ERROR`. Une erreur sur une page ne renvoie aucun résultat partiel. [Erreurs Refract](https://getrefract.app/developers/errors)
+
+Sur `429 RATE_LIMITED`, le serveur suit `Retry-After` et rejoue une seule fois la même page si le délai indiqué est un entier d’au plus 60 secondes. Sinon, il renvoie l’erreur. [Limites de l’API Refract](https://getrefract.app/developers/rate-limits)
+
 ## Vérification
 
 ```sh
 npm test
 ```
 
-Les 40 tests passent sous Windows avec Node.js 26.15.0 et des réponses Refract simulées. Ils couvrent les points d’entrée MCP stdio et HTTP, l’authentification HTTP, la validation, la pagination, le tri, la lecture et l’écriture des notes, le filtrage de l’historique par jour vécu, l’enregistrement des visionnages, les changements de statut, la lecture des prochains épisodes et les erreurs Refract. Le déploiement sur Railway ou Cloud Run et les appels avec un compte Refract authentifié restent à vérifier en conditions réelles. Ces vérifications pourront confirmer la création et la mise à jour des notes et leur visibilité pour `set_rating`, l’ajout à la liste à voir et l’enregistrement du premier visionnage d’un film passé à `completed` pour `set_status`, ainsi que la lecture des prochains épisodes avec `history:read` pour `get_up_next`.
+Les 46 tests passent sous Windows avec Node.js 26.15.0 lors d’une exécution en série des fichiers du script `npm test`, avec des réponses Refract simulées. Ils exercent les points d’entrée MCP stdio et HTTP, l’authentification HTTP, la validation, la pagination, le tri, les lectures et les écritures. Le déploiement sur Railway ou Cloud Run et les appels avec un compte Refract authentifié restent à vérifier en conditions réelles. Ces vérifications pourront confirmer la création et la mise à jour des notes et leur visibilité pour `set_rating`, l’ajout à la liste à voir et l’enregistrement du premier visionnage d’un film passé à `completed` pour `set_status`, la lecture des prochains épisodes avec `history:read` pour `get_up_next` et la lecture de la liste à voir avec `library:read` pour `get_watchlist`.

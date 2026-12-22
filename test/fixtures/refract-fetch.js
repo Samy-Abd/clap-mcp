@@ -156,6 +156,56 @@ const caughtUpSeries = {
   show: { ...seriesUpNext.show, ids: { refract: "s_caught_up", tmdb: 591, imdb: null, tvdb: null } },
   next_episode: null,
 };
+const plannedSeries = libraryItem({ ...seriesRating.work, status: "planned" });
+const laterPlannedSeries = libraryItem({
+  ...seriesRating.work,
+  ids: { refract: "s_later", tmdb: 591, imdb: null, tvdb: null },
+  title: "Chroniques du matin",
+  status: "planned",
+  updated_at: "2026-10-28T20:41:55.120Z",
+});
+let watchlistCalls = 0;
+let watchlistRateLimitedAt;
+
+function watchlist(url, options, headers) {
+  assert.equal(options.method, "GET");
+  assert.equal(options.body, undefined);
+  assert.equal(headers.has("idempotency-key"), false);
+  watchlistCalls += 1;
+  const expectedParams = { limit: "200" };
+  if (scenario === "watchlist-paginated" || scenario === "search-and-library") {
+    Object.assign(expectedParams, { type: "show", anime: "false" });
+  }
+  if (scenario === "watchlist-anime") expectedParams.anime = "true";
+  if (watchlistCalls > 1) expectedParams.cursor = "watchlist_next";
+  assert.deepEqual([...url.searchParams].sort(), Object.entries(expectedParams).sort());
+
+  if (watchlistCalls === 1) {
+    if (scenario === "watchlist-empty") return page([]);
+    if (scenario === "watchlist-anime") return page([{ ...animeEntry(), status: "planned" }]);
+    if (scenario === "search-and-library") return page([plannedSeries]);
+    return page([
+      plannedSeries,
+      libraryItem({ ...seriesRating.work, ids: { refract: "s_completed", tmdb: 655, imdb: null, tvdb: null } }),
+      { type: "game", status: "planned", ids: { refract: "g_game" } },
+    ], "watchlist_next");
+  }
+
+  if (watchlistCalls === 2) {
+    if (scenario === "watchlist-scope-error") return problem(403, "INSUFFICIENT_SCOPE", "watchlist/request-403");
+    if (scenario === "watchlist-too-many-items") return page(Array(201).fill(laterPlannedSeries));
+    if (scenario === "watchlist-reflected-token") return page([{ ...laterPlannedSeries, title: token }]);
+    assert.equal(scenario, "watchlist-paginated");
+    watchlistRateLimitedAt = performance.now();
+    return problem(429, "RATE_LIMITED", "watchlist/request-429", { "retry-after": "1" });
+  }
+
+  assert.equal(scenario, "watchlist-paginated");
+  assert.equal(watchlistCalls, 3);
+  assert.ok(performance.now() - watchlistRateLimitedAt >= 990);
+  return page([laterPlannedSeries]);
+}
+
 let upNextCalls = 0;
 let upNextRateLimitedAt;
 
@@ -507,6 +557,8 @@ globalThis.fetch = async (input, options) => {
   assert.equal(url.origin, "https://getrefract.app");
   assert.equal(options.redirect, "error");
   assert.ok(headers.get("authorization") === `Bearer ${token}`);
+  if (url.pathname === "/v1/watchlist") return watchlist(url, options, headers);
+  assert.ok(!scenario?.startsWith("watchlist-"));
   if (url.pathname === "/v1/up-next") return upNext(url, options, headers);
   assert.ok(!scenario?.startsWith("up-next-"));
   assert.ok(!["set-rating-invalid", "set-status-invalid"].includes(scenario));

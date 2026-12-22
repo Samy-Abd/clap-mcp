@@ -5,6 +5,7 @@ const LIBRARY_URL = "https://getrefract.app/v1/library";
 const RATINGS_URL = "https://getrefract.app/v1/ratings";
 const HISTORY_URL = "https://getrefract.app/v1/history";
 const UP_NEXT_URL = "https://getrefract.app/v1/up-next";
+const WATCHLIST_URL = "https://getrefract.app/v1/watchlist";
 const PAGE_LIMIT = 200;
 const UP_NEXT_PAGE_LIMIT = 50;
 const MAX_RETRY_WAIT_SECONDS = 60;
@@ -227,6 +228,20 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
         if (value !== undefined) url.searchParams.set(name, String(value));
       }
       yield* cursorPages(url, signal, "library");
+    },
+
+    async *watchlistPages({ type, anime, signal } = {}) {
+      if (type !== undefined && type !== "movie" && type !== "show") {
+        throw new TypeError("Watchlist type must be movie or show.");
+      }
+      if (anime !== undefined && typeof anime !== "boolean") {
+        throw new TypeError("Watchlist anime must be a boolean.");
+      }
+      const url = new URL(WATCHLIST_URL);
+      url.searchParams.set("limit", String(PAGE_LIMIT));
+      if (type !== undefined) url.searchParams.set("type", type);
+      if (anime !== undefined) url.searchParams.set("anime", String(anime));
+      yield* cursorPages(url, signal, "watchlist", { rejectToken: true });
     },
 
     async libraryEntry(id, { signal } = {}) {

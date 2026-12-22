@@ -4,6 +4,7 @@ import { registerGetLibrary } from './get-library.js';
 import { registerGetLibraryEntry } from './get-library-entry.js';
 import { registerGetRatings } from './get-ratings.js';
 import { registerGetUpNext } from './get-up-next.js';
+import { registerGetWatchlist } from './get-watchlist.js';
 import { registerLogWatch } from './log-watch.js';
 import { createRefractClient } from './refract-client.js';
 import { registerSearchLibrary } from './search-library.js';
@@ -21,6 +22,7 @@ export function createServerFactory(token) {
     registerGetHistory(server, client);
     registerGetRatings(server, client);
     registerGetUpNext(server, client);
+    registerGetWatchlist(server, client);
     registerLogWatch(server, client);
     registerSetRating(server, client);
     registerSetStatus(server, client);
