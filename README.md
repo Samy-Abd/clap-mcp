@@ -572,16 +572,53 @@ Les arguments inconnus ou invalides déclenchent une erreur de validation MCP. U
 
 Sur `429 RATE_LIMITED`, le serveur suit `Retry-After` et rejoue le même `DELETE` une seule fois si l’en-tête indique un délai entier de 0 à 60 secondes. Si le délai est absent, invalide ou supérieur à 60 secondes, ou si la reprise échoue, l’erreur est renvoyée. [Limites de l’API Refract](https://getrefract.app/developers/rate-limits)
 
+## Outil `get_changes`
+
+Synchronisez une copie locale de votre bibliothèque, de vos visionnages et de vos notes pour les films, séries et animes. L’outil nécessite `library:read` pour les deux routes. Refract inclut les visionnages et revisionnages avec `history:read` et les notes avec `ratings:read`. Les jeux, les listes et les types de changement inconnus sont exclus. Cette lecture ne nécessite aucune confirmation. [Guide de synchronisation Refract](https://getrefract.app/developers/sync.html)
+
+| Paramètre | Valeurs et défaut |
+| --- | --- |
+| `cursor` | Facultatif, sans valeur par défaut. Curseur opaque de 1 à 200 caractères parmi `A-Z`, `a-z`, `0-9`, `_` et `-`. Utilisez la valeur de `cursor` au démarrage ou celle de `next_cursor` après une page. |
+| `limit` | Facultatif avec `cursor`. Entier de 1 à 10 000, 100 par défaut. L’outil plafonne la taille demandée à 500 avant l’appel à Refract. |
+
+Après l’initialisation MCP en stdio ou Streamable HTTP, appelez l’outil avec des arguments vides. `GET /v1/changes/head` renvoie `{ cursor }`. Récupérez ce curseur avant de charger une copie complète des ressources à suivre.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 20,
+  "method": "tools/call",
+  "params": { "name": "get_changes", "arguments": {} }
+}
+```
+
+Une fois la copie chargée, remplacez `head` dans cet exemple par le curseur obtenu. Chaque appel à `GET /v1/changes` renvoie une page sous la forme `{ data, next_cursor, has_more }`. Les deux résultats sont disponibles dans `structuredContent` et en JSON dans `content[0].text`.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 21,
+  "method": "tools/call",
+  "params": { "name": "get_changes", "arguments": { "cursor": "head" } }
+}
+```
+
+`data` conserve l’ordre chronologique de Refract et les types `library_item`, `episode_watch`, `movie_play`, `show_rewatch` et `rating`. Appliquez chaque changement de façon idempotente. Avec `action: "upsert"`, remplacez l’entrée locale par `item`. Avec `action: "delete"`, retirez l’entrée désignée par les identifiants du changement. Après avoir appliqué la page, conservez toujours `next_cursor`, même si `data` est vide. Enchaînez avec ce curseur si `has_more` vaut `true`. Sinon, utilisez-le à la prochaine lecture.
+
+Sur `410 SYNC_RESET_REQUIRED`, l’outil renvoie `isError` avec `code: "SYNC_RESET_REQUIRED"` et `full_sync_required: true`. Reprenez la synchronisation complète en demandant un nouveau curseur initial, puis en rechargeant les ressources suivies. Un curseur modifié peut donner `400 INVALID_CURSOR`. Les autres erreurs courantes incluent `401 INVALID_TOKEN`, `403 INSUFFICIENT_SCOPE` et `503 UNAVAILABLE`. Les erreurs Refract incluent `request_id` et `retry_after_seconds` lorsqu’ils sont disponibles. Une réponse de succès hors contrat peut donner `INVALID_RESPONSE`. Sur `429 RATE_LIMITED`, le serveur rejoue la même requête une seule fois après le délai indiqué par `Retry-After` s’il s’agit d’un entier de 0 à 60 secondes. [Contrat OpenAPI Refract](https://getrefract.app/v1/openapi.json)
+
 ## Vérification
 
 ```sh
 npm test
 ```
 
-Les 76 tests passent sous Windows avec Node.js 26.15.0 et des réponses Refract simulées, dont 10 tests stdio dédiés à `get_analytics` et un appel couvert par l’intégration Streamable HTTP. Ils exercent les points d’entrée MCP stdio et HTTP, l’authentification HTTP, la validation, la pagination, le tri, les lectures et les écritures. Le déploiement sur Railway ou Cloud Run et les appels avec un compte Refract authentifié restent à vérifier en conditions réelles. Ces vérifications pourront confirmer la création et la mise à jour des notes et leur visibilité pour `set_rating`, l’ajout à la liste à voir et l’enregistrement du premier visionnage d’un film passé à `completed` pour `set_status`, la lecture des prochains épisodes, des statistiques et des analyses avec `history:read` pour `get_up_next`, `get_stats` et `get_analytics`, et la lecture de la liste à voir avec `library:read` pour `get_watchlist`.
+Les 85 tests passent sous Windows avec Node.js 26.15.0 et des réponses Refract simulées, dont 10 tests stdio dédiés à `get_analytics` et un appel couvert par l’intégration Streamable HTTP. Ils exercent les points d’entrée MCP stdio et HTTP, l’authentification HTTP, la validation, la pagination, le tri, les lectures et les écritures. Le déploiement sur Railway ou Cloud Run et les appels avec un compte Refract authentifié restent à vérifier en conditions réelles. Ces vérifications pourront confirmer la création et la mise à jour des notes et leur visibilité pour `set_rating`, l’ajout à la liste à voir et l’enregistrement du premier visionnage d’un film passé à `completed` pour `set_status`, la lecture des prochains épisodes, des statistiques et des analyses avec `history:read` pour `get_up_next`, `get_stats` et `get_analytics`, et la lecture de la liste à voir avec `library:read` pour `get_watchlist`.
 
 `get_calendar` est couvert par quatre tests stdio et par un appel dans le test d’intégration Streamable HTTP. La lecture réelle et les valeurs par défaut restent à vérifier avec un compte authentifié disposant de `library:read`.
 
 `set_watchlist` est couvert par quatre tests stdio dédiés et par un scénario du test d’intégration Streamable HTTP. Ces vérifications utilisent des réponses Refract simulées. L’ajout, le retrait confirmé, son idempotence et les refus `IN_LIBRARY` restent à vérifier avec un compte authentifié disposant de `library:write`.
 
 `remove_from_library` est couvert par cinq tests stdio et un test Streamable HTTP dédiés. La suppression et ses effets irréversibles restent à vérifier avec un compte Refract authentifié disposant des trois scopes d’écriture, après accord explicite sur l’aperçu de l’œuvre choisie.
+
+`get_changes` est couvert par six tests stdio et trois tests Streamable HTTP avec des réponses Refract simulées. La lecture du flux réel, les données accessibles selon les scopes et la reprise avec un curseur réel restent à vérifier avec un compte authentifié.

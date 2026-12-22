@@ -8,6 +8,8 @@ const UP_NEXT_URL = "https://getrefract.app/v1/up-next";
 const WATCHLIST_URL = "https://getrefract.app/v1/watchlist";
 const STATS_URL = "https://getrefract.app/v1/stats";
 const CALENDAR_URL = "https://getrefract.app/v1/calendar";
+const CHANGES_URL = "https://getrefract.app/v1/changes";
+export const CHANGE_CURSOR_FORMAT = /^[A-Za-z0-9_-]{1,200}$/;
 const PAGE_LIMIT = 200;
 const UP_NEXT_PAGE_LIMIT = 50;
 const MAX_RETRY_WAIT_SECONDS = 60;
@@ -194,6 +196,36 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
   }
 
   return {
+    async changes({ cursor, limit, signal } = {}) {
+      if (cursor !== undefined && (typeof cursor !== "string" || !CHANGE_CURSOR_FORMAT.test(cursor))) {
+        throw new TypeError("A valid changes cursor is required.");
+      }
+      if (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > 10000 || cursor === undefined)) {
+        throw new TypeError("A changes limit between 1 and 10000 requires a cursor.");
+      }
+      const url = new URL(cursor === undefined ? `${CHANGES_URL}/head` : CHANGES_URL);
+      if (cursor !== undefined) {
+        url.searchParams.set("cursor", cursor);
+        url.searchParams.set("limit", String(Math.min(limit ?? 100, 500)));
+      }
+      const body = await fetchJson(url.href, signal, "changes");
+      if (body === null || typeof body !== "object" || Array.isArray(body)
+          || JSON.stringify(body).includes(tokenInJson)) {
+        throw protocolError("Refract returned an invalid changes response.");
+      }
+      const validCursor = (value) => typeof value === "string" && CHANGE_CURSOR_FORMAT.test(value);
+      if (cursor === undefined) {
+        if (!validCursor(body.cursor)) throw protocolError("Refract returned an invalid changes head cursor.");
+        return { cursor: body.cursor };
+      }
+      // Unlike ordinary lists, the feed always supplies a cursor, even when caught up or empty.
+      if (!Array.isArray(body.data) || body.data.length > 500
+          || !validCursor(body.next_cursor) || typeof body.has_more !== "boolean") {
+        throw protocolError("Refract returned an invalid changes page.");
+      }
+      return { data: body.data, next_cursor: body.next_cursor, has_more: body.has_more };
+    },
+
     async logMovieWatch(id, { watchedAt, idempotencyKey = randomUUID(), signal } = {}) {
       validateWorkId(id);
       if (typeof idempotencyKey !== "string" || !IDEMPOTENCY_KEY_FORMAT.test(idempotencyKey)) {
