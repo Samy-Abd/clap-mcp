@@ -384,3 +384,31 @@ test("refuses to start with a shared HTTP and Refract token", async () => {
     return true;
   });
 });
+
+for (const [scenario, args, expected] of [
+  ["changes-head", {}, { cursor: "head" }],
+  ["changes-reset", { cursor: "expired" }, { code: "SYNC_RESET_REQUIRED", request_id: "changes/request-410", full_sync_required: true }],
+]) {
+  test(`get_changes is available over Streamable HTTP (${scenario})`, { timeout: 10000 }, async (t) => {
+    const { client, endpoint } = await connectServer(t, scenario);
+    await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
+    assert.ok((await client.listTools()).tools.some(({ name }) => name === "get_changes"));
+    const result = await client.callTool({ name: "get_changes", arguments: args });
+    assert.equal(Boolean(result.isError), scenario === "changes-reset");
+    assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
+    assert.deepEqual(result.structuredContent, expected);
+  });
+}
+
+test("get_changes returns caller-driven pages over Streamable HTTP", { timeout: 10000 }, async (t) => {
+  const { client, endpoint } = await connectServer(t, "changes-pages");
+  await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
+  let cursor = "head";
+  for (const limit of [undefined, 10000, 1]) {
+    const result = await client.callTool({ name: "get_changes", arguments: { cursor, ...(limit === undefined ? {} : { limit }) } });
+    assert.ok(!result.isError, result.content[0]?.text);
+    assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
+    cursor = result.structuredContent.next_cursor;
+  }
+  assert.equal(cursor, "caught_up");
+});

@@ -839,6 +839,7 @@ globalThis.fetch = async (input, options) => {
   if (scenario?.startsWith("set-watchlist") || url.pathname.startsWith("/v1/watchlist/")) {
     return setWatchlist(url, options, headers);
   }
+  if (scenario?.startsWith("changes-")) return changes(url, options, headers);
   if (url.pathname === "/v1/calendar") return calendar(url, options, headers);
   assert.ok(!scenario?.startsWith("calendar-"));
   if (url.pathname === "/v1/stats") return stats(url, options);
@@ -967,3 +968,57 @@ globalThis.fetch = async (input, options) => {
   assert.equal(cursor, null);
   return page([]);
 };
+
+let changesCalls = 0;
+let changesRetryAt;
+function changes(url, options, headers) {
+  assert.equal(options.method, "GET");
+  assert.equal(options.body, undefined);
+  assert.equal(headers.has("idempotency-key"), false);
+  changesCalls += 1;
+  if (scenario === "changes-head") {
+    assert.equal(changesCalls, 1);
+    assert.equal(url.pathname, "/v1/changes/head");
+    assert.equal(url.search, "");
+    return Response.json({ cursor: "head", ignored: true });
+  }
+  assert.equal(url.pathname, "/v1/changes");
+  const cursor = url.searchParams.get("cursor");
+  let limit = "100";
+  if (scenario === "changes-pages") {
+    const expected = [["head", "100"], ["empty", "500"], ["terminal", "1"]][changesCalls - 1];
+    assert.ok(expected);
+    assert.equal(cursor, expected[0]);
+    limit = expected[1];
+  } else if (scenario === "changes-retry") {
+    assert.equal(cursor, "retry");
+    limit = "2";
+  } else {
+    assert.equal(changesCalls, 1);
+    assert.equal(cursor, "expired");
+  }
+  assert.deepEqual([...url.searchParams].sort(), [["cursor", cursor], ["limit", limit]]);
+  if (scenario === "changes-reset") return problem(410, "SYNC_RESET_REQUIRED", "changes/request-410");
+  if (scenario === "changes-invalid") return Response.json({ data: [], next_cursor: null, has_more: false });
+  if (scenario === "changes-reflected") return Response.json({ data: [], next_cursor: token, has_more: false });
+  if (scenario === "changes-retry") {
+    if (changesCalls === 1) {
+      changesRetryAt = performance.now();
+      return problem(429, "RATE_LIMITED", "changes/retry", { "retry-after": "1" });
+    }
+    assert.equal(changesCalls, 2);
+    assert.ok(performance.now() - changesRetryAt >= 990);
+    return Response.json({ data: [], next_cursor: "retried", has_more: false });
+  }
+  assert.equal(scenario, "changes-pages");
+  const data = cursor === "head" ? [
+    { type: "library_item", action: "upsert", changed_at: timestamp, ids: historyShow.ids, item: animeEntry() },
+    { type: "episode_watch", action: "delete", changed_at: timestamp, show: historyShow.ids, episode: episodeWatch.episode, item: null },
+    { type: "movie_play", action: "upsert", changed_at: timestamp, play_id: firstPlay.id, movie: historyMovie.ids, item: firstPlay },
+    { type: "show_rewatch", action: "delete", changed_at: timestamp, rewatch_id: "rewatch_a", show: null, item: null },
+    { type: "rating", action: "upsert", changed_at: timestamp, target: "show", ids: historyShow.ids, episode: null, item: animeRating },
+    { type: "game_session", action: "delete", changed_at: timestamp, session_id: "session_a", game: null, item: null },
+    { type: "future_type", action: "delete", changed_at: timestamp },
+  ] : [];
+  return Response.json({ data, next_cursor: cursor === "head" ? "empty" : cursor === "empty" ? "terminal" : "caught_up", has_more: cursor !== "terminal" });
+}
