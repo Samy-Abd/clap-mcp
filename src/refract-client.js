@@ -8,6 +8,7 @@ const PAGE_LIMIT = 200;
 const MAX_RETRY_WAIT_SECONDS = 60;
 const CURSOR_FORMAT = /^[A-Za-z0-9_-]{1,512}$/;
 const WORK_ID_FORMAT = /^[A-Za-z0-9_-]{1,64}$/;
+export const LIBRARY_STATUSES = Object.freeze(["in_progress", "up_to_date", "completed", "planned", "on_hold", "dropped"]);
 export const IDEMPOTENCY_KEY_FORMAT = /^[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}$/;
 const PROBLEM_CODE_FORMAT = /^[A-Z][A-Z0-9_]{0,127}$/;
 
@@ -52,6 +53,12 @@ function safeProblemField(value, token, idempotencyKey) {
 function validateWorkId(id) {
   if (typeof id !== "string" || !WORK_ID_FORMAT.test(id)) {
     throw new TypeError("A valid Refract work id is required.");
+  }
+}
+
+function validateLibraryEntry(item, id) {
+  if ((item?.type !== "movie" && item?.type !== "show") || item.ids?.refract !== id) {
+    throw protocolError("Refract returned an invalid library entry.");
   }
 }
 
@@ -216,9 +223,25 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
     async libraryEntry(id, { signal } = {}) {
       validateWorkId(id);
       const item = await fetchJson(`${LIBRARY_URL}/${id}`, signal, "library");
-      if ((item?.type !== "movie" && item?.type !== "show") || item.ids?.refract !== id) {
-        throw protocolError("Refract returned an invalid library entry.");
+      validateLibraryEntry(item, id);
+      return item;
+    },
+
+    async setStatus(id, { status, signal } = {}) {
+      validateWorkId(id);
+      if (!LIBRARY_STATUSES.includes(status)) {
+        throw new TypeError("A valid Refract library status is required.");
       }
+
+      const item = await fetchJson(`${LIBRARY_URL}/${id}`, signal, "library", {
+        method: "PUT",
+        payload: { status },
+      });
+      validateLibraryEntry(item, id);
+      if (item.status !== status || (item.type === "movie" && item.status === "up_to_date")) {
+        throw protocolError("Refract returned an invalid library status.");
+      }
+
       return item;
     },
 

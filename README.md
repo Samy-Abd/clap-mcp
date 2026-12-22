@@ -1,6 +1,6 @@
 # Refract MCP
 
-Serveur MCP pour rechercher et consulter les films, séries et animes de votre bibliothèque Refract, consulter leur historique, enregistrer vos visionnages et attribuer des notes. Il fonctionne en local via stdio ou à distance via Streamable HTTP.
+Serveur MCP pour rechercher et consulter les films, séries et animes de votre bibliothèque Refract, modifier leur statut, consulter leur historique, enregistrer vos visionnages et attribuer des notes. Il fonctionne en local via stdio ou à distance via Streamable HTTP.
 
 ## Installation
 
@@ -10,7 +10,7 @@ Node.js 20 ou plus récent est requis.
 npm ci
 ```
 
-Pour les deux transports, définissez `REFRACT_TOKEN` dans l’environnement du serveur avec une clé personnelle ou un jeton OAuth Refract. Les outils de bibliothèque utilisent `library:read`. Ajoutez `ratings:read` pour `get_library_entry` et `get_ratings`, `history:read` pour `get_history`, `history:write` pour `log_watch` et `ratings:write` pour `set_rating`. Gardez les jetons hors du dépôt et des journaux. [Authentification Refract](https://getrefract.app/developers/authentication)
+Pour les deux transports, définissez `REFRACT_TOKEN` dans l’environnement du serveur avec une clé personnelle ou un jeton OAuth Refract. Les outils de consultation de la bibliothèque utilisent `library:read`. Ajoutez `ratings:read` pour `get_library_entry` et `get_ratings`, `history:read` pour `get_history`, `history:write` pour `log_watch`, `ratings:write` pour `set_rating` et `library:write` pour `set_status`. Gardez les jetons hors du dépôt et des journaux. [Authentification Refract](https://getrefract.app/developers/authentication)
 
 ### Stdio
 
@@ -280,10 +280,39 @@ Les paramètres invalides déclenchent une erreur de validation MCP. Les erreurs
 
 Sur `429 RATE_LIMITED`, le serveur suit `Retry-After` et rejoue la même requête une seule fois si l’en-tête indique un délai entier d’au plus 60 secondes. Un délai absent, invalide ou supérieur à 60 secondes entraîne le renvoi de l’erreur Refract. Une erreur réseau produit `NETWORK_ERROR` et aucune reprise automatique. [Limites de l’API Refract](https://getrefract.app/developers/rate-limits)
 
+## Outil `set_status`
+
+Ajoutez un film, une série ou un anime à votre bibliothèque ou modifiez son statut avec le scope `library:write`. Le statut `planned` place l’œuvre dans la liste à voir. Passer un film à `completed` peut enregistrer son premier visionnage. Refract peut ensuite faire évoluer automatiquement le statut d’une série entre `in_progress`, `up_to_date` et `completed` à mesure que des épisodes sortent. [Écritures Refract](https://getrefract.app/developers/writing)
+
+| Paramètre | Valeurs et défaut |
+| --- | --- |
+| `id` | Requis, sans valeur par défaut. Utilisez `ids.refract` de l’œuvre. Il comporte de 1 à 64 lettres ASCII, chiffres, tirets ou tirets bas. |
+| `status` | Requis, sans valeur par défaut. Valeurs possibles `in_progress`, `up_to_date`, `completed`, `planned`, `on_hold` et `dropped`. Le statut `up_to_date` est réservé aux séries. |
+
+Après l’initialisation MCP, cet exemple place un film dans la liste à voir via stdio ou Streamable HTTP. Remplacez `m_a` par son identifiant Refract.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 9,
+  "method": "tools/call",
+  "params": {
+    "name": "set_status",
+    "arguments": { "id": "m_a", "status": "planned" }
+  }
+}
+```
+
+L’outil envoie `PUT /v1/library/{id}` avec le nouveau statut, sans confirmation supplémentaire ni clé d’idempotence. Réappliquer le statut courant est sans effet. Refract renvoie `201` à l’ajout et `200` à la modification ou si l’œuvre a déjà le statut demandé. Le résultat MCP contient l’entrée `LibraryItem` dans `structuredContent.data` et une copie de l’enveloppe `{ data }` dans le contenu texte JSON. L’entrée contient notamment les identifiants, le titre, le type, le statut, la progression et les informations de revisionnage. [Contrat OpenAPI Refract](https://getrefract.app/v1/openapi.json)
+
+Les paramètres invalides déclenchent une erreur de validation MCP. Les erreurs Refract sont signalées par `isError` avec un `code` et, lorsqu’ils sont disponibles, `request_id` et `retry_after_seconds`. Les cas courants incluent `401 INVALID_TOKEN`, `403 INSUFFICIENT_SCOPE`, `404 NOT_FOUND` pour une œuvre introuvable, `409 CONFLICT` pour une modification concurrente et `422 WRITE_REFUSED`, par exemple pour `up_to_date` sur un film. Une réponse de succès incohérente produit `INVALID_RESPONSE`. [Erreurs Refract](https://getrefract.app/developers/errors)
+
+Sur `429 RATE_LIMITED`, le serveur suit `Retry-After` et rejoue la même requête une seule fois si l’en-tête indique un délai entier d’au plus 60 secondes. Si le délai est absent, invalide ou supérieur à 60 secondes, ou si la reprise échoue, l’erreur est renvoyée. Une erreur réseau produit `NETWORK_ERROR` et aucune reprise automatique. [Limites de l’API Refract](https://getrefract.app/developers/rate-limits)
+
 ## Vérification
 
 ```sh
 npm test
 ```
 
-Les 31 tests passent sous Windows avec Node.js 26.15.0 et des réponses Refract simulées. Ils couvrent les points d’entrée MCP stdio et HTTP, l’authentification HTTP, la validation, la pagination, le tri, la lecture et l’écriture des notes, le filtrage de l’historique par jour vécu, l’enregistrement des visionnages et les erreurs Refract. Le déploiement sur Railway ou Cloud Run et les appels avec un compte Refract authentifié restent à vérifier en conditions réelles. Pour `set_rating`, une vérification réelle pourra confirmer la création et la mise à jour des notes et leur visibilité dans Refract.
+Les 34 tests passent sous Windows avec Node.js 26.15.0 et des réponses Refract simulées. Ils couvrent les points d’entrée MCP stdio et HTTP, l’authentification HTTP, la validation, la pagination, le tri, la lecture et l’écriture des notes, le filtrage de l’historique par jour vécu, l’enregistrement des visionnages, les changements de statut et les erreurs Refract. Le déploiement sur Railway ou Cloud Run et les appels avec un compte Refract authentifié restent à vérifier en conditions réelles. Ces vérifications pourront confirmer la création et la mise à jour des notes et leur visibilité pour `set_rating`, ainsi que l’ajout à la liste à voir et l’enregistrement du premier visionnage d’un film passé à `completed` pour `set_status`.

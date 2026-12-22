@@ -189,6 +189,62 @@ function setRating(url, options, headers) {
   return Response.json({ ...rating, value: body.value }, { status: written ? 200 : 201 });
 }
 
+const statusWrites = new Map();
+let pendingStatusRetry;
+
+function setStatus(url, options, headers) {
+  assert.ok(["set-status", "set-status-errors", "search-and-library"].includes(scenario));
+  assert.equal(options.method, "PUT");
+  assert.equal(url.search, "");
+  assert.equal(headers.get("content-type"), "application/json");
+  assert.equal(headers.get("accept"), "application/json, application/problem+json");
+  assert.equal(headers.has("idempotency-key"), false);
+  const { pathname } = url;
+  const body = JSON.parse(options.body);
+
+  if (scenario === "set-status-errors") {
+    if (pathname === "/v1/library/m_a") {
+      assert.deepEqual(body, { status: "up_to_date" });
+      return problem(422, "WRITE_REFUSED", "set-status/request-422");
+    }
+
+    assert.deepEqual(body, { status: "planned" });
+    const errors = {
+      "/v1/library/m_denied": [403, "INSUFFICIENT_SCOPE", "set-status/request-403"],
+      "/v1/library/m_missing": [404, "NOT_FOUND", "set-status/request-404"],
+      "/v1/library/m_conflict": [409, "CONFLICT", "set-status/request-409"],
+      "/v1/library/m_rate_limit": [429, "RATE_LIMITED", "set-status/request-429", { "retry-after": "120" }],
+    };
+    if (errors[pathname]) return problem(...errors[pathname]);
+    if (pathname === "/v1/library/m_wrong_id") {
+      return Response.json(libraryItem({ ...historyMovie, status: "planned" }));
+    }
+    if (pathname === "/v1/library/m_wrong_status") {
+      return Response.json(libraryItem({ ...historyMovie, ids: { ...historyMovie.ids, refract: "m_wrong_status" } }));
+    }
+    assert.fail(`Unexpected status error fixture: ${pathname}`);
+  }
+
+  const previous = statusWrites.get(pathname);
+  const movie = pathname === "/v1/library/m_a";
+  assert.ok(movie || pathname === "/v1/library/s_a");
+  const status = movie ? (previous ? "completed" : "planned") : "up_to_date";
+  assert.deepEqual(body, { status });
+  if (scenario === "set-status" && movie && previous === "planned") {
+    const request = [url.href, options.method, [...headers], options.body];
+    if (pendingStatusRetry === undefined) {
+      pendingStatusRetry = { request, at: performance.now() };
+      return problem(429, "RATE_LIMITED", "set-status/retry-429", { "retry-after": "1" });
+    }
+    assert.deepEqual(request, pendingStatusRetry.request);
+    assert.ok(performance.now() - pendingStatusRetry.at >= 990);
+  }
+
+  statusWrites.set(pathname, status);
+  const item = movie ? libraryItem(historyMovie) : animeEntry();
+  return Response.json({ ...item, status }, { status: previous ? 200 : 201 });
+}
+
 function personalRatings(url) {
   const expectedParams = { limit: "200" };
   if (scenario === "ratings-filtered" || scenario === "search-and-library") {
@@ -381,7 +437,10 @@ globalThis.fetch = async (input, options) => {
   assert.equal(url.origin, "https://getrefract.app");
   assert.equal(options.redirect, "error");
   assert.ok(headers.get("authorization") === `Bearer ${token}`);
-  assert.notEqual(scenario, "set-rating-invalid");
+  assert.ok(!["set-rating-invalid", "set-status-invalid"].includes(scenario));
+  if (scenario?.startsWith("set-status") || (options.method === "PUT" && url.pathname.startsWith("/v1/library/"))) {
+    return setStatus(url, options, headers);
+  }
   if (options.method === "PUT" && url.pathname.startsWith("/v1/ratings/")) {
     return setRating(url, options, headers);
   }

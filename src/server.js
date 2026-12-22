@@ -7,6 +7,7 @@ import { registerLogWatch } from './log-watch.js';
 import { createRefractClient } from './refract-client.js';
 import { registerSearchLibrary } from './search-library.js';
 import { registerSetRating } from './set-rating.js';
+import { registerSetStatus } from './set-status.js';
 
 export function createServerFactory(token) {
   const client = createRefractClient({ token });
@@ -20,6 +21,7 @@ export function createServerFactory(token) {
     registerGetRatings(server, client);
     registerLogWatch(server, client);
     registerSetRating(server, client);
+    registerSetStatus(server, client);
     return server;
   };
 }

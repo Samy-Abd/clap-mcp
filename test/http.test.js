@@ -112,6 +112,7 @@ test("serves Refract tools over authenticated Streamable HTTP", { timeout: 10000
   assert.ok(tools.some(({ name }) => name === "get_ratings"));
   assert.ok(tools.some(({ name }) => name === "log_watch"));
   assert.ok(tools.some(({ name }) => name === "set_rating"));
+  assert.ok(tools.some(({ name }) => name === "set_status"));
 
   const result = await client.callTool({ name: "search_library", arguments: { query: "ETE" } });
   assert.ok(!result.isError, result.content[0]?.text);
@@ -207,6 +208,15 @@ test("serves Refract tools over authenticated Streamable HTTP", { timeout: 10000
     },
   });
 
+  const setMovieStatus = await client.callTool({
+    name: "set_status",
+    arguments: { id: "m_a", status: "planned" },
+  });
+  assert.ok(!setMovieStatus.isError, setMovieStatus.content[0]?.text);
+  assert.deepEqual(JSON.parse(setMovieStatus.content[0].text), setMovieStatus.structuredContent);
+  const { data: planned } = setMovieStatus.structuredContent;
+  assert.deepEqual([planned.type, planned.ids.refract, planned.status], ["movie", "m_a", "planned"]);
+
   assert.ok(responseHeaders.length > 0);
   for (const headers of responseHeaders) {
     assert.match(headers.get("cache-control") ?? "", /\bno-store\b/i);
@@ -214,7 +224,7 @@ test("serves Refract tools over authenticated Streamable HTTP", { timeout: 10000
   }
   const surfaced = diagnostics + JSON.stringify([
     tools, result, invalidLibrary, library, entry, history, invalidHistory, ratings, loggedMovie, loggedEpisode,
-    setEpisodeRating,
+    setEpisodeRating, setMovieStatus,
     responseHeaders.map((headers) => [...headers]),
   ]);
   assert.ok(!surfaced.includes(httpToken));
