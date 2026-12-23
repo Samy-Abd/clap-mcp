@@ -1,3 +1,5 @@
+import { performance } from 'node:perf_hooks';
+
 // This deployment policy restricts the single configured Refract principal.
 // It neither grants Refract scopes nor replaces the tools' approval forms.
 const toolKinds = Object.freeze({
@@ -42,6 +44,7 @@ export function createAccessPolicy(env = process.env) {
     return false;
   }
   return Object.freeze({
+    isKnown(name) { return Object.hasOwn(toolKinds, name); },
     isVisible,
     isAllowed(name, args) {
       if (!isVisible(name)) return false;
@@ -58,21 +61,39 @@ export function createAccessPolicy(env = process.env) {
 // Registrars use this facade instead of the server directly. The SDK validates
 // the original input schema before invoking the gated callback. Disabling uses
 // the public SDK API: discovery omits the tool and direct calls are rejected.
-export function createPolicyRegistrar(server, policy, budgets, outputs) {
+export function createPolicyRegistrar(server, policy, budgets, outputs, audit = () => {}) {
   return Object.freeze({
     registerTool(name, config, handler) {
       if (!Object.hasOwn(toolKinds, name)) throw new Error('Outil MCP sans politique d’accès explicite.');
       const schema = outputs.schema(name);
-      const registration = server.registerTool(name, { ...config, ...(schema ? { outputSchema: schema } : {}) }, (args, context) => (
-        policy.isAllowed(name, args)
-          ? budgets.run(name, context, async boundedContext => {
-            const result = await handler(args, boundedContext);
-            return outputs.project(name, result);
-          })
-          : denied()
-      ));
+      const registration = server.registerTool(name, { ...config, ...(schema ? { outputSchema: schema } : {}) }, async (args, context) => {
+        const started = performance.now();
+        if (!policy.isAllowed(name, args)) {
+          const result = denied();
+          audit({ tool: name, operation: safeOperation(name, args), decision: 'deny', outcome: 'denied', durationMs: performance.now() - started, error: result.structuredContent });
+          return result;
+        }
+        try {
+          const result = await budgets.run(name, context, async boundedContext => {
+            const value = await handler(args, boundedContext);
+            return outputs.project(name, value);
+          });
+          const approval = result?.resultType === 'input_required' || result?.inputRequests !== undefined;
+          audit({ tool: name, operation: safeOperation(name, args), decision: 'allow', outcome: approval ? 'approval_required' : result?.isError ? 'failed' : 'success', durationMs: performance.now() - started, error: result?.structuredContent });
+          return result;
+        } catch (error) {
+          audit({ tool: name, operation: safeOperation(name, args), decision: 'allow', outcome: 'failed', durationMs: performance.now() - started, error });
+          throw error;
+        }
+      });
       if (!policy.isVisible(name)) registration.disable();
       return registration;
     },
   });
+}
+
+function safeOperation(name, args) {
+  return ['set_watchlist', 'modify_list_items'].includes(name) && ['add', 'remove'].includes(args?.action)
+    ? args.action
+    : undefined;
 }

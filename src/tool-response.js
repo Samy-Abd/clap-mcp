@@ -7,6 +7,7 @@ export function projectError(value) {
   if (typeof value?.request_id === 'string' && /^[A-Za-z0-9._:/-]{1,256}$/.test(value.request_id)) {
     output.request_id = value.request_id;
   }
+  if (value?.uncertain === true) output.uncertain = true;
   if (allowedDetails.includes(value?.detail)) output.detail = value.detail;
   if (output.code === 'SYNC_RESET_REQUIRED' && value?.full_sync_required === true) output.full_sync_required = true;
   if (Number.isFinite(value?.retry_after_seconds) && value.retry_after_seconds >= 0) {
@@ -23,6 +24,7 @@ export function refractErrorResponse(error) {
   if (error instanceof RefractError) {
     output.code = error.code ?? output.code;
     if (typeof error.requestId === 'string' && /^[A-Za-z0-9._:/-]{1,256}$/.test(error.requestId)) output.request_id = error.requestId;
+    if (error.uncertain === true) output.uncertain = true;
     if (allowedDetails.includes(error.detail)) output.detail = error.detail;
     if (Number.isFinite(error.retryAfterSeconds) && error.retryAfterSeconds >= 0) {
       output.retry_after_seconds = error.retryAfterSeconds;

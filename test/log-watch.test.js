@@ -113,11 +113,19 @@ test("log_watch exposes retry metadata and keeps reflected credentials and malfo
     for (const [id, expected] of [
       ["m_rate_limit", { code: "RATE_LIMITED", request_id: "watch/request-429", retry_after_seconds: 120 }],
       ["m_reflected_error", { code: "INSUFFICIENT_SCOPE" }],
-      ["m_reflected_token", { code: "INVALID_RESPONSE" }],
-      ["m_reflected_key", { code: "INVALID_RESPONSE" }],
-      ["m_a", { code: "INVALID_RESPONSE" }],
+      ["m_reflected_token", { code: "INVALID_RESPONSE", uncertain: true }],
+      ["m_reflected_key", { code: "INVALID_RESPONSE", uncertain: true }],
+      ["m_a", { code: "INVALID_RESPONSE", uncertain: true }],
     ]) {
       const result = await logWatch(client, { ...movie, id, idempotency_key: replayKey });
       assert.deepEqual(readResult(result, true), expected, id);
     }
   });
+
+
+test("log_watch reuses the generated key after an uncertain stdio call", { timeout }, async t => {
+  const client = await connect(t, "log-watch-recovery");
+  const first = await logWatch(client, movie);
+  assert.deepEqual(readResult(first, true), { code: "NETWORK_ERROR", uncertain: true });
+  assert.equal(readResult(await logWatch(client, movie)).data.result, "duplicate");
+});

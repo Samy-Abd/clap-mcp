@@ -197,7 +197,7 @@ test('remove_rating confirms across authenticated modern HTTP requests and rejec
   assert.ok(!after.isError, after.content[0]?.text);
 });
 
-async function connectServer(t, scenario, clientOptions) {
+async function connectServer(t, scenario, clientOptions, extraEnv = {}) {
   const child = spawn(process.execPath, ["--import", "./test/fixtures/refract-fetch.js", "src/http.js"], {
     cwd: root,
     env: {
@@ -209,6 +209,7 @@ async function connectServer(t, scenario, clientOptions) {
       REFRACT_TOKEN: refractToken,
       MCP_HTTP_TOKEN: httpToken,
       REFRACT_TEST_SCENARIO: scenario,
+      ...extraEnv,
     },
     stdio: ["ignore", "ignore", "pipe"],
   });
@@ -243,6 +244,24 @@ async function connectServer(t, scenario, clientOptions) {
 
   return { client, endpoint, get diagnostics() { return diagnostics; } };
 }
+
+test('HTTP audit observes known, unknown and disabled calls without echoing request data', { timeout: 10000 }, async t => {
+  const server = await connectServer(t, 'search-and-library', undefined, { MCP_TOOL_PROFILE: 'read-only' });
+  const { client, endpoint } = server;
+  await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
+  const secretArg = 'private-title-should-not-be-logged';
+  await client.callTool({ name: 'search_library', arguments: { query: secretArg } });
+  await assert.rejects(client.callTool({ name: 'not_a_tool', arguments: { secret: secretArg } }));
+  await assert.rejects(client.callTool({ name: 'remove_from_library', arguments: { id: 'm_a' } }));
+  await new Promise(resolve => setTimeout(resolve, 30));
+  const lines = server.diagnostics.split(/\r?\n/).filter(line => line.includes('"event":"mcp_tool_call"'));
+  assert.equal(lines.length, 3);
+  assert.deepEqual(lines.map(line => JSON.parse(line).tool), ['search_library', 'unknown_tool', 'remove_from_library']);
+  assert.equal(lines.join('\n').includes(secretArg), false);
+  assert.equal(lines.join('\n').includes(refractToken), false);
+  assert.equal(lines.join('\n').includes(httpToken), false);
+  assert.ok(lines.every(line => JSON.parse(line).duration_ms >= 0));
+});
 
 test("serves Refract tools over authenticated Streamable HTTP", { timeout: 10000 }, async (t) => {
   const server = await connectServer(t, "search-and-library");

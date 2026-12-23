@@ -61,6 +61,7 @@ export function createRequestBudgets(env = process.env) {
       let requests = 0;
       let bytes = 0;
       let closed = false;
+      const finalizers = [];
       const stop = code => {
         stopped ??= failure(code);
         controller.abort(stopped);
@@ -73,6 +74,7 @@ export function createRequestBudgets(env = process.env) {
       };
       const state = {
         signal: controller.signal,
+        onFinalize(fn) { finalizers.push(fn); },
         check,
         beforeRequest() {
           check();
@@ -117,8 +119,15 @@ export function createRequestBudgets(env = process.env) {
           throw stop('MCP_RESULT_TOO_LARGE');
         }
         check();
+        let hiddenWrite = false;
+        for (const finalize of finalizers) hiddenWrite = finalize(!result?.isError) || hiddenWrite;
+        if (hiddenWrite && result?.isError && result.structuredContent) {
+          result.structuredContent.uncertain = true;
+          result.content = [{ type: 'text', text: JSON.stringify(result.structuredContent) }];
+        }
         return result;
       } catch (error) {
+        for (const finalize of finalizers) finalize(false, stopped ?? error);
         return refractErrorResponse(stopped ?? error);
       } finally {
         closed = true;

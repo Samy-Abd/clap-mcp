@@ -45,7 +45,7 @@ export function registerLogWatch(server, client) {
     async ({ type, id, season, number, watched_at: watchedAt, idempotency_key: idempotencyKey }, { signal }) => {
       try {
         const data = type === 'movie'
-          ? await client.logMovieWatch(id, { watchedAt, idempotencyKey, signal })
+          ? await client.logMovieWatch(id, { watchedAt, idempotencyKey, signal, validate: data => validMovieResult(data, id) })
           : await client.logEpisodeWatch(id, season, number, { watchedAt, signal });
         const valid = type === 'movie'
           ? validMovieResult(data, id)

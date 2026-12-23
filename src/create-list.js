@@ -52,7 +52,7 @@ export function createCreateListRegistration(client) {
           return approval.invalid();
         }
 
-        const list = listSchema.safeParse(await client.createList({ ...metadata, signal: mcpReq.signal }));
+        const list = listSchema.safeParse(await client.createList({ ...metadata, signal: mcpReq.signal, validate: data => listSchema.safeParse(data).success }));
         if (!list.success) {
           throw new RefractError('Refract returned an invalid list.', { code: 'INVALID_RESPONSE' });
         }

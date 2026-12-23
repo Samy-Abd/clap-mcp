@@ -157,8 +157,8 @@ test("create_list retries with the same body and key", { timeout: 10000 }, async
 
 for (const [scenario, expected] of [
   ["create-list-error", { code: "CONFLICT", request_id: "create/409", detail: "duplicate_list_name" }],
-  ["create-list-invalid", { code: "INVALID_RESPONSE" }],
-  ["create-list-wrong-status", { code: "INVALID_RESPONSE" }],
+  ["create-list-invalid", { code: "INVALID_RESPONSE", uncertain: true }],
+  ["create-list-wrong-status", { code: "INVALID_RESPONSE", uncertain: true }],
 ]) {
   test(`create_list handles ${scenario}`, { timeout: 10000 }, async (t) => {
     const client = await connect(t, scenario);

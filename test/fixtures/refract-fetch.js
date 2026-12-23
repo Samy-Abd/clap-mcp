@@ -650,9 +650,10 @@ const usedMovieKeys = new Set();
 let pendingMovieRetry;
 let explicitMovieBody;
 let specialWatch;
+let recoveryMovieRequest;
 
 function logWatch(url, options, headers) {
-  assert.ok(["log-watch", "log-watch-keys", "log-watch-errors", "search-and-library"].includes(scenario));
+  assert.ok(["log-watch", "log-watch-keys", "log-watch-errors", "log-watch-recovery", "search-and-library"].includes(scenario));
   assert.equal(url.search, "");
   assert.equal(headers.get("content-type"), "application/json");
   assert.equal(headers.get("accept"), "application/json, application/problem+json");
@@ -675,6 +676,15 @@ function logWatch(url, options, headers) {
   const key = headers.get("idempotency-key");
   assert.match(key ?? "", /^"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"$/i);
   const watched = { result: "watched", play: firstPlay };
+
+  if (scenario === "log-watch-recovery") {
+    if (!recoveryMovieRequest) {
+      recoveryMovieRequest = { key, body: options.body };
+      throw new Error('simulated network error');
+    }
+    assert.deepEqual({ key, body: options.body }, recoveryMovieRequest);
+    return Response.json({ result: "duplicate", play: null }, { status: 201 });
+  }
 
   if (scenario === "log-watch-errors") {
     assert.deepEqual(body, { movie_id: body.movie_id });

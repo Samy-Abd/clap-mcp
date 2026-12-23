@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { validateListFields } from "./list-fields.js";
 
@@ -22,10 +22,11 @@ export const IDEMPOTENCY_KEY_FORMAT = /^[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-
 const PROBLEM_CODE_FORMAT = /^[A-Z][A-Z0-9_]{0,127}$/;
 
 export class RefractError extends Error {
-  constructor(message, { status, code, requestId, retryAfterSeconds, detail } = {}) {
+  constructor(message, { status, code, requestId, retryAfterSeconds, detail, uncertain } = {}) {
     super(message);
     this.name = "RefractError";
     this.code = code;
+    if (uncertain) this.uncertain = true;
     if (status !== undefined) this.status = status;
     if (requestId !== undefined) this.requestId = requestId;
     if (retryAfterSeconds !== undefined) this.retryAfterSeconds = retryAfterSeconds;
@@ -143,7 +144,71 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch, budge
   const tokenInJson = JSON.stringify(token).slice(1, -1);
   const containsCredential = (value) => typeof value === "string" && value.includes(token);
 
-  async function fetchJson(url, signal, resource, { method = "GET", payload, idempotencyKey, successStatuses, conflictDetails = [], beforeRetry } = {}) {
+  // Entries that might have been applied are never evicted: once their 24 h
+  // replay window expires we fail closed, including when this table fills.
+  const pendingPosts = new Map();
+  const postWindowMs = 24 * 60 * 60 * 1000;
+  const maxPendingPosts = 256;
+
+  async function idempotentPost(url, signal, resource, { payload, idempotencyKey, validate, ...options }) {
+    const fingerprint = createHash("sha256").update(`POST\n${url}\n${JSON.stringify(payload)}`).digest("hex");
+    let entry;
+    if (idempotencyKey === undefined) {
+      entry = pendingPosts.get(fingerprint);
+      if (entry?.active) throw new RefractError("An identical operation is already in progress.", { code: "OPERATION_IN_PROGRESS", uncertain: true });
+      if (entry && (Date.now() - entry.startedAt >= postWindowMs || performance.now() - entry.startedMono >= postWindowMs)) {
+        throw new RefractError("The replay window has expired; verify the operation before retrying.", { code: "IDEMPOTENCY_WINDOW_EXPIRED", uncertain: true });
+      }
+      if (!entry) {
+        if (pendingPosts.size >= maxPendingPosts) throw new RefractError("The operation recovery limit has been reached.", { code: "IDEMPOTENCY_CAPACITY_REACHED" });
+        entry = { key: randomUUID(), startedAt: Date.now(), startedMono: performance.now(), active: false, uncertain: false };
+        pendingPosts.set(fingerprint, entry);
+      }
+      entry.active = true;
+      idempotencyKey = entry.key;
+    }
+    let dispatched = false;
+    let completed = false;
+    let accepted;
+    const budget = budgets?.current();
+    budget?.onFinalize((success, error) => {
+      accepted = success;
+      if (!success && dispatched) {
+        if (error instanceof RefractError) error.uncertain = true;
+        if (entry) entry.uncertain = true;
+      }
+      if (entry && completed) {
+        entry.active = false;
+        if (success) pendingPosts.delete(fingerprint);
+      }
+      return !success && completed && dispatched;
+    });
+    try {
+      const result = await fetchJson(url, signal, resource, { ...options, method: "POST", payload, idempotencyKey, onDispatch: () => { dispatched = true; } });
+      if (validate && !validate(result)) throw protocolError(`Refract returned an invalid ${resource} response.`);
+      completed = true;
+      if (entry && (!budget || accepted !== undefined)) {
+        entry.active = false;
+        if (!budget || accepted) pendingPosts.delete(fingerprint);
+      }
+      return result;
+    } catch (error) {
+      const potentiallyApplied = dispatched && (!(error instanceof RefractError) || error.status === undefined || error.status >= 500 || error.code === "IDEMPOTENCY_KEY_IN_USE");
+      const uncertain = potentiallyApplied || entry?.uncertain;
+      if (entry) {
+        entry.active = false;
+        entry.uncertain = Boolean(uncertain);
+        if (!entry.uncertain) pendingPosts.delete(fingerprint);
+      }
+      if (uncertain) {
+        if (error instanceof RefractError) error.uncertain = true;
+        else throw new RefractError("The write outcome is uncertain.", { code: "WRITE_OUTCOME_UNCERTAIN", uncertain: true });
+      }
+      throw error;
+    }
+  }
+
+  async function fetchJson(url, signal, resource, { method = "GET", payload, idempotencyKey, successStatuses, conflictDetails = [], beforeRetry, onDispatch } = {}) {
     const budget = budgets?.current();
     signal = budget?.signal ?? signal;
     const headers = {
@@ -165,6 +230,7 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch, budge
 
       let response;
       try {
+        onDispatch?.();
         response = await fetchImpl(url, request);
       } catch {
         if (signal?.aborted) throw cancellationError(resource, signal);
@@ -310,13 +376,13 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch, budge
       return { data: body.data, next_cursor: body.next_cursor, has_more: body.has_more };
     },
 
-    async logMovieWatch(id, { watchedAt, idempotencyKey = randomUUID(), signal } = {}) {
+    async logMovieWatch(id, { watchedAt, idempotencyKey, signal, validate } = {}) {
       validateWorkId(id);
-      if (typeof idempotencyKey !== "string" || !IDEMPOTENCY_KEY_FORMAT.test(idempotencyKey)) {
+      if (idempotencyKey !== undefined && (typeof idempotencyKey !== "string" || !IDEMPOTENCY_KEY_FORMAT.test(idempotencyKey))) {
         throw new TypeError("A valid UUID idempotency key is required.");
       }
-      return fetchJson(`${HISTORY_URL}/movies`, signal, "history", {
-        method: "POST",
+      return idempotentPost(`${HISTORY_URL}/movies`, signal, "history", {
+        validate,
         payload: { movie_id: id, watched_at: watchedAt },
         idempotencyKey,
       });
@@ -437,13 +503,13 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch, budge
       }
     },
 
-    async createList({ name, description, visibility, idempotencyKey = randomUUID(), signal } = {}) {
+    async createList({ name, description, visibility, idempotencyKey, signal, validate } = {}) {
       validateListFields({ name, description, visibility }, { requireName: true });
-      if (typeof idempotencyKey !== "string" || !IDEMPOTENCY_KEY_FORMAT.test(idempotencyKey)) {
+      if (idempotencyKey !== undefined && (typeof idempotencyKey !== "string" || !IDEMPOTENCY_KEY_FORMAT.test(idempotencyKey))) {
         throw new TypeError("A valid UUID idempotency key is required.");
       }
-      return fetchJson(LISTS_URL, signal, "lists", {
-        method: "POST",
+      return idempotentPost(LISTS_URL, signal, "lists", {
+        validate,
         payload: { name, description, visibility },
         idempotencyKey,
         successStatuses: [201],
