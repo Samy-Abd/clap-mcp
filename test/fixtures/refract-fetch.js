@@ -373,6 +373,8 @@ function setStatus(url, options, headers) {
 const watchlistWrites = new Set();
 let watchlistFetchCalls = 0;
 let watchlistWriteRateLimitedAt;
+let watchlistTime = Date.now();
+if (scenario === "set-watchlist-continuations") Date.now = () => watchlistTime;
 
 function setWatchlist(url, options, headers) {
   const { pathname } = url;
@@ -391,6 +393,14 @@ function setWatchlist(url, options, headers) {
     // The boundary writes also check that the invalid calls and previews made no fetch.
     assert.equal(options.method, "PUT");
     assert.equal(id, ["A", "A_0-".repeat(16)][watchlistFetchCalls - 1]);
+    return Response.json(item, { status: 201 });
+  }
+
+  if (scenario === "set-watchlist-continuations") {
+    const expected = [["PUT", "A"], ["DELETE", "m_watchlist"], ["PUT", "A"]];
+    assert.deepEqual([options.method, id], expected[watchlistFetchCalls - 1]);
+    if (options.method === "DELETE") return new Response(null, { status: 204 });
+    watchlistTime += 10 * 60 * 1000;
     return Response.json(item, { status: 201 });
   }
 

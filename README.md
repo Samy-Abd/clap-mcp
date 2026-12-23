@@ -653,7 +653,6 @@ Ajoutez un film, une série ou un anime à la liste à voir, ou retirez-en une e
 | --- | --- |
 | `id` | Identifiant `ids.refract` requis, de 1 à 64 caractères parmi les lettres ASCII, les chiffres, les tirets `-` et les traits de soulignement `_`. Aucune valeur par défaut. |
 | `action` | Action `add` ou `remove` requise. Aucune valeur par défaut. |
-| `confirm` | Booléen facultatif, `false` par défaut. Pour `remove`, fournir `true` uniquement après accord explicite de l’utilisateur sur l’aperçu pour le même identifiant. Sans effet pour `add`. |
 
 Après l’initialisation MCP, cet exemple ajoute l’œuvre utilisée dans les tests simulés. Remplacez `m_watchlist` par son identifiant Refract réel.
 
@@ -671,7 +670,7 @@ Après l’initialisation MCP, cet exemple ajoute l’œuvre utilisée dans les 
 
 Un ajout répond avec le `LibraryItem` JSON de Refract, au statut `planned`, après un succès `201` (création) ou `200` (entrée déjà présente). Le résultat MCP est `{ "data": LibraryItem }`, dans `structuredContent` et en copie JSON dans le contenu texte.
 
-Le retrait se fait en deux appels. Demandez d’abord l’aperçu, que le serveur prépare sans appeler l’API Refract.
+Pour retirer une œuvre, envoyez `remove`. Le serveur prépare l’aperçu et demande une approbation au client MCP avant d’appeler Refract.
 
 ```json
 {
@@ -685,21 +684,11 @@ Le retrait se fait en deux appels. Demandez d’abord l’aperçu, que le serveu
 }
 ```
 
-L’aperçu renvoie `{ "data": { "id": "m_watchlist", "action": "remove", "confirmation_required": true, "message": "…" } }`. Présentez à l’utilisateur l’identifiant et les effets indiqués dans `message`. Le retrait enlève l’entrée `planned` de la bibliothèque. Refract refuse ce retrait si le statut est différent de `planned` ou si une note, une critique ou un visionnage est associé à l’œuvre. La vérification de l’état actuel de l’œuvre a lieu lors du retrait confirmé.
+Le client affiche l’identifiant de l’œuvre et les effets du retrait, puis recueille l’accord de l’utilisateur dans son interface. Le retrait enlève l’entrée `planned` de la bibliothèque. Refract vérifie son état au moment du retrait et refuse si son statut est différent de `planned` ou si une note, une critique ou un visionnage est associé à l’œuvre. Le serveur lie l’approbation à cette cible et la consomme une seule fois.
 
-Obtenez l’accord explicite de l’utilisateur sur cet aperçu avant d’envoyer l’appel de confirmation avec le même identifiant.
+Le retrait nécessite un client de confiance compatible avec l’élicitation par formulaire. En MCP `2026-07-28`, le client gère l’échange `input_required` sur stdio ou HTTP. En stdio avec un client MCP 2025 compatible, le SDK envoie une demande `elicitation/create`. Le transport HTTP 2025 sans état renvoie `CONFIRMATION_UNAVAILABLE`. Un client dépourvu de la capacité de formulaire ne peut pas confirmer. Le champ `confirm` dans les arguments de l’outil provoque une erreur de validation.
 
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 17,
-  "method": "tools/call",
-  "params": {
-    "name": "set_watchlist",
-    "arguments": { "id": "m_watchlist", "action": "remove", "confirm": true }
-  }
-}
-```
+Une approbation refusée, invalide, expirée ou rejouée renvoie `INVALID_CONFIRMATION`. Relancez `remove` pour ouvrir une nouvelle demande. La demande expire au bout de dix minutes ou si le serveur redémarre.
 
 Refract répond `204` sans corps. Le serveur renvoie `{ "data": { "id": "m_watchlist", "action": "remove", "on_watchlist": false } }`, en contenu structuré et en texte JSON. Le retrait est idempotent, avec le même résultat pour une entrée déjà absente.
 

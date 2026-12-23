@@ -35,7 +35,7 @@ test('remove_rating confirms across HTTP requests', { timeout: 10000 }, async t 
   assert.deepEqual(confirmed.structuredContent, { data: { ...args, removed: true } });
 });
 
-async function connectServer(t, scenario) {
+async function connectServer(t, scenario, clientOptions) {
   const child = spawn(process.execPath, ["--import", "./test/fixtures/refract-fetch.js", "src/http.js"], {
     cwd: root,
     env: {
@@ -48,7 +48,7 @@ async function connectServer(t, scenario) {
     stdio: ["ignore", "ignore", "pipe"],
   });
   const closed = once(child, "close");
-  const client = new Client({ name: "refract-mcp-http-tests", version: "1.0.0" });
+  const client = new Client({ name: "refract-mcp-http-tests", version: "1.0.0" }, clientOptions);
   t.after(async () => {
     try {
       await client.close();
@@ -328,25 +328,19 @@ test("serves Refract tools over authenticated Streamable HTTP", { timeout: 10000
   assert.deepEqual([added.ids.refract, added.status], [watchlistId, "planned"]);
 
   const removeWatchlistItem = { id: watchlistId, action: "remove" };
-  const watchlistPreview = await client.callTool({
+  const refusedWatchlistRemoval = await client.callTool({
     name: "set_watchlist",
     arguments: removeWatchlistItem,
   });
-  assert.ok(!watchlistPreview.isError, watchlistPreview.content[0]?.text);
-  assert.deepEqual(JSON.parse(watchlistPreview.content[0].text), watchlistPreview.structuredContent);
-  const { message, ...preview } = watchlistPreview.structuredContent.data;
-  assert.deepEqual(preview, { ...removeWatchlistItem, confirmation_required: true });
-  assert.match(message, /m_watchlist.*planned/);
+  assert.equal(refusedWatchlistRemoval.isError, true);
+  assert.equal(refusedWatchlistRemoval.structuredContent.code, "CONFIRMATION_UNAVAILABLE");
 
-  const removedFromWatchlist = await client.callTool({
+  const invalidWatchlistRemoval = await client.callTool({
     name: "set_watchlist",
     arguments: { ...removeWatchlistItem, confirm: true },
   });
-  assert.ok(!removedFromWatchlist.isError, removedFromWatchlist.content[0]?.text);
-  assert.deepEqual(JSON.parse(removedFromWatchlist.content[0].text), removedFromWatchlist.structuredContent);
-  assert.deepEqual(removedFromWatchlist.structuredContent, {
-    data: { ...removeWatchlistItem, on_watchlist: false },
-  });
+  assert.equal(invalidWatchlistRemoval.isError, true);
+  assert.match(invalidWatchlistRemoval.content[0].text, /invalid arguments|validation error/i);
 
   const calendar = await client.callTool({
     name: "get_calendar",
@@ -370,11 +364,46 @@ test("serves Refract tools over authenticated Streamable HTTP", { timeout: 10000
   }
   const surfaced = server.diagnostics + JSON.stringify([
     tools, result, invalidLibrary, library, entry, history, invalidHistory, upNext, watchlist, stats, analytics, ratings, loggedMovie, loggedEpisode,
-    setEpisodeRating, setMovieStatus, addedToWatchlist, watchlistPreview, removedFromWatchlist, calendar,
+    setEpisodeRating, setMovieStatus, addedToWatchlist, refusedWatchlistRemoval, invalidWatchlistRemoval, calendar,
     responseHeaders.map((headers) => [...headers]),
   ]);
   assert.ok(!surfaced.includes(httpToken));
   assert.ok(!surfaced.includes(refractToken));
+});
+
+test("set_watchlist confirms through separate authenticated modern HTTP requests", { timeout: 10000 }, async (t) => {
+  const { client, endpoint } = await connectServer(t, "set-watchlist-continuations", {
+    versionNegotiation: { mode: { pin: "2026-07-28" } },
+    capabilities: { elicitation: { form: {} } },
+    inputRequired: { autoFulfill: true },
+  });
+  let prompts = 0;
+  client.setRequestHandler("elicitation/create", ({ params }) => {
+    prompts++;
+    assert.equal(params.mode, "form");
+    assert.match(params.message, /m_watchlist.*planned.*note, une critique ou un visionnage/);
+    assert.deepEqual(params.requestedSchema.required, ["confirm"]);
+    if (prompts === 1) return { action: "decline" };
+    return { action: "accept", content: { confirm: true } };
+  });
+  await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
+
+  const add = { name: "set_watchlist", arguments: { id: "A", action: "add" } };
+  const remove = { name: "set_watchlist", arguments: { id: "m_watchlist", action: "remove" } };
+  const first = await client.callTool(add);
+  assert.equal(first.structuredContent?.data.ids.refract, "A", first.content[0]?.text);
+  const refused = await client.callTool(remove);
+  assert.equal(refused.isError, true);
+  assert.equal(refused.structuredContent.code, "INVALID_CONFIRMATION");
+  const removed = await client.callTool(remove);
+  assert.ok(!removed.isError, removed.content[0]?.text);
+  assert.deepEqual(removed.structuredContent, { data: { ...remove.arguments, on_watchlist: false } });
+  assert.deepEqual(JSON.parse(removed.content[0].text), removed.structuredContent);
+  assert.ok(!JSON.stringify(removed).includes(refractToken));
+  assert.equal(prompts, 2);
+
+  const last = await client.callTool(add);
+  assert.equal(last.structuredContent?.data.ids.refract, "A", last.content[0]?.text);
 });
 
 test("confirms remove_from_library across separate authenticated Streamable HTTP requests",
