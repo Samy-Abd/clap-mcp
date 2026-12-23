@@ -54,7 +54,7 @@ Si vous souhaitez que le point d’accès public repose uniquement sur le jeton 
 
 ## Outil `create_list`
 
-Créez une liste personnalisée avec `POST /v1/lists` et le scope `lists:write`. Le nom doit être unique parmi vos listes. L’appel crée immédiatement une liste vide, sans confirmation.
+Créez une liste personnalisée vide avec `POST /v1/lists` et le scope `lists:write`. Le nom doit être unique parmi vos listes. Les listes privées sont créées directement. Une visibilité `public` ou `followers` exige un accord explicite avant la création.
 
 | Paramètre | Valeurs et défaut |
 | --- | --- |
@@ -63,7 +63,7 @@ Créez une liste personnalisée avec `POST /v1/lists` et le scope `lists:write`.
 | `visibility` | Valeur facultative parmi `private`, `followers` et `public`. Refract utilise `private` par défaut. |
 | `idempotency_key` | Facultatif, UUID. Une clé unique est générée pour chaque appel si absent. |
 
-Après l’initialisation MCP, envoyez par exemple la requête suivante.
+Cet appel demande la création d’une liste visible par les abonnés. Le client MCP présente son nom, sa description si fournie et l’audience, puis recueille l’accord de l’utilisateur.
 
 ```json
 {
@@ -83,7 +83,9 @@ Après l’initialisation MCP, envoyez par exemple la requête suivante.
 
 Le succès `201 List` devient `{ data }` dans `structuredContent`, avec une copie JSON dans `content[0].text`. La liste contient `id`, `name`, `description`, `visibility`, `is_smart`, `item_count`, `url`, `created_at` et `updated_at`. `description` et `url` peuvent valoir `null`. Utilisez cet `id` comme identifiant de liste, distinct d’`ids.refract` d’une œuvre.
 
-Les arguments inconnus ou invalides produisent une erreur de validation MCP. Les erreurs Refract signalent `isError` avec leur `code` et, si disponibles, `request_id` et `retry_after_seconds`. Un nom déjà utilisé produit `409 CONFLICT` avec le détail `duplicate_list_name`. Une première tentative encore en cours peut produire `409 IDEMPOTENCY_KEY_IN_USE`, et la réutilisation d’une clé avec des paramètres différents peut produire `422 IDEMPOTENCY_KEY_MISMATCH`. Un succès hors contrat produit `INVALID_RESPONSE`.
+L’accord est lié aux paramètres de création et utilisable une seule fois. Le client gère l’approbation par formulaire sur MCP `2026-07-28` en stdio et HTTP, ou par élicitation sur stdio 2025 avec un client compatible. HTTP 2025 sans état renvoie `CONFIRMATION_UNAVAILABLE` pour une liste partagée. Une approbation refusée, invalide, expirée ou rejouée renvoie `INVALID_CONFIRMATION`.
+
+Les arguments inconnus ou invalides produisent une erreur de validation MCP. Le nom ou la description d’une liste partagée contenant le jeton Refract configuré ou la clé d’idempotence fournie est refusé avec `INVALID_LIST_METADATA`. Les erreurs Refract signalent `isError` avec leur `code` et, si disponibles, `request_id` et `retry_after_seconds`. Un nom déjà utilisé produit `409 CONFLICT` avec le détail `duplicate_list_name`. Une première tentative encore en cours peut produire `409 IDEMPOTENCY_KEY_IN_USE`, et la réutilisation d’une clé avec des paramètres différents peut produire `422 IDEMPOTENCY_KEY_MISMATCH`. Un succès hors contrat produit `INVALID_RESPONSE`.
 
 Sur `429 RATE_LIMITED`, le serveur suit `Retry-After` et rejoue une fois la même requête avec le même corps et la même clé si le délai est un entier de 0 à 60 secondes. Refract conserve les clés 24 h. Pour une reprise manuelle, fournissez et conservez `idempotency_key` dès le premier appel, puis réutilisez cette clé uniquement avec les mêmes paramètres. Chaque appel sans clé en génère une nouvelle. La création réelle, les visibilités, les conflits et le rejeu restent à vérifier avec un compte authentifié.
 

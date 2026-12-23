@@ -651,15 +651,78 @@ test("get_changes returns caller-driven pages over Streamable HTTP", { timeout: 
   assert.equal(cursor, "caught_up");
 });
 
-test("creates a list over HTTP", { timeout: 10000 }, async (t) => {
-  const { client, endpoint } = await connectServer(t, "create-list-http");
+test("create_list refuses shared creation over legacy HTTP and writes both private defaults", { timeout: 10000 }, async (t) => {
+  const { client, endpoint } = await connectServer(t, "create-list-legacy-http", { capabilities: { elicitation: { form: {} } } });
   await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
-  const response = await client.callTool({ name: "create_list", arguments: { name: "Sélection du week-end", description: "Films et séries à voir", visibility: "followers" } });
-  assert.ok(!response.isError, response.content[0]?.text);
-  assert.deepEqual(JSON.parse(response.content[0].text), response.structuredContent);
-  assert.equal(response.structuredContent.data.visibility, "followers");
-  assert.equal(response.structuredContent.data.description, "Films et séries à voir");
-  assert.ok(!JSON.stringify(response).includes(refractToken));
+  for (const visibility of ["public", "followers"]) {
+    const response = await client.callTool({ name: "create_list", arguments: { name: "Partagée", visibility } });
+    assert.equal(response.isError, true);
+    assert.equal(response.structuredContent.code, "CONFIRMATION_UNAVAILABLE");
+  }
+  for (const arguments_ of [{ name: "Liste privée" }, { name: "Liste privée explicite", description: null, visibility: "private" }]) {
+    const response = await client.callTool({ name: "create_list", arguments: arguments_ });
+    assert.ok(!response.isError, response.content[0]?.text);
+    assert.equal(response.structuredContent.data.visibility, "private");
+  }
+  assert.ok(!(await client.callTool({ name: "get_stats", arguments: {} })).isError);
+});
+
+test("create_list approves public and followers metadata across modern HTTP requests", { timeout: 10000 }, async t => {
+  const { client, endpoint } = await connectServer(t, "create-list-http", {
+    versionNegotiation: { mode: { pin: "2026-07-28" } },
+    capabilities: { elicitation: { form: {} } }, inputRequired: { autoFulfill: false },
+  });
+  await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
+  const key = "confirm_list_creation_sharing";
+  const idempotency_key = "12345678-1234-4234-8234-123456789abc";
+  const followers = { name: "Sélection du week-end", description: "Films et séries à voir", visibility: "followers", idempotency_key };
+  const publicArgs = { name: "Sélection publique", visibility: "public" };
+  const preview = async arguments_ => {
+    const response = await client.callTool({ name: "create_list", arguments: arguments_ }, { allowInputRequired: true });
+    assert.equal(response.resultType, "input_required");
+    const { method, params } = response.inputRequests[key];
+    assert.equal(method, "elicitation/create");
+    assert.equal(params.mode, "form");
+    assert.deepEqual(params.requestedSchema.required, ["confirm"]);
+    assert.match(params.message, /créée vide/);
+    assert.match(params.message, arguments_.visibility === "public" ? /visible par tous/ : /visible par vos abonnés/);
+    assert.ok(params.message.includes(arguments_.name));
+    assert.ok(!JSON.stringify(response).includes(refractToken));
+    assert.ok(!JSON.stringify(response).includes(httpToken));
+    assert.ok(!JSON.stringify(response).includes(idempotency_key));
+    return response.requestState;
+  };
+  const resume = (arguments_, requestState, response = { action: "accept", content: { confirm: true } }) => client.callTool({
+    name: "create_list", arguments: arguments_, requestState, inputResponses: { [key]: response },
+  });
+  const invalid = async promise => {
+    const response = await promise;
+    assert.equal(response.isError, true);
+    assert.equal(response.structuredContent.code, "INVALID_CONFIRMATION");
+  };
+  const declined = await preview(followers);
+  await invalid(resume(followers, declined, { action: "decline" }));
+  await invalid(resume(followers, declined));
+  const state = await preview(followers);
+  for (const changed of [
+    { ...followers, idempotency_key: "22345678-1234-4234-8234-123456789abc" },
+    { name: followers.name, description: followers.description, visibility: followers.visibility },
+    { ...followers, description: null }, { ...followers, visibility: "public" },
+  ]) await invalid(resume(changed, state));
+  const publicState = await preview(publicArgs);
+  await invalid(resume({ ...publicArgs, description: null }, publicState));
+  assert.ok(!(await client.callTool({ name: "get_stats", arguments: {} })).isError);
+  for (const [arguments_, requestState] of [[followers, state], [publicArgs, publicState]]) {
+    const response = await resume(arguments_, requestState);
+    assert.ok(!response.isError, response.content[0]?.text);
+    assert.deepEqual(JSON.parse(response.content[0].text), response.structuredContent);
+    assert.equal(response.structuredContent.data.visibility, arguments_.visibility);
+    assert.equal(response.structuredContent.data.description, arguments_.description ?? null);
+    assert.ok(!JSON.stringify(response).includes(refractToken));
+    assert.ok(!JSON.stringify(response).includes(idempotency_key));
+    await invalid(resume(arguments_, requestState));
+  }
+  assert.ok(!(await client.callTool({ name: "get_stats", arguments: {} })).isError);
 });
 
 test("modify_list_items permits private additions and refuses approval-required operations over legacy HTTP", { timeout: 10000 }, async (t) => {

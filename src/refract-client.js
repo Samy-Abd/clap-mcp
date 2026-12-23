@@ -369,6 +369,13 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
       return body;
     },
 
+    assertShareableListMetadata({ name, description, idempotencyKey }) {
+      if ([name, description].some((value) =>
+        typeof value === "string" && (value.includes(token) || containsIdempotencyKey(value, idempotencyKey)))) {
+        throw new RefractError("List metadata contains a credential or idempotency key.", { code: "INVALID_LIST_METADATA" });
+      }
+    },
+
     async createList({ name, description, visibility, idempotencyKey = randomUUID(), signal } = {}) {
       validateListFields({ name, description, visibility }, { requireName: true });
       if (typeof idempotencyKey !== "string" || !IDEMPOTENCY_KEY_FORMAT.test(idempotencyKey)) {

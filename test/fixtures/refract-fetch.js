@@ -1037,20 +1037,62 @@ function listItems(url, options, headers) {
 
 let createListCalls = 0;
 let createListPrevious;
-function createList(url, options, headers) {
+const createListApprovalPlans = {
+  "create-list-modern-stdio": [
+    null,
+    { body: { name: "Liste publique", description: null, visibility: "public" }, retry: true },
+    { body: { name: "Liste publique", description: null, visibility: "public" }, retry: true },
+    null,
+  ],
+  "create-list-http": [
+    null,
+    { body: { name: "Sélection du week-end", description: "Films et séries à voir", visibility: "followers" },
+      key: '"12345678-1234-4234-8234-123456789abc"' },
+    { body: { name: "Sélection publique", visibility: "public" } },
+    null,
+  ],
+  "create-list-legacy-http": [
+    { body: { name: "Liste privée" } },
+    { body: { name: "Liste privée explicite", description: null, visibility: "private" } },
+    null,
+  ],
+};
+let createListApprovalCalls = 0;
+let createListApprovalFailure;
+
+function createListApprovalRequest(url, options, headers) {
+  try {
+    if (createListApprovalFailure) throw createListApprovalFailure;
+    const expected = createListApprovalPlans[scenario][createListApprovalCalls++];
+    if (expected === null) return stats(url, options);
+    return createList(url, options, headers, expected);
+  } catch (error) {
+    createListApprovalFailure = error;
+    throw error;
+  }
+}
+
+function createList(url, options, headers, expected) {
   assert.equal(url.pathname, "/v1/lists");
   assert.equal(options.method, "POST");
+  assert.ok(options.signal instanceof AbortSignal);
   const key = headers.get("idempotency-key");
   assert.match(key, /^"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"$/i);
   const body = JSON.parse(options.body);
   createListCalls++;
+  if (expected) {
+    assert.deepEqual(body, expected.body);
+    if (expected.key) assert.equal(key, expected.key);
+  }
   if (scenario === "create-list-retry") assert.equal(key, '"12345678-1234-4234-8234-123456789abc"');
   if (scenario === "create-list-default") assert.equal(Object.hasOwn(body, "visibility"), false);
-  if (scenario === "create-list-retry" && createListCalls === 1) {
-    createListPrevious = [key, options.body];
-    return problem(429, "RATE_LIMITED", "create/429", { "retry-after": "0" });
+  if (scenario === "create-list-retry" || expected?.retry) {
+    if (createListCalls === 1) {
+      createListPrevious = [key, options.body];
+      return problem(429, "RATE_LIMITED", "create/429", { "retry-after": "0" });
+    }
+    assert.deepEqual([key, options.body], createListPrevious);
   }
-  if (scenario === "create-list-retry") assert.deepEqual([key, options.body], createListPrevious);
   if (scenario === "create-list-error") return Response.json({ code: "CONFLICT", request_id: "create/409", detail: "duplicate_list_name" }, { status: 409 });
   if (scenario === "create-list-invalid") return Response.json({ id: "bad" }, { status: 201 });
   return Response.json({ id: "list_new", name: body.name, description: body.description ?? null,
@@ -1103,6 +1145,7 @@ globalThis.fetch = async (input, options) => {
   assert.equal(options.redirect, "error");
   assert.ok(headers.get("authorization") === `Bearer ${token}`);
   if (ratingApprovalPlans[scenario]) return ratingApprovalRequest(url, options, headers);
+  if (createListApprovalPlans[scenario]) return createListApprovalRequest(url, options, headers);
   if (scenario?.startsWith("update-list-")) return updateList(url, options, headers);
   if (url.pathname === "/v1/lists" && options.method === "POST") return createList(url, options, headers);
   if (scenario?.startsWith("set-watchlist") || url.pathname.startsWith("/v1/watchlist/")) {

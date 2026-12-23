@@ -12,6 +12,106 @@ function result(value) {
   return value.structuredContent;
 }
 
+const capabilities = { elicitation: { form: {} } };
+const approvalKey = "confirm_list_creation_sharing";
+const acceptance = { action: "accept", content: { confirm: true } };
+
+test("create_list binds modern stdio approval to every argument and permits one rate-limited write", { timeout: 10000 }, async t => {
+  const client = await connect(t, "create-list-modern-stdio", {
+    options: { versionNegotiation: { mode: { pin: "2026-07-28" } }, capabilities, inputRequired: { autoFulfill: false } },
+  });
+  const args = { name: "Liste publique", description: null, visibility: "public" };
+  const preview = async (arguments_ = args) => {
+    const response = await client.callTool({ name: "create_list", arguments: arguments_ }, { allowInputRequired: true });
+    assert.equal(response.resultType, "input_required");
+    const { method, params } = response.inputRequests[approvalKey];
+    assert.equal(method, "elicitation/create");
+    assert.equal(params.mode, "form");
+    assert.deepEqual(params.requestedSchema.required, ["confirm"]);
+    assert.equal(params.requestedSchema.properties.confirm.default, undefined);
+    assert.match(params.message, /créée vide.*visible par tous/s);
+    assert.ok(!params.message.includes(token));
+    return response.requestState;
+  };
+  const resume = (requestState, arguments_ = args, response = acceptance) => client.callTool({
+    name: "create_list", arguments: arguments_, requestState, inputResponses: { [approvalKey]: response },
+  });
+  const invalid = async promise => assert.equal(result(await promise).code, "INVALID_CONFIRMATION");
+  await invalid(resume(undefined));
+  const declined = await preview();
+  await invalid(resume(declined, args, { action: "decline" }));
+  await invalid(resume(declined));
+  for (const response of [{ action: "cancel" }, { action: "accept", content: { confirm: false } }, { action: "accept", content: {} }]) {
+    await invalid(resume(await preview(), args, response));
+  }
+  const state = await preview();
+  for (const changed of [
+    { ...args, name: "Autre" }, { ...args, description: "Autre" },
+    { name: args.name, visibility: args.visibility },
+    { ...args, visibility: "followers" }, { ...args, visibility: "private" },
+    { name: args.name, description: null },
+    { ...args, idempotency_key: "12345678-1234-4234-8234-123456789abc" },
+  ]) await invalid(resume(state, changed));
+  assert.ok(!(await client.callTool({ name: "get_stats", arguments: {} })).isError);
+  const responses = await Promise.all([resume(state), resume(state)]);
+  assert.equal(responses.filter(response => !response.isError).length, 1);
+  assert.equal(result(responses.find(response => !response.isError)).data.visibility, "public");
+  await invalid(Promise.resolve(responses.find(response => response.isError)));
+  await invalid(resume(state));
+  assert.ok(!(await client.callTool({ name: "get_stats", arguments: {} })).isError);
+});
+
+test("create_list shows complete escaped metadata and blocks credential or idempotency disclosure", { timeout: 10000 }, async t => {
+  const client = await connect(t, "create-list-default", {
+    options: { versionNegotiation: { mode: { pin: "2026-07-28" } }, capabilities, inputRequired: { autoFulfill: false } },
+  });
+  const name = "`<>&\u202e" + "x".repeat(190);
+  const description = "`<>&\u2028\u2066\n" + "z".repeat(1980);
+  for (const visibility of ["public", "followers"]) {
+    const response = await client.callTool({ name: "create_list", arguments: { name, description, visibility } }, { allowInputRequired: true });
+    assert.equal(response.resultType, "input_required");
+    const message = response.inputRequests[approvalKey].params.message;
+    const quoted = [...message.matchAll(/`([^`]*)`/g)].map(match => JSON.parse(match[1]));
+    assert.deepEqual(quoted, [name, description]);
+    assert.ok(!/[<>&\p{Cf}\p{Zl}\p{Zp}]/u.test(message));
+    assert.match(message, visibility === "public" ? /visible par tous/ : /visible par vos abonnés/);
+  }
+  const idempotency_key = "12345678-1234-4234-8234-123456789abc";
+  for (const secret of [token, idempotency_key, idempotency_key.toUpperCase()]) {
+    for (const field of ["name", "description"]) {
+      const response = await call(client, { name: "Liste", [field]: `préfixe ${secret} suffixe`, visibility: "public", idempotency_key });
+      assert.equal(response.isError, true);
+      assert.equal(result(response).code, "INVALID_LIST_METADATA");
+      assert.ok(!JSON.stringify(response).includes(secret));
+      assert.ok(!JSON.stringify(response).includes(idempotency_key));
+    }
+  }
+});
+
+test("create_list legacy stdio requests a form for sharing and accepts explicit private visibility", { timeout: 10000 }, async t => {
+  let prompts = 0;
+  const client = await connect(t, "create-list-private", {
+    options: { capabilities },
+    onElicit({ params }) {
+      prompts++;
+      assert.match(params.message, /visible par vos abonnés/);
+      return { action: "decline" };
+    },
+  });
+  assert.equal(result(await call(client, { name: "Liste", visibility: "followers" })).code, "INVALID_CONFIRMATION");
+  assert.equal(prompts, 1);
+  assert.equal(result(await call(client, { name: "Liste", visibility: "private" })).data.visibility, "private");
+  assert.equal(prompts, 1);
+});
+
+test("create_list refuses sharing without a stdio form capability", { timeout: 10000 }, async t => {
+  const client = await connect(t, "create-list-default");
+  const response = await call(client, { name: "Liste", visibility: "public" });
+  assert.equal(response.isError, true);
+  assert.match(response.content[0].text, /did not declare the required capability/);
+  assert.equal(result(await call(client, { name: "Liste privée" })).data.visibility, "private");
+});
+
 test("create_list exposes a strict schema and validates inputs", { timeout: 10000 }, async (t) => {
   const client = await connect(t, "create-list-default");
   const tool = (await client.listTools()).tools.find(({ name }) => name === "create_list");
