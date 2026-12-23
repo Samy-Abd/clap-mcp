@@ -396,6 +396,11 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
       return list;
     },
 
+    async deleteList(id, { signal } = {}) {
+      validateListId(id);
+      await fetchJson(`${LISTS_URL}/${id}`, signal, "lists", { method: "DELETE", successStatuses: [204] });
+    },
+
     async reorderList(id, ids, { signal } = {}) {
       validateListId(id);
       if (!Array.isArray(ids) || ids.length < 1 || ids.length > 20000 || new Set(ids).size !== ids.length) {

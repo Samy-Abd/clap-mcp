@@ -539,3 +539,12 @@ test('reorder_list preserves the README order over HTTP', { timeout: 10000 }, as
   assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
   assert.ok(!JSON.stringify(result).includes(refractToken));
 });
+
+test('delete_list confirms across separate HTTP requests', { timeout: 10000 }, async t => {
+  const { client, endpoint } = await connectServer(t, 'delete-list-success');
+  await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
+  const preview = await client.callTool({ name: 'delete_list', arguments: { id: 'list_weekend' } });
+  assert.equal(preview.structuredContent.data.confirmation_required, true);
+  const result = await client.callTool({ name: 'delete_list', arguments: { id: 'list_weekend', confirm: true, confirmation_id: preview.structuredContent.data.confirmation_id } });
+  assert.deepEqual(result.structuredContent, { data: { id: 'list_weekend', deleted: true } });
+});

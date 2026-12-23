@@ -10,7 +10,7 @@ Node.js 20 ou plus récent est requis.
 npm ci
 ```
 
-Pour les deux transports, définissez `REFRACT_TOKEN` dans l’environnement du serveur avec une clé personnelle ou un jeton OAuth Refract. Les outils de consultation de la bibliothèque, dont `get_watchlist`, utilisent `library:read`. Ajoutez `lists:write` pour `create_list`, `update_list`, `modify_list_items` et `reorder_list`, `lists:read` pour `get_lists` et `get_list_items`, `ratings:read` pour `get_library_entry` et `get_ratings`, `history:read` pour `get_history`, `get_up_next`, `get_stats` et `get_analytics`, `history:write` pour `log_watch` et `remove_watch`, `ratings:write` pour `set_rating` et `remove_rating` et `library:write` pour `set_status` et `set_watchlist`. Pour confirmer une suppression avec `remove_from_library`, il faut les trois scopes `library:write`, `history:write` et `ratings:write`. Gardez les jetons hors du dépôt et des journaux. [Authentification Refract](https://getrefract.app/developers/authentication)
+Pour les deux transports, définissez `REFRACT_TOKEN` dans l’environnement du serveur avec une clé personnelle ou un jeton OAuth Refract. Les outils de consultation de la bibliothèque, dont `get_watchlist`, utilisent `library:read`. Ajoutez `lists:write` pour `create_list`, `update_list`, `modify_list_items`, `reorder_list` et `delete_list`, `lists:read` pour `get_lists` et `get_list_items`, `ratings:read` pour `get_library_entry` et `get_ratings`, `history:read` pour `get_history`, `get_up_next`, `get_stats` et `get_analytics`, `history:write` pour `log_watch` et `remove_watch`, `ratings:write` pour `set_rating` et `remove_rating` et `library:write` pour `set_status` et `set_watchlist`. Pour confirmer une suppression avec `remove_from_library`, il faut les trois scopes `library:write`, `history:write` et `ratings:write`. Gardez les jetons hors du dépôt et des journaux. [Authentification Refract](https://getrefract.app/developers/authentication)
 
 ### Stdio
 
@@ -28,7 +28,7 @@ Démarrez le serveur avec `npm run start:http`. Quand `PORT` est absent, il éco
 
 Configurez votre client en Streamable HTTP avec l’URL `http://127.0.0.1:8080/mcp` en local ou l’URL HTTPS de votre hébergement suivie de `/mcp`. Le client envoie `Authorization: Bearer <MCP_HTTP_TOKEN>` à chaque requête. Toute personne qui détient ce jeton peut utiliser les outils de lecture et d’écriture permis par les scopes de `REFRACT_TOKEN`.
 
-Le transport HTTP fonctionne sans session MCP et émet `Cache-Control: no-store`. Il renvoie `404` pour un chemin autre que `/mcp`, `403` si l’en-tête `Origin` est présent et `401` si l’authentification Bearer manque ou échoue. En cas de déploiement avec plusieurs répliques, acheminez l’aperçu et la confirmation de [`remove_from_library`](#outil-remove_from_library) et [`modify_list_items`](#outil-modify_list_items) vers le même processus serveur, qui conserve l’aperçu en mémoire.
+Le transport HTTP fonctionne sans session MCP et émet `Cache-Control: no-store`. Il renvoie `404` pour un chemin autre que `/mcp`, `403` si l’en-tête `Origin` est présent et `401` si l’authentification Bearer manque ou échoue. En cas de déploiement avec plusieurs répliques, acheminez l’aperçu et la confirmation de [`remove_from_library`](#outil-remove_from_library) , [`modify_list_items`](#outil-modify_list_items) et [`delete_list`](#outil-delete_list) vers le même processus serveur, qui conserve l’aperçu en mémoire.
 
 ## Déploiement HTTP
 
@@ -168,6 +168,36 @@ Remplacez `list_weekend` par l’identifiant de votre liste pour appeler l’out
 Les arguments inconnus ou invalides produisent une erreur de validation MCP. Refract renvoie notamment `400 INVALID_CURSOR` pour un curseur invalide, `401 INVALID_TOKEN` pour un jeton invalide, `403 INSUFFICIENT_SCOPE` si le scope manque, `404 NOT_FOUND` si la liste est introuvable pour le membre et `422 SMART_LIST_UNSUPPORTED` pour le contenu d’une liste intelligente.
 
 Sur `429 RATE_LIMITED`, le serveur suit `Retry-After` et rejoue une fois la même requête si le délai indiqué est un entier de 0 à 60 secondes. Les erreurs Refract signalent `isError` et fournissent un `code` ainsi que `request_id` et `retry_after_seconds` selon les données disponibles. Une réponse de succès hors contrat donne `INVALID_RESPONSE`.
+
+## Outil `delete_list`
+
+Supprime une liste et toutes ses entrées via `DELETE /v1/lists/{id}`, scope `lists:write`. La suppression exige un aperçu puis un accord explicite de l’utilisateur.
+
+| Paramètre | Requis | Valeur et défaut |
+| --- | --- | --- |
+| `id` | Oui | Identifiant de liste renvoyé par `get_lists`, 1 à 64 caractères parmi lettres ASCII, chiffres, `_` et `-`. |
+| `confirm` | Non | Booléen. La valeur par défaut `false` affiche un aperçu local. Passez `true` après accord explicite. |
+| `confirmation_id` | Pour confirmer | Chaîne de 64 caractères au maximum, renvoyée par l’aperçu. |
+
+Ce premier appel demande l’aperçu.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"delete_list","arguments":{"id":"list_weekend"}}}
+```
+
+Il renvoie `{ data: { id, confirmation_required: true, confirmation_id, message } }`. Présentez à l’utilisateur la liste visée et la suppression de toutes ses entrées. Après accord explicite, remplacez `JETON_RECU` par le `confirmation_id` de l’aperçu.
+
+```json
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"delete_list","arguments":{"id":"list_weekend","confirm":true,"confirmation_id":"JETON_RECU"}}}
+```
+
+Le succès `204` sans corps, y compris si la liste est déjà absente, renvoie `{ data: { id, deleted: true } }` dans `structuredContent` et une copie JSON dans le contenu texte MCP. L’aperçu identifie la cible sans vérifier son existence.
+
+La confirmation est liée à cette liste et consommée avant la tentative d’écriture. Elle expire après 10 minutes. L’outil conserve au plus 256 aperçus et évince le plus ancien lorsque ce plafond est atteint. Les deux appels doivent atteindre le même processus, y compris en HTTP. Après erreur, expiration, éviction ou redémarrage, obtenez un nouvel aperçu et un nouvel accord.
+
+Une confirmation manquante, expirée, réutilisée ou liée à une autre liste donne `INVALID_CONFIRMATION`. Les erreurs Refract, notamment `INVALID_TOKEN`, `INSUFFICIENT_SCOPE`, `NOT_FOUND` ou `WRITE_REFUSED`, conservent leur code et le `request_id` disponible. Sur `429`, l’outil rejoue la même requête une seule fois si `Retry-After` indique un entier de 0 à 60 secondes. Un succès autre que `204` produit `INVALID_RESPONSE`.
+
+Les tests stdio et HTTP utilisent Refract simulée. La suppression réelle, ses effets sur toutes les entrées et le cas déjà absent restent à vérifier avec un compte authentifié disposant de `lists:write` et un accord explicite.
 
 ## Outil `reorder_list`
 
@@ -893,7 +923,7 @@ Une erreur arrête l’export et renvoie le code Refract et le `request_id` disp
 npm test
 ```
 
-Les 85 tests passent sous Windows avec Node.js 26.15.0 et des réponses Refract simulées, dont 10 tests stdio dédiés à `get_analytics` et un appel couvert par l’intégration Streamable HTTP. Ils exercent les points d’entrée MCP stdio et HTTP, l’authentification HTTP, la validation, la pagination, le tri, les lectures et les écritures. Le déploiement sur Railway ou Cloud Run et les appels avec un compte Refract authentifié restent à vérifier en conditions réelles. Ces vérifications pourront confirmer la création et la mise à jour des notes et leur visibilité pour `set_rating`, l’ajout à la liste à voir et l’enregistrement du premier visionnage d’un film passé à `completed` pour `set_status`, la lecture des prochains épisodes, des statistiques et des analyses avec `history:read` pour `get_up_next`, `get_stats` et `get_analytics`, et la lecture de la liste à voir avec `library:read` pour `get_watchlist`.
+Les 161 tests passent sous Windows avec Node.js 26.15.0 et des réponses Refract simulées. Ils exercent les points d’entrée MCP stdio et Streamable HTTP, l’authentification HTTP, la validation, la pagination et les écritures confirmées. Le déploiement sur Railway ou Cloud Run et les appels avec un compte Refract authentifié restent à vérifier en conditions réelles.
 
 `get_calendar` est couvert par quatre tests stdio et par un appel dans le test d’intégration Streamable HTTP. La lecture réelle et les valeurs par défaut restent à vérifier avec un compte authentifié disposant de `library:read`.
 
