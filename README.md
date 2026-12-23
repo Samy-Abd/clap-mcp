@@ -491,20 +491,16 @@ Supprimez une note de film, de série, d’anime ou d’épisode avec le scope `
 | `id` | Identifiant `ids.refract` obligatoire, de 1 à 64 caractères parmi `A-Z`, `a-z`, `0-9`, `_` et `-`. Pour un épisode, indiquez celui de sa série. |
 | `season` | Entier TMDB de 0 à 10000, requis uniquement pour `episode`. |
 | `number` | Entier TMDB de 1 à 100000, requis uniquement pour `episode`. |
-| `confirm` | Facultatif et `false` par défaut. Passez `true` après accord explicite. |
-| `confirmation_id` | Identifiant renvoyé par l’aperçu, requis pour confirmer, de 64 caractères au plus. |
 
-Présentez l’aperçu et demandez une confirmation explicite. Pour un film ou une série, la critique est conservée. L’identifiant de confirmation est lié à la cible et utilisable une seule fois pendant 10 minutes dans le même processus. Le serveur conserve au plus 256 confirmations en attente.
+Le serveur demande au client MCP de présenter la cible dans un formulaire et de recueillir l’accord explicite de l’utilisateur. Pour un film ou une série, la critique est conservée. L’approbation est liée à la cible exacte et utilisable une seule fois pendant dix minutes dans le même processus. Le serveur conserve au plus 256 demandes en attente.
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"remove_rating","arguments":{"target":"episode","id":"show","season":0,"number":2}}}
 ```
 
-```json
-{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"remove_rating","arguments":{"target":"episode","id":"show","season":0,"number":2,"confirm":true,"confirmation_id":"JETON_RECU"}}}
-```
+Le client gère l’approbation sur MCP `2026-07-28` en stdio ou HTTP, ou par élicitation sur stdio 2025 avec un client compatible. HTTP 2025 sans état renvoie `CONFIRMATION_UNAVAILABLE`. Les anciens champs `confirm` et `confirmation_id` sont refusés.
 
-Un succès `204` renvoie `{ data: { ...cible, removed: true } }` dans `structuredContent` et en texte JSON, y compris si la note était absente. Une confirmation absente, invalide, expirée ou déjà utilisée renvoie `INVALID_CONFIRMATION`. Les erreurs Refract, dont `INSUFFICIENT_SCOPE`, conservent leur code et le `request_id` disponible. Sur `429`, l’outil rejoue la requête une seule fois si `Retry-After` indique un entier de 0 à 60 secondes. Après une erreur, demandez un nouvel aperçu et un nouvel accord. Une réponse de succès hors contrat produit `INVALID_RESPONSE`. Les effets réels restent à vérifier avec un compte authentifié.
+Un succès `204` renvoie `{ data: { ...cible, removed: true } }` dans `structuredContent` et en texte JSON, y compris si la note était absente. Une approbation refusée, invalide, expirée ou déjà utilisée renvoie `INVALID_CONFIRMATION`. Les erreurs Refract, dont `INSUFFICIENT_SCOPE`, conservent leur code et le `request_id` disponible. Sur `429`, l’outil rejoue la requête une seule fois si `Retry-After` indique un entier de 0 à 60 secondes. Après une erreur, relancez l’appel pour demander une nouvelle approbation. Une réponse de succès hors contrat produit `INVALID_RESPONSE`. Les effets réels restent à vérifier avec un compte authentifié.
 
 ## Outil `set_rating`
 

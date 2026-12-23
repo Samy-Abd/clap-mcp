@@ -1,15 +1,14 @@
 import * as z from 'zod/v4';
 import { REFRACT_ID_FORMAT } from './refract-client.js';
-import { createPendingConfirmations } from './pending-confirmations.js';
+import { createToolApproval } from './tool-approval.js';
 import { refractErrorResponse } from './tool-response.js';
 
 const inputSchema = z.strictObject({
   target: z.enum(['movie', 'show', 'episode']),
-  id: z.string().min(1).max(64).regex(REFRACT_ID_FORMAT),
-  season: z.int().min(0).max(10000).optional(),
-  number: z.int().min(1).max(100000).optional(),
-  confirm: z.boolean().default(false),
-  confirmation_id: z.string().max(64).optional(),
+  id: z.string().min(1).max(64).regex(REFRACT_ID_FORMAT)
+    .describe('Identifiant ids.refract du film ou de la série, y compris pour un épisode.'),
+  season: z.int().min(0).max(10000).optional().describe('Saison TMDB pour un épisode.'),
+  number: z.int().min(1).max(100000).optional().describe('Numéro TMDB dans la saison pour un épisode.'),
 }).refine(({ target, season, number }) => target === 'episode'
   ? season !== undefined && number !== undefined
   : season === undefined && number === undefined,
@@ -19,29 +18,34 @@ function result(output) {
   return { structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };
 }
 
+function approvalPrompt({ target, id, season, number }) {
+  const message = target === 'episode'
+    ? `La note de l’épisode ${number} de la saison ${season} (numérotation TMDB) de la série Refract ${id} sera supprimée.`
+    : `La note ${target === 'movie' ? 'du film' : 'de la série'} Refract ${id} sera supprimée. La critique éventuelle est conservée.`;
+  return {
+    message: `${message} Confirmez-vous cette suppression ?`,
+    description: 'Je confirme la suppression de cette note.',
+  };
+}
+
 export function createRemoveRatingRegistration(client) {
-  const pending = createPendingConfirmations();
-  return (server) => server.registerTool('remove_rating', {
-    description: 'Supprime une note (scope ratings:write). Demandez un aperçu et une confirmation explicite avant de rappeler avec confirm et confirmation_id. La critique de film ou série est conservée.',
+  const approval = createToolApproval({
+    key: 'confirm_rating_removal',
+    invalidMessage: 'La suppression exige une approbation explicite valide pour cette note. Relancez l’appel pour demander une nouvelle approbation.',
+    unavailableMessage: 'La suppression exige un client MCP compatible avec les formulaires. Utilisez MCP 2026-07-28 sur HTTP ou un client compatible sur stdio.',
+  });
+
+  return (server, context) => server.registerTool('remove_rating', {
+    description: 'Supprime une note (scope ratings:write). Le serveur présente la cible et les effets dans un formulaire MCP et exige l’accord explicite de l’utilisateur. La critique éventuelle de film ou de série est conservée.',
     inputSchema,
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
-  }, async ({ target, id, season, number, confirm, confirmation_id }, { signal }) => {
+  }, async ({ target, id, season, number }, { mcpReq }) => {
     const resource = target === 'episode' ? { target, id, season, number } : { target, id };
-    const key = JSON.stringify(resource);
-    if (!confirm) {
-      const message = target === 'episode'
-        ? `La note de l’épisode ${number} de la saison TMDB ${season} de la série ${id} sera supprimée. Demandez une confirmation explicite.`
-        : `La note ${target === 'movie' ? 'du film' : 'de la série'} ${id} sera supprimée. La critique est conservée. Demandez une confirmation explicite.`;
-      return result({ data: { ...resource, confirmation_required: true, confirmation_id: pending.issue(key), message } });
-    }
-    if (!pending.consume(confirmation_id, key)) {
-      return {
-        isError: true,
-        ...result({ code: 'INVALID_CONFIRMATION', message: 'Demandez un nouvel aperçu et une confirmation explicite.' }),
-      };
-    }
     try {
-      await client.removeRating(id, { target, season, number, signal });
+      const approvalResult = approval.require(mcpReq, context, JSON.stringify(resource), approvalPrompt(resource));
+      if (approvalResult) return approvalResult;
+
+      await client.removeRating(id, { target, season, number, signal: mcpReq.signal });
       return result({ data: { ...resource, removed: true } });
     } catch (error) {
       return refractErrorResponse(error);

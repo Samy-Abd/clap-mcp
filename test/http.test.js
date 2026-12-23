@@ -25,14 +25,65 @@ test('exports CSV over authenticated Streamable HTTP', { timeout: 10000 }, async
   assert.equal(JSON.stringify(result).includes(refractToken), false);
 });
 
-test('remove_rating confirms across HTTP requests', { timeout: 10000 }, async t => {
-  const { client, endpoint } = await connectServer(t, 'remove-rating-success');
+test('remove_rating fails closed over legacy stateless HTTP', { timeout: 10000 }, async t => {
+  const { client, endpoint } = await connectServer(t, 'remove-rating-legacy-http', {
+    capabilities: { elicitation: { form: {} } },
+  });
+  await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
+  const args = { target: 'movie', id: 'retry' };
+  const result = await client.callTool({ name: 'remove_rating', arguments: args });
+  assert.equal(result.isError, true);
+  assert.equal(result.structuredContent.code, 'CONFIRMATION_UNAVAILABLE');
+  const forged = await client.callTool({
+    name: 'remove_rating', arguments: { ...args, confirm: true, confirmation_id: 'old' },
+  });
+  assert.equal(forged.isError, true);
+  assert.match(forged.content[0].text, /invalid arguments|validation error/i);
+  const after = await client.callTool({ name: 'get_stats', arguments: {} });
+  assert.ok(!after.isError, after.content[0]?.text);
+});
+
+test('remove_rating confirms across authenticated modern HTTP requests and rejects replay', { timeout: 10000 }, async t => {
+  const { client, endpoint } = await connectServer(t, 'remove-rating-modern-http', {
+    versionNegotiation: { mode: { pin: '2026-07-28' } },
+    capabilities: { elicitation: { form: {} } },
+    inputRequired: { autoFulfill: false },
+  });
   await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
   const args = { target: 'episode', id: 'show', season: 0, number: 2 };
-  const preview = await client.callTool({ name: 'remove_rating', arguments: args });
-  assert.ok(preview.structuredContent.data.confirmation_required);
-  const confirmed = await client.callTool({ name: 'remove_rating', arguments: { ...args, confirm: true, confirmation_id: preview.structuredContent.data.confirmation_id } });
-  assert.deepEqual(confirmed.structuredContent, { data: { ...args, removed: true } });
+  const call = { name: 'remove_rating', arguments: args };
+  const key = 'confirm_rating_removal';
+
+  const declinedPreview = await client.callTool(call, { allowInputRequired: true });
+  assert.equal(declinedPreview.resultType, 'input_required');
+  const declined = await client.callTool({
+    ...call, requestState: declinedPreview.requestState, inputResponses: { [key]: { action: 'decline' } },
+  });
+  assert.equal(declined.isError, true);
+  assert.equal(declined.structuredContent.code, 'INVALID_CONFIRMATION');
+
+  const preview = await client.callTool(call, { allowInputRequired: true });
+  assert.equal(preview.resultType, 'input_required');
+  assert.match(preview.requestState, /^[a-f0-9-]{36}$/);
+  const { method, params } = preview.inputRequests[key];
+  assert.equal(method, 'elicitation/create');
+  assert.equal(params.mode, 'form');
+  assert.match(params.message, /épisode 2 de la saison 0 \(numérotation TMDB\) de la série Refract show.*sera supprimée/);
+  const before = await client.callTool({ name: 'get_stats', arguments: {} });
+  assert.ok(!before.isError, before.content[0]?.text);
+
+  const approved = { ...call, requestState: preview.requestState, inputResponses: { [key]: { action: 'accept', content: { confirm: true } } } };
+  const result = await client.callTool(approved);
+  assert.ok(!result.isError, result.content[0]?.text);
+  assert.deepEqual(result.structuredContent, { data: { ...args, removed: true } });
+  assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
+  assert.ok(!JSON.stringify(result).includes(refractToken));
+  assert.ok(!JSON.stringify(result).includes(httpToken));
+  const replay = await client.callTool(approved);
+  assert.equal(replay.isError, true);
+  assert.equal(replay.structuredContent.code, 'INVALID_CONFIRMATION');
+  const after = await client.callTool({ name: 'get_stats', arguments: {} });
+  assert.ok(!after.isError, after.content[0]?.text);
 });
 
 async function connectServer(t, scenario, clientOptions) {
