@@ -13,7 +13,10 @@ export async function connect(t, scenario, { options, onElicit } = {}) {
     command: process.execPath,
     args: ["--import", "./test/fixtures/refract-fetch.js", "src/index.js"],
     cwd: root,
-    env: { REFRACT_TOKEN: token, REFRACT_TEST_SCENARIO: scenario },
+    env: {
+      REFRACT_TOKEN: token, REFRACT_TEST_SCENARIO: scenario,
+      MCP_TOOL_PROFILE: 'full', MCP_EXPORT_DATASETS: 'library,watchlist,history,ratings,lists,list_items',
+    },
     stderr: "ignore",
   }));
   return client;

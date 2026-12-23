@@ -1,5 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
+import { isIP } from 'node:net';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { createServerFactory } from './server.js';
@@ -18,7 +19,8 @@ function isAuthorized(request, expectedToken) {
     && timingSafeEqual(suppliedToken, expectedToken);
 }
 
-function startHttpServer({ REFRACT_TOKEN: refractToken, MCP_HTTP_TOKEN: httpToken, PORT: portEnv }) {
+function startHttpServer(env) {
+  const { REFRACT_TOKEN: refractToken, MCP_HTTP_TOKEN: httpToken, PORT: portEnv, MCP_HTTP_HOST: host = '127.0.0.1' } = env;
   if (!refractToken?.trim()) {
     throw new Error('REFRACT_TOKEN doit être défini dans l’environnement.');
   }
@@ -32,9 +34,11 @@ function startHttpServer({ REFRACT_TOKEN: refractToken, MCP_HTTP_TOKEN: httpToke
   if (portEnv !== undefined && (!/^\d+$/.test(portEnv) || port > 65535)) {
     throw new Error('PORT doit être un entier de 0 à 65535.');
   }
-  const host = portEnv === undefined ? '127.0.0.1' : '0.0.0.0';
+  if (host !== 'localhost' && !isIP(host)) {
+    throw new Error('MCP_HTTP_HOST doit être une adresse IP ou localhost.');
+  }
   const expectedToken = Buffer.from(httpToken);
-  const handler = createMcpHandler(createServerFactory(refractToken));
+  const handler = createMcpHandler(createServerFactory(refractToken, env));
   const handleMcp = toNodeHandler({
     async fetch(request, context) {
       request.headers.delete('authorization');
@@ -69,7 +73,8 @@ function startHttpServer({ REFRACT_TOKEN: refractToken, MCP_HTTP_TOKEN: httpToke
     process.exitCode = 1;
   });
   server.listen(port, host, () => {
-    console.error(`Refract MCP HTTP listening on http://${host}:${server.address().port}/mcp`);
+    const address = isIP(host) === 6 ? `[${host}]` : host;
+    console.error(`Refract MCP HTTP listening on http://${address}:${server.address().port}/mcp`);
   });
 }
 

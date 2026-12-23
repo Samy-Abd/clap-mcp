@@ -6,5 +6,10 @@ if (!token?.trim()) {
   console.error('REFRACT_TOKEN doit être défini dans l’environnement.');
   process.exitCode = 1;
 } else {
-  await serveStdio(createServerFactory(token));
+  try {
+    await serveStdio(createServerFactory(token));
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
 }

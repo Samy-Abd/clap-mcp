@@ -12,6 +12,18 @@ npm ci
 
 Pour les deux transports, définissez `REFRACT_TOKEN` dans l’environnement du serveur avec une clé personnelle ou un jeton OAuth Refract. Les outils de consultation de la bibliothèque, dont `get_watchlist`, utilisent `library:read`. Ajoutez `lists:write` pour `create_list`, `update_list`, `modify_list_items`, `reorder_list` et `delete_list`, `lists:read` pour `get_lists` et `get_list_items`, `ratings:read` pour `get_library_entry` et `get_ratings`, `history:read` pour `get_history`, `get_up_next`, `get_stats` et `get_analytics`, `history:write` pour `log_watch` et `remove_watch`, `ratings:write` pour `set_rating` et `remove_rating` et `library:write` pour `set_status` et `set_watchlist`. Pour confirmer une suppression avec `remove_from_library`, il faut les trois scopes `library:write`, `history:write` et `ratings:write`. Gardez les jetons hors du dépôt et des journaux. [Authentification Refract](https://getrefract.app/developers/authentication)
 
+### Autorisations MCP
+
+Réglez `MCP_TOOL_PROFILE` dans l’environnement du serveur. Le profil choisit les outils visibles et les actions que le serveur accepte. Refract continue d’appliquer les scopes de son jeton.
+
+| Profil | Accès |
+| --- | --- |
+| `full` | Profil par défaut. Expose tous les outils. Les actions soumises à approbation continuent de la demander. |
+| `read-only` | Expose les outils de consultation, de synchronisation et d’analyse. |
+| `read-write` | Ajoute les écritures. Les outils de suppression sont masqués. Les retraits via `set_watchlist` ou `modify_list_items` et l’effacement d’une description avec `update_list` sont refusés. |
+
+`MCP_EXPORT_DATASETS` contrôle l’accès à `export_data`. Fournissez une liste séparée par des virgules parmi `library`, `watchlist`, `history`, `ratings`, `lists` et `list_items`. Une valeur vide désactive l’export. Si la variable est absente, le profil `full` permet tous les jeux et les autres profils désactivent l’export. Le serveur vérifie le jeu demandé avant toute lecture Refract, y compris le jeu `library` utilisé lorsque l’argument `dataset` est omis. Les arguments qui désignent une action ou un jeu non autorisé renvoient `MCP_ACCESS_DENIED`. Une requête directe vers un outil désactivé donne une erreur MCP.
+
 ### Stdio
 
 Utilisez `npm start` pour un lancement manuel. Si votre client MCP lance le serveur, configurez `node` comme commande et le chemin absolu de `src/index.js` comme argument, par exemple `node /chemin/vers/RefractMCP/src/index.js`. Fournissez `REFRACT_TOKEN` à l’environnement du processus lancé par le client.
@@ -24,9 +36,9 @@ Définissez aussi `MCP_HTTP_TOKEN` dans l’environnement du serveur. Sa valeur 
 node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
 ```
 
-Démarrez le serveur avec `npm run start:http`. Quand `PORT` est absent, il écoute sur `127.0.0.1:8080`. Quand `PORT` est défini, il écoute sur `0.0.0.0` au port indiqué par la variable.
+Démarrez le serveur avec `npm run start:http`. Il écoute sur `127.0.0.1` et utilise le port `8080` par défaut. `PORT` change le port. `MCP_HTTP_HOST` accepte `localhost` ou une adresse IPv4 ou IPv6. Pour qu’un proxy ou un hébergeur puisse joindre le serveur sur toutes les interfaces IPv4, configurez explicitement `MCP_HTTP_HOST=0.0.0.0`.
 
-Configurez votre client en Streamable HTTP avec l’URL `http://127.0.0.1:8080/mcp` en local ou l’URL HTTPS de votre hébergement suivie de `/mcp`. Le client envoie `Authorization: Bearer <MCP_HTTP_TOKEN>` à chaque requête. Toute personne qui détient ce jeton peut utiliser les outils de lecture et d’écriture permis par les scopes de `REFRACT_TOKEN`.
+Configurez votre client en Streamable HTTP avec l’URL `http://127.0.0.1:8080/mcp` en local ou l’URL HTTPS de votre hébergement suivie de `/mcp`. Le client envoie `Authorization: Bearer <MCP_HTTP_TOKEN>` à chaque requête. Un détenteur de ce jeton utilise le compte Refract de l’instance selon le profil MCP et les scopes configurés. Réservez ce jeton à vos clients de confiance et faites terminer TLS par le proxy ou la plateforme d’hébergement pour un accès distant.
 
 Le transport HTTP fonctionne sans session MCP et émet `Cache-Control: no-store`. Il renvoie `404` pour un chemin autre que `/mcp`, `403` si l’en-tête `Origin` est présent et `401` si l’authentification Bearer manque ou échoue. Les actions qui exigent un accord utilisent un client de confiance compatible avec les formulaires MCP `2026-07-28`. En cas de déploiement avec plusieurs répliques, acheminez la demande et sa reprise vers le même processus serveur, qui conserve l’approbation en mémoire.
 
@@ -35,17 +47,17 @@ Le transport HTTP fonctionne sans session MCP et émet `Cache-Control: no-store`
 ### Railway
 
 1. Créez un service à partir du dépôt et définissez **Start Command** sur `npm run start:http`. [Commandes de démarrage Railway](https://docs.railway.com/builds/build-and-start-commands)
-2. Dans **Variables**, ajoutez et scellez `REFRACT_TOKEN` et `MCP_HTTP_TOKEN`. Le serveur utilise le `PORT` injecté par Railway. [Variables Railway](https://docs.railway.com/variables) · [Port Railway](https://docs.railway.com/networking/troubleshooting/application-failed-to-respond)
+2. Dans **Variables**, ajoutez et scellez `REFRACT_TOKEN` et `MCP_HTTP_TOKEN`, puis définissez `MCP_HTTP_HOST=0.0.0.0`. Le serveur utilise le `PORT` injecté par Railway. [Variables Railway](https://docs.railway.com/variables) · [Port Railway](https://docs.railway.com/networking/troubleshooting/application-failed-to-respond)
 3. Sélectionnez **Generate Domain** dans **Settings → Networking → Public Networking**, puis utilisez `https://<domaine-railway>/mcp` dans le client. Si vous configurez une sonde, utilisez le type TCP sur le port du service. Une sonde HTTP ordinaire échoue car `/mcp` exige l’authentification et le protocole MCP. [Domaine Railway](https://docs.railway.com/networking/domains/working-with-domains) · [Sondes Railway](https://docs.railway.com/deployments/healthchecks)
 
 ### Google Cloud Run
 
 Créez deux secrets dans Secret Manager et accordez au compte de service d’exécution le rôle `roles/secretmanager.secretAccessor` sur chacun. L’exemple lit la version `1` du secret `refract-token` et du secret `mcp-http-token`. Adaptez ces noms, les versions et la région à votre projet. [Secrets Cloud Run](https://docs.cloud.google.com/run/docs/configuring/services/secrets)
 
-Exécutez cette commande depuis la racine du dépôt. Le buildpack démarre `src/http.js` et Cloud Run injecte `PORT`. [Point d’entrée du buildpack Node.js](https://docs.cloud.google.com/run/docs/troubleshooting#errors-when-deploying-your-nodejs-source-code-to-cloud-run) · [Contrat d’exécution Cloud Run](https://docs.cloud.google.com/run/docs/container-contract)
+Exécutez cette commande depuis la racine du dépôt. Le buildpack démarre `src/http.js` et Cloud Run injecte `PORT`. [Point d’entrée du buildpack Node.js](https://docs.cloud.google.com/run/docs/troubleshooting#errors-when-deploying-your-nodejs-source-code-to-cloud-run) · [Contrat d’exécution Cloud Run](https://docs.cloud.google.com/run/docs/container-contract) · [Référence de `gcloud run deploy`](https://docs.cloud.google.com/sdk/gcloud/reference/run/deploy)
 
 ```sh
-gcloud run deploy refract-mcp --source . --region europe-west1 --set-build-env-vars "GOOGLE_ENTRYPOINT=node src/http.js" --update-secrets "REFRACT_TOKEN=refract-token:1,MCP_HTTP_TOKEN=mcp-http-token:1"
+gcloud run deploy refract-mcp --source . --region europe-west1 --set-build-env-vars "GOOGLE_ENTRYPOINT=node src/http.js" --update-env-vars "MCP_HTTP_HOST=0.0.0.0" --update-secrets "REFRACT_TOKEN=refract-token:1,MCP_HTTP_TOKEN=mcp-http-token:1"
 ```
 
 Ajoutez `/mcp` à l’URL HTTPS affichée après le déploiement. Si le service conserve le contrôle IAM, le client doit avoir le droit d’invoquer le service et envoyer deux en-têtes. Placez le jeton d’identité Google dans `X-Serverless-Authorization: Bearer <ID_TOKEN>` et le jeton MCP dans `Authorization: Bearer <MCP_HTTP_TOKEN>`. [Authentification Cloud Run](https://docs.cloud.google.com/run/docs/authenticating/service-to-service)

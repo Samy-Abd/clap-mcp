@@ -26,8 +26,10 @@ import { registerSearchLibrary } from './search-library.js';
 import { createSetRatingRegistration } from './set-rating.js';
 import { createSetStatusRegistration } from './set-status.js';
 import { createSetWatchlistRegistration } from './set-watchlist.js';
+import { createAccessPolicy, createPolicyRegistrar } from './access-policy.js';
 
-export function createServerFactory(token) {
+export function createServerFactory(token, env = process.env) {
+  const policy = createAccessPolicy(env);
   const client = createRefractClient({ token });
   const registerCreateList = createCreateListRegistration(client);
   const registerUpdateList = createUpdateListRegistration(client);
@@ -41,7 +43,8 @@ export function createServerFactory(token) {
   const registerSetStatus = createSetStatusRegistration(client);
 
   return function createServer(context) {
-    const server = new McpServer({ name: 'refract-mcp', version: '0.1.0' });
+    const mcpServer = new McpServer({ name: 'refract-mcp', version: '0.1.0' });
+    const server = createPolicyRegistrar(mcpServer, policy);
     registerSearchLibrary(server, client);
     registerGetLibrary(server, client);
     registerGetLibraryEntry(server, client);
@@ -68,6 +71,6 @@ export function createServerFactory(token) {
     registerModifyListItems(server, context);
     registerGetChanges(server, client);
     registerExportData(server, client);
-    return server;
+    return mcpServer;
   };
 }

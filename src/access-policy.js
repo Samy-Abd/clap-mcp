@@ -1,0 +1,72 @@
+// This deployment policy restricts the single configured Refract principal.
+// It neither grants Refract scopes nor replaces the tools' approval forms.
+const toolKinds = Object.freeze({
+  search_library: 'read', get_library: 'read', get_library_entry: 'read',
+  get_history: 'read', get_ratings: 'read', get_up_next: 'read', get_watchlist: 'read',
+  get_stats: 'read', get_analytics: 'read', get_calendar: 'read', get_lists: 'read',
+  get_list_items: 'read', get_changes: 'read',
+  log_watch: 'write', set_rating: 'write', set_status: 'write', set_watchlist: 'write',
+  create_list: 'write', update_list: 'write', reorder_list: 'write', modify_list_items: 'write',
+  remove_from_library: 'remove', remove_watch: 'remove', remove_rating: 'remove', delete_list: 'remove',
+  export_data: 'export',
+});
+const datasets = Object.freeze(['library', 'watchlist', 'history', 'ratings', 'lists', 'list_items']);
+
+function denied() {
+  const output = { code: 'MCP_ACCESS_DENIED', message: 'Cette opération est interdite par la configuration MCP.' };
+  return { isError: true, structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };
+}
+
+export function createAccessPolicy(env = process.env) {
+  const profile = env.MCP_TOOL_PROFILE ?? 'full';
+  if (!['full', 'read-only', 'read-write'].includes(profile)) {
+    throw new Error('MCP_TOOL_PROFILE doit valoir full, read-only ou read-write.');
+  }
+  const configured = env.MCP_EXPORT_DATASETS;
+  let allowedDatasets = profile === 'full' ? datasets : [];
+  if (configured !== undefined) {
+    if (typeof configured !== 'string') throw new Error('MCP_EXPORT_DATASETS doit contenir des jeux de données valides séparés par des virgules.');
+    allowedDatasets = configured.trim() === '' ? [] : configured.split(',').map(value => value.trim());
+    if (allowedDatasets.some(value => !datasets.includes(value))) {
+      throw new Error('MCP_EXPORT_DATASETS accepte uniquement library, watchlist, history, ratings, lists et list_items.');
+    }
+  }
+  // Keep the parsed configuration private and stable across HTTP requests.
+  const exports = new Set(allowedDatasets);
+  function isVisible(name) {
+    const kind = toolKinds[name];
+    if (kind === 'export') return exports.size > 0;
+    if (kind === 'read') return true;
+    if (kind === 'write') return profile !== 'read-only';
+    if (kind === 'remove') return profile === 'full';
+    return false;
+  }
+  return Object.freeze({
+    isVisible,
+    isAllowed(name, args) {
+      if (!isVisible(name)) return false;
+      if (name === 'export_data') return exports.has(args.dataset ?? 'library');
+      if (profile === 'read-write') {
+        if ((name === 'set_watchlist' || name === 'modify_list_items') && args.action === 'remove') return false;
+        if (name === 'update_list' && args.description === null) return false;
+      }
+      return true;
+    },
+  });
+}
+
+// Registrars use this facade instead of the server directly. The SDK validates
+// the original input schema before invoking the gated callback. Disabling uses
+// the public SDK API: discovery omits the tool and direct calls are rejected.
+export function createPolicyRegistrar(server, policy) {
+  return Object.freeze({
+    registerTool(name, config, handler) {
+      if (!Object.hasOwn(toolKinds, name)) throw new Error('Outil MCP sans politique d’accès explicite.');
+      const registration = server.registerTool(name, config, (args, context) => (
+        policy.isAllowed(name, args) ? handler(args, context) : denied()
+      ));
+      if (!policy.isVisible(name)) registration.disable();
+      return registration;
+    },
+  });
+}

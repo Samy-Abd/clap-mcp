@@ -203,6 +203,9 @@ async function connectServer(t, scenario, clientOptions) {
     env: {
       ...process.env,
       PORT: "0",
+      MCP_HTTP_HOST: '127.0.0.1',
+      MCP_TOOL_PROFILE: 'full',
+      MCP_EXPORT_DATASETS: 'library,watchlist,history,ratings,lists,list_items',
       REFRACT_TOKEN: refractToken,
       MCP_HTTP_TOKEN: httpToken,
       REFRACT_TEST_SCENARIO: scenario,
@@ -224,7 +227,7 @@ async function connectServer(t, scenario, clientOptions) {
   const listening = new Promise((resolve) => {
     child.stderr.setEncoding("utf8").on("data", (chunk) => {
       diagnostics += chunk;
-      const match = /Refract MCP HTTP listening on http:\/\/0\.0\.0\.0:(\d+)\/mcp\r?\n/.exec(diagnostics);
+      const match = /Refract MCP HTTP listening on http:\/\/127\.0\.0\.1:(\d+)\/mcp\r?\n/.exec(diagnostics);
       if (match) resolve(new URL(`http://127.0.0.1:${match[1]}/mcp`));
     });
   });
