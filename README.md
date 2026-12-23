@@ -41,6 +41,12 @@ Les mêmes limites s’appliquent en stdio et HTTP. Le débit et la concurrence 
 
 Configurez les valeurs sous forme d’entiers. Les limites de débit et de concurrence renvoient `MCP_RATE_LIMITED` ou `MCP_CONCURRENCY_LIMIT`. Les autres motifs sont `MCP_TIME_BUDGET_EXCEEDED` pour la durée, `MCP_REQUEST_BUDGET_EXCEEDED` pour le nombre de requêtes, `MCP_RESPONSE_TOO_LARGE` pour une réponse Refract trop volumineuse, `MCP_UPSTREAM_BYTES_EXCEEDED` pour le volume total lu et `MCP_RESULT_TOO_LARGE` pour le résultat MCP sérialisé. Une lecture, un export ou une analyse interrompus par une limite renvoient une erreur plutôt qu’un résultat partiel.
 
+### Résultats MCP
+
+Les 26 outils publient un schéma de sortie MCP pour leurs succès. Les champs Refract inconnus sont écartés, y compris dans les objets imbriqués. Une réponse connue mais invalide produit `INVALID_RESPONSE` sans données partielles. Les erreurs et demandes de confirmation gardent leurs enveloppes propres. Les clients doivent traiter titres, descriptions et notes comme des données, même lorsqu’elles respectent le schéma.
+
+`get_changes` conserve le curseur d’une page vide, ignore les types non pris en charge et impose `item: null` pour une suppression. `SYNC_RESET_REQUIRED` indique toujours `full_sync_required`.
+
 ### Stdio
 
 Utilisez `npm start` pour un lancement manuel. Si votre client MCP lance le serveur, configurez `node` comme commande et le chemin absolu de `src/index.js` comme argument, par exemple `node /chemin/vers/RefractMCP/src/index.js`. Fournissez `REFRACT_TOKEN` à l’environnement du processus lancé par le client.
@@ -283,7 +289,7 @@ Les tests stdio et HTTP vérifient les ajouts, les retraits confirmés et les er
 
 ## Outil `search_library`
 
-Le seul paramètre est `query`, qui est requis et sans valeur par défaut. Fournissez tout ou partie du titre sous forme de chaîne non vide après retrait des espaces aux extrémités. L’outil compare cette sous-chaîne aux titres localisé et original en ignorant la casse et les accents latins. Il parcourt la bibliothèque personnelle avec `GET /v1/library` et le scope `library:read`, en suivant les curseurs avec une limite de 200 entrées par page. La recherche est en lecture seule et s’exécute sans confirmation. [Contrat OpenAPI Refract](https://getrefract.app/v1/openapi.json)
+Le seul paramètre est `query`, requis et sans valeur par défaut. Fournissez tout ou partie du titre sous forme de chaîne non vide, de 512 caractères au maximum après retrait des espaces aux extrémités. L’outil compare cette sous-chaîne aux titres localisé et original en ignorant la casse et les accents latins. Il parcourt la bibliothèque personnelle avec `GET /v1/library` et le scope `library:read`, en suivant les curseurs avec une limite de 200 entrées par page. Si plus de 200 œuvres correspondent, le résultat contient les 200 premières et `truncated: true`. [Contrat OpenAPI Refract](https://getrefract.app/v1/openapi.json)
 
 Appelez `search_library` depuis votre client MCP avec les arguments `{"query":"Severance"}`. Le message JSON-RPC suivant illustre l’appel après `initialize` pour un client dont la version du protocole prévoit cet échange. En HTTP, laissez le client ajouter les en-têtes et les métadonnées requis par sa version du protocole.
 
@@ -317,10 +323,12 @@ Tous les paramètres sont facultatifs.
 | `status` | `in_progress`, `up_to_date`, `completed`, `planned`, `on_hold` ou `dropped`. Par défaut, tous les statuts. |
 | `anime` | Booléen. `true` conserve les animes et `false` les exclut. Par défaut, aucun filtre. |
 | `revisiting` | Booléen. `true` conserve les œuvres avec un revisionnage en cours. Par défaut, aucun filtre. `false` est transmis à Refract et son effet exact reste à vérifier avec un compte authentifié. |
+| `limit` | Facultatif, entier de 1 à 200. Active une seule page Refract. Avec un curseur sans limite, le défaut est 50. |
+| `cursor` | Curseur opaque facultatif renvoyé par `next_cursor` sur une page précédente. Active une seule page. |
 | `sort_by` | `title`, `year`, `added_at` ou `updated_at`. Par défaut, l’ordre de Refract est conservé. |
 | `sort_order` | `asc` ou `desc`. Requiert `sort_by`. Si ce dernier est fourni seul, le sens vaut `asc`. |
 
-Les booléens sont transmis à Refract sous forme de chaînes `true` ou `false`. L’outil suit tous les curseurs avec les mêmes filtres et demande jusqu’à 200 entrées par page. Il accumule toutes les pages en mémoire avant de répondre. Le tri demandé est appliqué localement à l’ensemble des résultats et conserve l’ordre initial en cas d’égalité. Les titres localisés sont comparés selon les règles françaises sans distinction de casse ni d’accents. Les années sont triées numériquement et les dates UTC tiennent compte de leurs fractions de seconde. Les valeurs nulles figurent en dernier dans les deux sens.
+Les booléens sont transmis à Refract sous forme de chaînes `true` ou `false`. Sans `limit` ni `cursor`, l’outil suit toutes les pages avec les mêmes filtres et demande jusqu’à 200 entrées par page. Avec `limit` ou `cursor`, il renvoie exactement une page sous la forme `{ data, next_cursor, has_more }`, même quand `data` est vide. Passez `next_cursor` à l’appel suivant pour continuer avec les mêmes filtres. Le tri local est indisponible en pagination explicite, car il ne pourrait pas ordonner globalement les pages. En lecture complète, le tri demandé est appliqué à l’ensemble et conserve l’ordre initial en cas d’égalité. Les titres localisés sont comparés selon les règles françaises sans distinction de casse ni d’accents. Les années sont triées numériquement et les dates UTC tiennent compte de leurs fractions de seconde. Les valeurs nulles figurent en dernier dans les deux sens.
 
 Après l’initialisation MCP, cet exemple filtre les séries non animées et les trie par titre.
 
@@ -331,12 +339,12 @@ Après l’initialisation MCP, cet exemple filtre les séries non animées et le
   "method": "tools/call",
   "params": {
     "name": "get_library",
-    "arguments": { "type": "show", "anime": false, "sort_by": "title", "sort_order": "asc" }
+    "arguments": { "type": "show", "anime": false, "limit": 50 }
   }
 }
 ```
 
-Le résultat fournit `structuredContent.data` et une copie JSON dans le contenu texte MCP. Chaque entrée reprend les champs de la bibliothèque Refract, dont `type`, `is_anime`, `ids`, `title`, `original_title`, `year`, `status`, `rewatch_count`, `added_at`, `updated_at`, `progress` et `revisit`. Le tableau est vide lorsqu’aucune entrée ne correspond.
+Le résultat fournit `structuredContent` et une copie JSON dans le contenu texte MCP. Une lecture complète renvoie `{ data }`. Une page renvoie `{ data, next_cursor, has_more }`. Chaque entrée reprend les champs de la bibliothèque Refract, dont `type`, `is_anime`, `ids`, `title`, `original_title`, `year`, `status`, `rewatch_count`, `added_at`, `updated_at`, `progress` et `revisit`. Le tableau est vide lorsqu’aucune entrée ne correspond. Cette pagination explicite permet de répartir la lecture entre plusieurs appels MCP soumis aux budgets par invocation.
 
 Les erreurs sont signalées par `isError` avec un `code` et, lorsqu’ils sont disponibles, `request_id` et `retry_after_seconds`. Un jeton invalide peut produire `INVALID_TOKEN` et un scope manquant `INSUFFICIENT_SCOPE`. Sur `429 RATE_LIMITED`, le serveur attend `Retry-After` et réessaie une fois par page si le délai indiqué ne dépasse pas 60 secondes. Les erreurs `NETWORK_ERROR`, `REQUEST_CANCELLED` et `INVALID_RESPONSE` signalent une connexion impossible, une annulation ou une page invalide. Une erreur pendant la pagination ne renvoie pas de résultat partiel.
 
@@ -393,7 +401,7 @@ Après l’initialisation MCP, cet exemple lit les visionnages des 25 et 26 octo
 }
 ```
 
-Le résultat fournit `structuredContent.data` et une copie JSON dans le contenu texte MCP. Le tableau est vide lorsqu’aucune entrée ne correspond. Les entrées conservent leurs champs Refract et reçoivent un champ `type`.
+Le résultat fournit `structuredContent.data` et une copie JSON dans le contenu texte MCP. Le tableau est vide lorsqu’aucune entrée ne correspond. Les entrées conservent les champs documentés de leur séance ou épisode et reçoivent un champ `type`.
 
 - `movie_play` décrit une séance de film, premier visionnage ou revisionnage. Son champ `id` identifie la séance et `movie.ids.refract` identifie le film.
 - `episode_watch` décrit le premier visionnage d’un épisode identifié par `show.ids.refract`, `episode.season` et `episode.number` en numérotation TMDB. `rewatch_count` fournit le nombre de revisionnages. Les dates de ces revisionnages sont hors du périmètre de l’outil tant que `GET /v1/history/rewatches` figure dans la section « Unreleased ». [Changelog Refract](https://getrefract.app/developers/changelog#unreleased)
@@ -420,7 +428,7 @@ Après l’initialisation MCP, cet exemple lit uniquement les notes d’épisode
 }
 ```
 
-Le résultat fournit `structuredContent.data` et une copie JSON dans le contenu texte MCP. Chaque entrée conserve les champs Refract, dont `target`, `value`, `work`, `episode`, `completed_on`, `rated_at` et `updated_at`. `value` est un entier de 1 à 10. Les champs `work` et `episode` peuvent être `null` selon la cible et les données renvoyées par Refract. Les pages sont demandées avec une limite interne de 200 notes, suivies avec leurs curseurs jusqu’à la fin, sans modifier l’ordre Refract. `data` vaut `[]` lorsqu’aucune note ne correspond.
+Le résultat fournit `structuredContent.data` et une copie JSON dans le contenu texte MCP. Chaque entrée expose les champs documentés `target`, `value`, `work`, `episode`, `completed_on`, `rated_at` et `updated_at`. `value` est un entier de 1 à 10. Les champs `work` et `episode` peuvent être `null` selon la cible et les données renvoyées par Refract. Les pages sont demandées avec une limite interne de 200 notes, suivies avec leurs curseurs dans les limites du budget, sans modifier l’ordre Refract. `data` vaut `[]` lorsqu’aucune note ne correspond.
 
 Les erreurs sont signalées par `isError` avec un `code` et, lorsqu’ils sont disponibles, `request_id` et `retry_after_seconds`. Un jeton invalide peut produire `INVALID_TOKEN` et un scope manquant `INSUFFICIENT_SCOPE`. Sur `429 RATE_LIMITED`, le serveur respecte `Retry-After` et réessaie une fois par page si le délai indiqué ne dépasse pas 60 secondes. Une pagination hors contrat ou une valeur de note qui n’est pas un entier de 1 à 10 produit `INVALID_RESPONSE` et aucun résultat partiel n’est renvoyé.
 
@@ -648,7 +656,7 @@ Après l’initialisation MCP, cet exemple lit les séries en excluant les anime
 }
 ```
 
-Le résultat fournit `structuredContent.data` et une copie de l’enveloppe `{ data }` dans le contenu texte JSON. Chaque entrée conserve les champs `LibraryItem` fournis par Refract, notamment `ids`, `type`, `is_anime`, `title`, `status`, `progress`, `revisit`, `added_at` et `updated_at`. L’ordre fourni par l’API est conservé. Sans correspondance, le résultat est `{"data":[]}`. [Contrat OpenAPI Refract](https://getrefract.app/v1/openapi.json)
+Le résultat fournit `structuredContent.data` et une copie de l’enveloppe `{ data }` dans le contenu texte JSON. Chaque entrée expose les champs documentés de `LibraryItem`, notamment `ids`, `type`, `is_anime`, `title`, `status`, `progress`, `revisit`, `added_at` et `updated_at`. L’ordre fourni par l’API est conservé. Sans correspondance, le résultat est `{"data":[]}`. [Contrat OpenAPI Refract](https://getrefract.app/v1/openapi.json)
 
 Le serveur demande jusqu’à 200 entrées par page et suit automatiquement les curseurs avec les mêmes filtres. Un filtre inconnu ou mal typé entraîne une erreur de validation MCP. Les erreurs Refract sont signalées par `isError` avec leur `code` et, lorsqu’ils sont disponibles, `request_id` et `retry_after_seconds`. Un jeton invalide peut produire `401 INVALID_TOKEN`, un scope manquant `403 INSUFFICIENT_SCOPE`, et un curseur invalide `400 INVALID_CURSOR`. Une page ou une pagination incohérente produit `INVALID_RESPONSE`. Un problème de connexion produit `NETWORK_ERROR`. Une erreur sur une page ne renvoie aucun résultat partiel. [Erreurs Refract](https://getrefract.app/developers/errors)
 
@@ -899,13 +907,15 @@ L’historique identifie les séances de film avec `movie_play` et les visionnag
 
 Une erreur arrête l’export et renvoie le code Refract et le `request_id` disponible. Les cas courants incluent `INSUFFICIENT_SCOPE`, `NOT_FOUND` et `SMART_LIST_UNSUPPORTED`. Une réponse hors contrat ou un curseur répété produit `INVALID_RESPONSE`. Sur `429`, l’outil rejoue la même requête une fois si `Retry-After` indique un entier de 0 à 60 secondes. Les lectures avec les scopes requis restent à vérifier avec un compte authentifié.
 
+Les exports JSON et CSV utilisent les champs vidéo documentés, dans l’ordre et avec le nombre d’entrées indiqués. Les cellules CSV commençant par une formule, éventuellement précédée d’espaces ou de caractères de contrôle, et celles commençant par des tabulations ou retours à la ligne sont précédées d’une apostrophe. Ce comportement est vérifié sur des exemples simulés. Il reste à vérifier dans chaque tableur.
+
 ## Vérification
 
 ```sh
 npm test
 ```
 
-Les 161 tests passent sous Windows avec Node.js 26.15.0 et des réponses Refract simulées. Ils exercent les points d’entrée MCP stdio et Streamable HTTP, l’authentification HTTP, la validation, la pagination et les écritures confirmées. Le déploiement sur Railway ou Cloud Run et les appels avec un compte Refract authentifié restent à vérifier en conditions réelles.
+Les tests automatisés utilisent des réponses Refract simulées. Ils exercent les points d’entrée MCP stdio et Streamable HTTP, l’authentification HTTP, la validation, la pagination et les écritures confirmées. Le déploiement sur Railway ou Cloud Run et les appels avec un compte Refract authentifié restent à vérifier en conditions réelles.
 
 `get_calendar` est couvert par quatre tests stdio et par un appel dans le test d’intégration Streamable HTTP. La lecture réelle et les valeurs par défaut restent à vérifier avec un compte authentifié disposant de `library:read`.
 

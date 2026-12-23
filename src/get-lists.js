@@ -1,5 +1,5 @@
 import * as z from 'zod/v4';
-import { CURSOR_FORMAT, PAGE_LIMIT, RefractError } from './refract-client.js';
+import { CURSOR_FORMAT, PAGE_LIMIT, REFRACT_ID_FORMAT, RefractError } from './refract-client.js';
 import { refractErrorResponse } from './tool-response.js';
 
 const cursorSchema = z.string().min(1).max(512).regex(CURSOR_FORMAT);
@@ -12,13 +12,13 @@ const inputSchema = z.strictObject({
 const timestampSchema = z.iso.datetime().regex(/T\d{2}:\d{2}:\d{2}/);
 
 export const listSchema = z.object({
-  id: z.string(),
+  id: z.string().min(1).max(64).regex(REFRACT_ID_FORMAT),
   name: z.string(),
   description: z.string().nullable(),
   visibility: z.string(),
   is_smart: z.boolean(),
   item_count: z.int(),
-  url: z.string().nullable(),
+  url: z.url({ protocol: /^https$/ }).nullable(),
   created_at: timestampSchema,
   updated_at: timestampSchema,
 });

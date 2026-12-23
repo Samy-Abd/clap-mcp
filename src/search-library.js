@@ -12,18 +12,21 @@ export function registerSearchLibrary(server, client) {
     {
       description: 'Recherche un film, une série ou un anime par titre dans la bibliothèque personnelle Refract (scope library:read).',
       inputSchema: z.strictObject({
-        query: z.string().trim().min(1).describe('Tout ou partie du titre à rechercher'),
+        query: z.string().trim().min(1).max(512).describe('Tout ou partie du titre à rechercher (512 caractères au maximum)'),
       }),
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async ({ query }, ctx) => {
       const needle = normalize(query);
       const data = [];
+      let truncated = false;
       try {
+        pages:
         for await (const page of client.libraryPages({ signal: ctx.signal })) {
           for (const item of page) {
             if (item?.type !== 'movie' && item?.type !== 'show') continue;
             if (!normalize(item.title).includes(needle) && !normalize(item.original_title).includes(needle)) continue;
+            if (data.length === 200) { truncated = true; break pages; }
             data.push({
               ids: {
                 refract: item.ids?.refract,
@@ -45,7 +48,10 @@ export function registerSearchLibrary(server, client) {
       }
 
       const output = { data };
-      if (data.length === 0) {
+      if (truncated) {
+        output.truncated = true;
+        output.message = 'La recherche dépasse 200 correspondances. Précisez le titre pour réduire les résultats.';
+      } else if (data.length === 0) {
         output.message = 'Aucun titre trouvé dans la bibliothèque. Fournissez un identifiant Refract ou un identifiant externe pris en charge.';
       }
       return { structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };

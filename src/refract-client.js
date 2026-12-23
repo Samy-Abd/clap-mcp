@@ -237,21 +237,27 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch, budge
     return body;
   }
 
+  async function readCursorPage(url, signal, resource, { pageLimit = PAGE_LIMIT, rejectToken = false } = {}) {
+    const page = await fetchJson(url.href, signal, resource);
+    if (!Array.isArray(page?.data) || page.data.length > pageLimit
+        || (rejectToken && JSON.stringify(page).includes(tokenInJson))) {
+      throw protocolError(`Refract returned an invalid ${resource} page.`);
+    }
+
+    const nextCursor = page.next_cursor;
+    const canContinue = typeof nextCursor === "string" && CURSOR_FORMAT.test(nextCursor);
+    if (page.has_more !== canContinue || (nextCursor !== null && !canContinue)) {
+      throw protocolError(`Refract returned invalid ${resource} pagination.`);
+    }
+    return { data: page.data, next_cursor: nextCursor, has_more: page.has_more };
+  }
+
   async function* cursorPages(url, signal, resource, { pageLimit = PAGE_LIMIT, rejectToken = false } = {}) {
     const seenCursors = new Set();
 
     for (;;) {
-      const page = await fetchJson(url.href, signal, resource);
-      if (!Array.isArray(page?.data) || page.data.length > pageLimit
-          || (rejectToken && JSON.stringify(page).includes(tokenInJson))) {
-        throw protocolError(`Refract returned an invalid ${resource} page.`);
-      }
-
+      const page = await readCursorPage(url, signal, resource, { pageLimit, rejectToken });
       const nextCursor = page.next_cursor;
-      const canContinue = typeof nextCursor === "string" && CURSOR_FORMAT.test(nextCursor);
-      if (page.has_more !== canContinue || (nextCursor !== null && !canContinue)) {
-        throw protocolError(`Refract returned invalid ${resource} pagination.`);
-      }
       if (seenCursors.has(nextCursor)) {
         throw protocolError(`Refract returned a repeated ${resource} cursor.`);
       }
@@ -347,6 +353,24 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch, budge
         if (value !== undefined) url.searchParams.set(name, String(value));
       }
       yield* cursorPages(url, signal, "library", { rejectToken });
+    },
+
+    async libraryPage({ type, status, anime, revisiting, cursor, limit = 50, signal } = {}) {
+      if (cursor !== undefined && (typeof cursor !== "string" || !CURSOR_FORMAT.test(cursor))) {
+        throw new TypeError("A valid library cursor is required.");
+      }
+      if (!Number.isInteger(limit) || limit < 1 || limit > PAGE_LIMIT) {
+        throw new TypeError("A library limit between 1 and 200 is required.");
+      }
+      const url = new URL(LIBRARY_URL);
+      url.searchParams.set("limit", String(limit));
+      if (cursor !== undefined) url.searchParams.set("cursor", cursor);
+      for (const [name, value] of Object.entries({ type, status, anime, revisiting })) {
+        if (value !== undefined) url.searchParams.set(name, String(value));
+      }
+      const page = await readCursorPage(url, signal, "library", { pageLimit: limit });
+      if (cursor !== undefined && page.next_cursor === cursor) throw protocolError("Refract returned a repeated library cursor.");
+      return page;
     },
 
     async *watchlistPages({ type, anime, signal } = {}) {

@@ -70,6 +70,32 @@ test("get_library preserves API order by default and sorts precise UTC dates", {
   }
 });
 
+test("get_library returns one explicitly requested page with all filters and opaque cursor metadata", { timeout: 10000 }, async (t) => {
+  const client = await connect(t, "library-explicit");
+  const result = await getLibrary(client, { type: "show", status: "completed", anime: false, revisiting: true, limit: 17, cursor: "opaque_cursor_1" });
+  assert.ok(!result.isError, result.content[0]?.text);
+  assert.equal(result.structuredContent.data.length, 1);
+  assert.equal(result.structuredContent.data[0].title, "Alpha");
+  assert.equal(result.structuredContent.next_cursor, "opaque_cursor_2");
+  assert.equal(result.structuredContent.has_more, true);
+  assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
+});
+
+test("get_library preserves a cursor from an empty explicit page and defaults its limit to 50", { timeout: 10000 }, async (t) => {
+  const client = await connect(t, "library-explicit-empty");
+  const result = await getLibrary(client, { cursor: "opaque_cursor_2", anime: false, revisiting: false });
+  assert.ok(!result.isError, result.content[0]?.text);
+  assert.deepEqual(result.structuredContent, { data: [], next_cursor: "opaque_cursor_3", has_more: true });
+});
+
+test("get_library rejects invalid explicit pagination and sorting before Refract", { timeout: 10000 }, async (t) => {
+  const client = await connect(t, "library");
+  for (const args of [{ limit: 0 }, { limit: 201 }, { limit: 1.5 }, { cursor: "" }, { cursor: "bad cursor" }, { limit: 5, sort_by: "title" }, { cursor: "opaque", sort_order: "desc" }]) {
+    const result = await getLibrary(client, args);
+    assert.equal(result.isError, true, JSON.stringify(args));
+  }
+});
+
 test("get_library returns the Refract problem when a later page fails", { timeout: 10000 }, async (t) => {
   const client = await connect(t, "library-page-error");
   const result = await getLibrary(client);

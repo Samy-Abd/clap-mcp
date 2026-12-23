@@ -3,6 +3,7 @@ import { PAGE_LIMIT, REFRACT_ID_FORMAT, RefractError } from './refract-client.js
 import { listPageSchema } from './get-lists.js';
 import { listItemPageSchema } from './get-list-items.js';
 import { refractErrorResponse } from './tool-response.js';
+import { exportRowSchemas } from './output-schemas.js';
 
 const inputSchema = z.strictObject({
   dataset: z.enum(['library', 'watchlist', 'history', 'ratings', 'lists', 'list_items']).default('library')
@@ -33,7 +34,7 @@ const columns = {
 function csvCell(value) {
   if (value == null) return '';
   let text = typeof value === 'object' ? JSON.stringify(value) : String(value);
-  if (typeof value === 'string' && /^[\s\u0000-\u001f]*[=+@\-＝＋＠－\t\r\n]/.test(value)) {
+  if (typeof value === 'string' && /^[\s\u0000-\u001f\u007f-\u009f\p{Cf}]*[=+@\-＝＋＠－\t\r\n]/u.test(value)) {
     text = "'" + text;
   }
   return /[",\r\n]/.test(text) ? '"' + text.replaceAll('"', '""') + '"' : text;
@@ -111,7 +112,12 @@ export function registerExportData(server, client) {
     const rows = [];
     try {
       for await (const page of datasetPages(client, dataset, list_id, signal)) {
-        rows.push(...page.filter((entry) => includeEntry(dataset, entry)));
+        for (const entry of page) {
+          if (!includeEntry(dataset, entry)) continue;
+          const parsed = exportRowSchemas[dataset].safeParse(entry);
+          if (!parsed.success) throw new RefractError('Ligne Refract invalide.', { code: 'INVALID_RESPONSE' });
+          rows.push(parsed.data);
+        }
       }
       const content = format === 'json' ? JSON.stringify(rows) : toCsv(dataset, rows);
       return {

@@ -7,7 +7,7 @@ const seriesStatsSchema = z.object({
   episodes_watched: z.int(),
 });
 
-const statsSchema = z.object({
+export const statsSchema = z.object({
   watch_time: z.object({
     total_minutes: z.int(),
     shows_minutes: z.int(),

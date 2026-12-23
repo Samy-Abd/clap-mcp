@@ -58,13 +58,17 @@ export function createAccessPolicy(env = process.env) {
 // Registrars use this facade instead of the server directly. The SDK validates
 // the original input schema before invoking the gated callback. Disabling uses
 // the public SDK API: discovery omits the tool and direct calls are rejected.
-export function createPolicyRegistrar(server, policy, budgets) {
+export function createPolicyRegistrar(server, policy, budgets, outputs) {
   return Object.freeze({
     registerTool(name, config, handler) {
       if (!Object.hasOwn(toolKinds, name)) throw new Error('Outil MCP sans politique d’accès explicite.');
-      const registration = server.registerTool(name, config, (args, context) => (
+      const schema = outputs.schema(name);
+      const registration = server.registerTool(name, { ...config, ...(schema ? { outputSchema: schema } : {}) }, (args, context) => (
         policy.isAllowed(name, args)
-          ? budgets.run(name, context, boundedContext => handler(args, boundedContext))
+          ? budgets.run(name, context, async boundedContext => {
+            const result = await handler(args, boundedContext);
+            return outputs.project(name, result);
+          })
           : denied()
       ));
       if (!policy.isVisible(name)) registration.disable();

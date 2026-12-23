@@ -14,7 +14,7 @@ export const listItemSchema = z.object({
   type: z.enum(['show', 'movie']),
   is_anime: z.boolean(),
   ids: z.object({
-    refract: z.string(),
+    refract: z.string().min(1).max(64).regex(REFRACT_ID_FORMAT),
     tmdb: z.int().nullable(),
     imdb: z.string().nullable(),
     tvdb: z.int().nullable(),

@@ -27,7 +27,7 @@ const airTimeSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('local_clock'), time: z.string().regex(/^\d{2}:\d{2}$/) }),
 ]);
 
-const calendarEntrySchema = z.object({
+export const calendarEntrySchema = z.object({
   show: showSchema,
   episode: z.object({ season: z.int(), number: z.int() }),
   episode_tmdb_id: z.int().nullable(),

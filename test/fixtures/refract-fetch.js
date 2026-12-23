@@ -1211,6 +1211,15 @@ globalThis.fetch = async (input, options) => {
     if (url.pathname === "/v1/ratings") return libraryEntryRatings(url);
   }
   assert.equal(url.pathname, "/v1/library");
+  if (scenario?.startsWith("library-explicit")) {
+    const expected = scenario === "library-explicit-empty"
+      ? { limit: "50", cursor: "opaque_cursor_2", anime: "false", revisiting: "false" }
+      : { limit: "17", cursor: "opaque_cursor_1", type: "show", status: "completed", anime: "false", revisiting: "true" };
+    assert.deepEqual([...url.searchParams].sort(), Object.entries(expected).sort());
+    return scenario === "library-explicit-empty"
+      ? page([], "opaque_cursor_3")
+      : page([libraryItem({ ids: { refract: "s_a", tmdb: 123, imdb: null, tvdb: null }, type: "show", title: "Alpha" })], "opaque_cursor_2");
+  }
   assert.equal(url.searchParams.get("limit"), "200");
   const cursor = url.searchParams.get("cursor");
   const expectedParams = { limit: "200" };
