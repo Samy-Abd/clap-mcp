@@ -1,4 +1,5 @@
 import { McpServer } from '@modelcontextprotocol/server';
+import { createModifyListItemsRegistration } from './modify-list-items.js';
 import { registerCreateList } from './create-list.js';
 import { registerGetAnalytics } from './get-analytics.js';
 import { registerGetCalendar } from './get-calendar.js';
@@ -22,6 +23,7 @@ import { registerSetWatchlist } from './set-watchlist.js';
 
 export function createServerFactory(token) {
   const client = createRefractClient({ token });
+  const registerModifyListItems = createModifyListItemsRegistration(client);
   const registerRemoveFromLibrary = createRemoveFromLibraryRegistration(client);
 
   return function createServer() {
@@ -44,6 +46,7 @@ export function createServerFactory(token) {
     registerGetLists(server, client);
     registerCreateList(server, client);
     registerGetListItems(server, client);
+    registerModifyListItems(server);
     registerGetChanges(server, client);
     return server;
   };

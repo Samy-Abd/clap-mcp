@@ -65,6 +65,12 @@ function validateWorkId(id) {
   }
 }
 
+function validateListId(id) {
+  if (typeof id !== "string" || !REFRACT_ID_FORMAT.test(id)) {
+    throw new TypeError("A valid Refract list id is required.");
+  }
+}
+
 function validateLibraryEntry(item, id) {
   if ((item?.type !== "movie" && item?.type !== "show") || item.ids?.refract !== id) {
     throw protocolError("Refract returned an invalid library entry.");
@@ -92,7 +98,7 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
   }
   const tokenInJson = JSON.stringify(token).slice(1, -1);
 
-  async function fetchJson(url, signal, resource, { method = "GET", payload, idempotencyKey, successStatuses } = {}) {
+  async function fetchJson(url, signal, resource, { method = "GET", payload, idempotencyKey, successStatuses, conflictDetail } = {}) {
     const headers = {
       authorization: `Bearer ${token}`,
       accept: "application/json, application/problem+json",
@@ -157,9 +163,9 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
         code,
         requestId,
         retryAfterSeconds,
-        detail: status === 409 && code === "CONFLICT" && method === "POST" && url === LISTS_URL
-          && safeProblemField(body?.detail, token, idempotencyKey) === "duplicate_list_name"
-          ? "duplicate_list_name" : undefined,
+        detail: status === 409 && code === "CONFLICT" && conflictDetail !== undefined
+          && safeProblemField(body?.detail, token, idempotencyKey) === conflictDetail
+          ? conflictDetail : undefined,
       });
     }
   }
@@ -369,6 +375,7 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
         payload: { name, description, visibility },
         idempotencyKey,
         successStatuses: [201],
+        conflictDetail: "duplicate_list_name",
       });
     },
 
@@ -377,10 +384,20 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
     },
 
     async listItems(id, options) {
-      if (typeof id !== "string" || !REFRACT_ID_FORMAT.test(id)) {
-        throw new TypeError("A valid Refract list id is required.");
-      }
+      validateListId(id);
       return fetchListPage(`${LISTS_URL}/${id}/items`, options);
+    },
+
+    async modifyListItem(id, itemId, action, { signal } = {}) {
+      validateListId(id);
+      validateWorkId(itemId);
+      if (!["add", "remove"].includes(action)) throw new TypeError("Invalid list item action.");
+      const add = action === "add";
+      return fetchJson(`${LISTS_URL}/${id}/items/${itemId}`, signal, "lists", {
+        method: add ? "PUT" : "DELETE",
+        successStatuses: add ? [200, 201] : [204],
+        conflictDetail: add ? "ITEM_ALREADY_IN_LIST" : undefined,
+      });
     },
 
     async libraryEntry(id, { signal } = {}) {

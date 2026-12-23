@@ -978,6 +978,7 @@ function createList(url, options, headers) {
 }
 
 globalThis.fetch = async (input, options) => {
+  if (modifyPlans[scenario]) return modifyItems(input, options);
   if (removalExpected) return removeFromLibrary(input, options);
   if (scenario?.startsWith("set-watchlist")) watchlistFetchCalls += 1;
   const url = new URL(input);
@@ -1175,4 +1176,47 @@ function changes(url, options, headers) {
     { type: "future_type", action: "delete", changed_at: timestamp },
   ] : [];
   return Response.json({ data, next_cursor: cursor === "head" ? "empty" : cursor === "empty" ? "terminal" : "caught_up", has_more: cursor !== "terminal" });
+}
+const modifyPlans = {
+  "modify-items-validation": ["GET"],
+  "modify-items-add": ["PUT", "PUT", "PUT", "GET"],
+  "modify-items-remove": ["GET", "DELETE", "DELETE", "GET"],
+  "modify-items-http": ["PUT", "GET", "DELETE", "GET"],
+  "modify-items-errors": ["PUT", "PUT", "PUT", "PUT", "GET"],
+};
+let modifyCalls = 0;
+let modifyFailure;
+let modifyRetryAt;
+function modifyItems(input, options) {
+  try {
+    if (modifyFailure) throw modifyFailure;
+    const index = modifyCalls++;
+    const url = new URL(input);
+    assert.equal(options.method, modifyPlans[scenario][index]);
+    assert.equal(url.origin, "https://getrefract.app");
+    assert.equal(url.search, "");
+    assert.equal(options.redirect, "error");
+    assert.equal(options.body, undefined);
+    assert.deepEqual([...new Headers(options.headers)], [["accept", "application/json, application/problem+json"], ["authorization", `Bearer ${token}`]]);
+    if (options.method === "GET") {
+      assert.equal(url.pathname, "/v1/stats");
+      return stats(url, options);
+    }
+    assert.match(url.pathname, /^\/v1\/lists\/list_weekend\/items\/m_(a|conflict|unsafe|smart|invalid)$/);
+    if (scenario === "modify-items-add" && index === 0) {
+      modifyRetryAt = performance.now();
+      return problem(429, "RATE_LIMITED", "modify/429", { "retry-after": "1" });
+    }
+    if (scenario === "modify-items-add" && index === 1) assert.ok(performance.now() - modifyRetryAt >= 990);
+    if (url.pathname.endsWith("m_conflict") || url.pathname.endsWith("m_unsafe")) {
+      return Response.json({ code: "CONFLICT", request_id: "modify/409", detail: url.pathname.endsWith("m_conflict") ? "ITEM_ALREADY_IN_LIST" : `Bearer ${token}` }, { status: 409 });
+    }
+    if (url.pathname.endsWith("m_smart")) return problem(422, "SMART_LIST_UNSUPPORTED", "modify/422");
+    if (url.pathname.endsWith("m_invalid")) return Response.json({});
+    if (options.method === "DELETE") return new Response(null, { status: 204 });
+    return Response.json({ type: "movie", is_anime: false, ids: { refract: "m_a", tmdb: 123, imdb: null, tvdb: null }, title: "Un autre jour", original_title: null, year: 2001, position: 9, note: null, added_at: timestamp }, { status: index === 2 ? 200 : 201 });
+  } catch (error) {
+    modifyFailure = error;
+    throw error;
+  }
 }
