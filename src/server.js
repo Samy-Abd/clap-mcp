@@ -3,7 +3,7 @@ import { registerReorderList } from './reorder-list.js';
 import { createRemoveRatingRegistration } from './remove-rating.js';
 import { createRemoveWatchRegistration } from './remove-watch.js';
 import { registerExportData } from './export-data.js';
-import { registerUpdateList } from './update-list.js';
+import { createUpdateListRegistration } from './update-list.js';
 import { McpServer } from '@modelcontextprotocol/server';
 import { createModifyListItemsRegistration } from './modify-list-items.js';
 import { createCreateListRegistration } from './create-list.js';
@@ -30,6 +30,7 @@ import { createSetWatchlistRegistration } from './set-watchlist.js';
 export function createServerFactory(token) {
   const client = createRefractClient({ token });
   const registerCreateList = createCreateListRegistration(client);
+  const registerUpdateList = createUpdateListRegistration(client);
   const registerDeleteList = createDeleteListRegistration(client);
   const registerRemoveRating = createRemoveRatingRegistration(client);
   const registerRemoveWatch = createRemoveWatchRegistration(client);
@@ -59,7 +60,7 @@ export function createServerFactory(token) {
     registerGetCalendar(server, client);
     registerGetLists(server, client);
     registerCreateList(server, context);
-    registerUpdateList(server, client);
+    registerUpdateList(server, context);
     registerReorderList(server, client);
     registerDeleteList(server, context);
     registerGetListItems(server, client);

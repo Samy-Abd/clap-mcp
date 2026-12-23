@@ -91,7 +91,7 @@ Sur `429 RATE_LIMITED`, le serveur suit `Retry-After` et rejoue une fois la mêm
 
 ## Outil `update_list`
 
-Modifiez le nom, la description ou la visibilité d’une liste avec `PATCH /v1/lists/{id}` et le scope `lists:write`. L’écriture est immédiate, sans confirmation et sans clé d’idempotence. Les champs omis restent inchangés. Un appel avec seulement `id` envoie un objet JSON vide.
+Modifiez le nom, la description ou la visibilité d’une liste avec `PATCH /v1/lists/{id}` et le scope `lists:write`. Passer la visibilité à `public` ou `followers`, ou effacer la description avec `null`, exige un accord explicite. Les autres modifications s’exécutent directement. Les champs omis restent inchangés. Un appel avec seulement `id` envoie un objet JSON vide. Le `PATCH` s’effectue sans clé d’idempotence.
 
 | Paramètre | Valeurs et défaut |
 | --- | --- |
@@ -100,7 +100,7 @@ Modifiez le nom, la description ou la visibilité d’une liste avec `PATCH /v1/
 | `description` | Facultative, sans défaut. Chaîne de 0 à 2000 caractères Unicode, ou `null` pour effacer la description. |
 | `visibility` | Facultative, sans défaut. Choisissez `private` pour vous seul, `followers` pour vos abonnés ou `public` pour tout le monde. |
 
-Cet appel efface la description et rend la liste visible aux abonnés.
+Cet appel demande d’effacer la description et de rendre la liste visible aux abonnés.
 
 ```json
 {
@@ -115,6 +115,8 @@ Cet appel efface la description et rend la liste visible aux abonnés.
 ```
 
 Le résultat `{ data: List }` figure dans `structuredContent` et dans le contenu texte JSON. La liste mise à jour contient `id`, `name`, `description`, `visibility`, `is_smart`, `item_count`, `url`, `created_at` et `updated_at`.
+
+Le formulaire présente les champs modifiés et indique que le partage rend le contenu existant visible à l’audience choisie. L’approbation est liée à la liste et aux paramètres exacts, et s’utilise une seule fois. Le client gère l’échange sur MCP `2026-07-28` en stdio et HTTP, ou par élicitation sur stdio 2025 avec un client compatible. HTTP 2025 sans état renvoie `CONFIRMATION_UNAVAILABLE` quand l’action exige un accord. Une approbation refusée, invalide, expirée ou rejouée renvoie `INVALID_CONFIRMATION`. Les valeurs destinées au formulaire qui contiennent le jeton Refract configuré sont refusées avec `INVALID_LIST_METADATA`.
 
 Les arguments inconnus ou invalides donnent une erreur de validation MCP. Les erreurs Refract donnent `isError` avec `code` et, si disponibles, `request_id` et `retry_after_seconds`. Les cas courants incluent `401 INVALID_TOKEN`, `403 INSUFFICIENT_SCOPE`, `404 NOT_FOUND`, `409 CONFLICT` avec `detail: duplicate_list_name`, et `422 WRITE_REFUSED`. Un statut de succès autre que `200`, une liste invalide ou un identifiant différent de la cible donne `INVALID_RESPONSE`. Sur `429 RATE_LIMITED`, le serveur respecte `Retry-After` et rejoue une fois la même requête si le délai est un entier de 0 à 60 secondes.
 

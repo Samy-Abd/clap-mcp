@@ -1,5 +1,12 @@
 import * as z from 'zod/v4';
 
+export function quoteListMetadata(value) {
+  // Display the full JSON value without allowing markup, bidi or control characters.
+  const escaped = JSON.stringify(value).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}`<>&]/gu, (character) =>
+    character.split('').map((unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, '0')}`).join(''));
+  return `\`${escaped}\``;
+}
+
 // JSON Schema counts Unicode code points; JavaScript string.length counts UTF-16 units.
 export function textSchema(minLength, maxLength) {
   return z.string().refine((value) => {

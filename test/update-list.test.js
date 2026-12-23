@@ -1,6 +1,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { connect, token } from "./fixtures/stdio-client.js";
+import { exerciseUpdateListApproval, modernApprovalOptions } from './fixtures/update-list-approval.js';
+
+test('update_list binds modern stdio approvals to exact changes and blocks disclosure', { timeout: 10000 }, async t => {
+  const client = await connect(t, 'update-list-modern-stdio', { options: modernApprovalOptions });
+  await exerciseUpdateListApproval(client, token);
+});
+
+test('update_list refuses restricted writes without a stdio form capability', { timeout: 10000 }, async t => {
+  const client = await connect(t, 'update-list-empty');
+  for (const fields of [{ visibility: 'public' }, { visibility: 'followers' }, { description: null }]) {
+    const response = await client.callTool({ name: 'update_list', arguments: { id: 'list_weekend', ...fields } });
+    assert.equal(response.isError, true);
+    assert.match(response.content[0].text, /did not declare the required capability/);
+  }
+  assert.ok(!(await client.callTool({ name: 'update_list', arguments: { id: 'list_weekend' } })).isError);
+});
 const call = (client, args) => client.callTool({ name: "update_list", arguments: args });
 function read(response, error = false) {
   assert.equal(Boolean(response.isError), error, response.content[0]?.text);
@@ -30,7 +46,7 @@ for (const [scenario, args, expected] of [
   ["update-list-description", { description: "" }, { description: "", visibility: "private" }],
   ["update-list-retry", { description: null, visibility: "followers" }, { description: null, visibility: "followers" }],
 ]) test(`update_list preserves omissions and accepts ${scenario}`, { timeout: 10000 }, async (t) => {
-  const client = await connect(t, scenario);
+  const client = await connect(t, scenario, { options: { capabilities: { elicitation: { form: {} } } }, onElicit: () => ({ action: 'accept', content: { confirm: true } }) });
   const { data } = read(await call(client, { id: "list_weekend", ...args }));
   assert.deepEqual(data, { id: "list_weekend", name: "Week-end", ...expected, is_smart: false, item_count: 2, url: null, created_at: "2026-10-27T20:41:55.120Z", updated_at: "2026-10-27T20:41:55.120Z" });
 });

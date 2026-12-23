@@ -1102,10 +1102,30 @@ function createList(url, options, headers, expected) {
 
 let updateCalls = 0;
 let updatePrevious;
+const updateApprovalPlans = {
+  'update-list-modern-stdio': [null, { name: 'Partagée', description: '', visibility: 'public' }, { description: null }, { visibility: 'followers' }, { visibility: 'private' }, null],
+  'update-list-modern-http': [null, { name: 'Partagée', description: '', visibility: 'public' }, { description: null }, { visibility: 'followers' }, { visibility: 'private' }, null],
+  'update-list-legacy-http': [{ visibility: 'private' }, null],
+};
+let updateApprovalCalls = 0;
+let updateApprovalFailure;
+function updateApprovalRequest(url, options, headers) {
+  try {
+    if (updateApprovalFailure) throw updateApprovalFailure;
+    const expected = updateApprovalPlans[scenario][updateApprovalCalls++];
+    if (expected === null) return stats(url, options);
+    assert.deepEqual(JSON.parse(options.body), expected);
+    return updateList(url, options, headers);
+  } catch (error) {
+    updateApprovalFailure = error;
+    throw error;
+  }
+}
 function updateList(url, options, headers) {
   assert.equal(url.pathname, "/v1/lists/list_weekend");
   assert.equal(url.search, "");
   assert.equal(options.method, "PATCH");
+  assert.ok(options.signal instanceof AbortSignal);
   assert.equal(headers.get("idempotency-key"), null);
   assert.equal(headers.get("content-type"), "application/json");
   const body = JSON.parse(options.body);
@@ -1146,6 +1166,7 @@ globalThis.fetch = async (input, options) => {
   assert.ok(headers.get("authorization") === `Bearer ${token}`);
   if (ratingApprovalPlans[scenario]) return ratingApprovalRequest(url, options, headers);
   if (createListApprovalPlans[scenario]) return createListApprovalRequest(url, options, headers);
+  if (updateApprovalPlans[scenario]) return updateApprovalRequest(url, options, headers);
   if (scenario?.startsWith("update-list-")) return updateList(url, options, headers);
   if (url.pathname === "/v1/lists" && options.method === "POST") return createList(url, options, headers);
   if (scenario?.startsWith("set-watchlist") || url.pathname.startsWith("/v1/watchlist/")) {

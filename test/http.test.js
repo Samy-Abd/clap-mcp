@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { exerciseUpdateListApproval, modernApprovalOptions } from './fixtures/update-list-approval.js';
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const refractToken = "refract-fake-test-token";
@@ -789,18 +790,30 @@ test("modify_list_items confirms shared additions and removals across modern HTT
   assert.ok(!after.isError, after.content[0]?.text);
 });
 
-test("update_list clears description and updates visibility over HTTP", { timeout: 10000 }, async (t) => {
-  const { client, endpoint } = await connectServer(t, "update-list-http");
+test("update_list fails closed for restricted changes over legacy HTTP and writes private directly", { timeout: 10000 }, async (t) => {
+  const { client, endpoint } = await connectServer(t, "update-list-legacy-http", { capabilities: { elicitation: { form: {} } } });
   await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
-  const response = await client.callTool({ name: "update_list", arguments: { id: "list_weekend", description: null, visibility: "followers" } });
+  for (const fields of [{ visibility: 'public' }, { visibility: 'followers' }, { description: null }, { description: null, visibility: 'private' }]) {
+    const refused = await client.callTool({ name: 'update_list', arguments: { id: 'list_weekend', ...fields } });
+    assert.equal(refused.isError, true);
+    assert.equal(refused.structuredContent.code, 'CONFIRMATION_UNAVAILABLE');
+  }
+  const response = await client.callTool({ name: "update_list", arguments: { id: "list_weekend", visibility: "private" } });
   assert.ok(!response.isError, response.content[0]?.text);
   assert.deepEqual(JSON.parse(response.content[0].text), response.structuredContent);
   assert.equal(response.structuredContent.data.id, "list_weekend");
   assert.equal(response.structuredContent.data.name, "Week-end");
-  assert.equal(response.structuredContent.data.description, null);
-  assert.equal(response.structuredContent.data.visibility, "followers");
+  assert.equal(response.structuredContent.data.description, 'À voir');
+  assert.equal(response.structuredContent.data.visibility, "private");
   assert.ok(!JSON.stringify(response).includes(refractToken));
   assert.ok(!JSON.stringify(response).includes(httpToken));
+  assert.ok(!(await client.callTool({ name: 'get_stats', arguments: {} })).isError);
+});
+
+test('update_list binds modern HTTP approvals across requests to exact changes', { timeout: 10000 }, async t => {
+  const { client, endpoint } = await connectServer(t, 'update-list-modern-http', modernApprovalOptions);
+  await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
+  await exerciseUpdateListApproval(client, refractToken);
 });
 
 const watchTargets = [

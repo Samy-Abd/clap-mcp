@@ -1,5 +1,5 @@
 import * as z from 'zod/v4';
-import { textSchema } from './list-fields.js';
+import { textSchema, quoteListMetadata as quoteMetadata } from './list-fields.js';
 import { listSchema } from './get-lists.js';
 import { IDEMPOTENCY_KEY_FORMAT, RefractError } from './refract-client.js';
 import { createToolApproval, isApprovalContinuation } from './tool-approval.js';
@@ -16,13 +16,6 @@ const inputSchema = z.strictObject({
   idempotency_key: z.string().regex(IDEMPOTENCY_KEY_FORMAT).optional()
     .describe('UUID. Une clé unique est générée par défaut. Réutiliser la même clé uniquement pour rejouer une requête identique.'),
 });
-
-function quoteMetadata(value) {
-  // Keep the entire value visible as JSON text without introducing markup or control characters.
-  const escaped = JSON.stringify(value).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}`<>&]/gu, (character) =>
-    character.split('').map((unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, '0')}`).join(''));
-  return `\`${escaped}\``;
-}
 
 function approvalPrompt({ name, description, visibility }) {
   const audience = visibility === 'public' ? 'par tous' : 'par vos abonnés';
