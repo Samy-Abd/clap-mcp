@@ -10,7 +10,7 @@ Node.js 20 ou plus récent est requis.
 npm ci
 ```
 
-Pour les deux transports, définissez `REFRACT_TOKEN` dans l’environnement du serveur avec une clé personnelle ou un jeton OAuth Refract. Les outils de consultation de la bibliothèque, dont `get_watchlist`, utilisent `library:read`. Ajoutez `lists:read` pour `get_lists` et `get_list_items`, `ratings:read` pour `get_library_entry` et `get_ratings`, `history:read` pour `get_history`, `get_up_next`, `get_stats` et `get_analytics`, `history:write` pour `log_watch`, `ratings:write` pour `set_rating` et `library:write` pour `set_status` et `set_watchlist`. Pour confirmer une suppression avec `remove_from_library`, il faut les trois scopes `library:write`, `history:write` et `ratings:write`. Gardez les jetons hors du dépôt et des journaux. [Authentification Refract](https://getrefract.app/developers/authentication)
+Pour les deux transports, définissez `REFRACT_TOKEN` dans l’environnement du serveur avec une clé personnelle ou un jeton OAuth Refract. Les outils de consultation de la bibliothèque, dont `get_watchlist`, utilisent `library:read`. Ajoutez `lists:write` pour `create_list`, `lists:read` pour `get_lists` et `get_list_items`, `ratings:read` pour `get_library_entry` et `get_ratings`, `history:read` pour `get_history`, `get_up_next`, `get_stats` et `get_analytics`, `history:write` pour `log_watch`, `ratings:write` pour `set_rating` et `library:write` pour `set_status` et `set_watchlist`. Pour confirmer une suppression avec `remove_from_library`, il faut les trois scopes `library:write`, `history:write` et `ratings:write`. Gardez les jetons hors du dépôt et des journaux. [Authentification Refract](https://getrefract.app/developers/authentication)
 
 ### Stdio
 
@@ -51,6 +51,41 @@ gcloud run deploy refract-mcp --source . --region europe-west1 --set-build-env-v
 Ajoutez `/mcp` à l’URL HTTPS affichée après le déploiement. Si le service conserve le contrôle IAM, le client doit avoir le droit d’invoquer le service et envoyer deux en-têtes. Placez le jeton d’identité Google dans `X-Serverless-Authorization: Bearer <ID_TOKEN>` et le jeton MCP dans `Authorization: Bearer <MCP_HTTP_TOKEN>`. [Authentification Cloud Run](https://docs.cloud.google.com/run/docs/authenticating/service-to-service)
 
 Si vous souhaitez que le point d’accès public repose uniquement sur le jeton MCP, ajoutez `--no-invoker-iam-check` au déploiement. Cette option désactive le contrôle IAM d’invocation pour le service. Avec une entrée publique, toute requête peut alors atteindre le serveur HTTP, qui contrôle `MCP_HTTP_TOKEN` sur `/mcp`. [Contrôle d’accès Cloud Run](https://docs.cloud.google.com/run/docs/authenticating/public)
+
+## Outil `create_list`
+
+Créez une liste personnalisée avec `POST /v1/lists` et le scope `lists:write`. Le nom doit être unique parmi vos listes. L’appel crée immédiatement une liste vide, sans confirmation.
+
+| Paramètre | Valeurs et défaut |
+| --- | --- |
+| `name` | Requis, sans défaut, de 1 à 200 caractères Unicode. |
+| `description` | Facultatif, absent par défaut, de 0 à 2000 caractères Unicode ou `null`. |
+| `visibility` | Valeur facultative parmi `private`, `followers` et `public`. Refract utilise `private` par défaut. |
+| `idempotency_key` | Facultatif, UUID. Une clé unique est générée pour chaque appel si absent. |
+
+Après l’initialisation MCP, envoyez par exemple la requête suivante.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "create_list",
+    "arguments": {
+      "name": "Sélection du week-end",
+      "description": "Films et séries à voir",
+      "visibility": "followers"
+    }
+  }
+}
+```
+
+Le succès `201 List` devient `{ data }` dans `structuredContent`, avec une copie JSON dans `content[0].text`. La liste contient `id`, `name`, `description`, `visibility`, `is_smart`, `item_count`, `url`, `created_at` et `updated_at`. `description` et `url` peuvent valoir `null`. Utilisez cet `id` comme identifiant de liste, distinct d’`ids.refract` d’une œuvre.
+
+Les arguments inconnus ou invalides produisent une erreur de validation MCP. Les erreurs Refract signalent `isError` avec leur `code` et, si disponibles, `request_id` et `retry_after_seconds`. Un nom déjà utilisé produit `409 CONFLICT` avec le détail `duplicate_list_name`. Une première tentative encore en cours peut produire `409 IDEMPOTENCY_KEY_IN_USE`, et la réutilisation d’une clé avec des paramètres différents peut produire `422 IDEMPOTENCY_KEY_MISMATCH`. Un succès hors contrat produit `INVALID_RESPONSE`.
+
+Sur `429 RATE_LIMITED`, le serveur suit `Retry-After` et rejoue une fois la même requête avec le même corps et la même clé si le délai est un entier de 0 à 60 secondes. Refract conserve les clés 24 h. Pour une reprise manuelle, fournissez et conservez `idempotency_key` dès le premier appel, puis réutilisez cette clé uniquement avec les mêmes paramètres. Chaque appel sans clé en génère une nouvelle. La création réelle, les visibilités, les conflits et le rejeu restent à vérifier avec un compte authentifié.
 
 ## Outil `get_lists`
 
