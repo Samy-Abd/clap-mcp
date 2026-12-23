@@ -99,7 +99,7 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
   }
   const tokenInJson = JSON.stringify(token).slice(1, -1);
 
-  async function fetchJson(url, signal, resource, { method = "GET", payload, idempotencyKey, successStatuses, conflictDetail } = {}) {
+  async function fetchJson(url, signal, resource, { method = "GET", payload, idempotencyKey, successStatuses, conflictDetails = [] } = {}) {
     const headers = {
       authorization: `Bearer ${token}`,
       accept: "application/json, application/problem+json",
@@ -159,14 +159,13 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
       const problemCode = safeProblemField(body?.code, token, idempotencyKey);
       const code = PROBLEM_CODE_FORMAT.test(problemCode ?? "") ? problemCode : "HTTP_ERROR";
       const requestId = safeProblemField(body?.request_id, token, idempotencyKey);
+      const detail = safeProblemField(body?.detail, token, idempotencyKey);
       throw new RefractError(`Refract ${resource} request failed (HTTP ${status}, ${code}).`, {
         status,
         code,
         requestId,
         retryAfterSeconds,
-        detail: status === 409 && code === "CONFLICT" && conflictDetail !== undefined
-          && safeProblemField(body?.detail, token, idempotencyKey) === conflictDetail
-          ? conflictDetail : undefined,
+        detail: status === 409 && code === "CONFLICT" && conflictDetails.includes(detail) ? detail : undefined,
       });
     }
   }
@@ -367,7 +366,7 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
         payload: { name, description, visibility },
         idempotencyKey,
         successStatuses: [201],
-        conflictDetail: "duplicate_list_name",
+        conflictDetails: ["duplicate_list_name"],
       });
     },
 
@@ -378,7 +377,7 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
         method: "PATCH",
         payload: { name, description, visibility },
         successStatuses: [200],
-        conflictDetail: "duplicate_list_name",
+        conflictDetails: ["duplicate_list_name"],
       });
       if (list?.id !== id) throw protocolError("Refract returned an invalid list.");
       return list;
@@ -401,7 +400,7 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
       return fetchJson(`${LISTS_URL}/${id}/items/${itemId}`, signal, "lists", {
         method: add ? "PUT" : "DELETE",
         successStatuses: add ? [200, 201] : [204],
-        conflictDetail: add ? "ITEM_ALREADY_IN_LIST" : undefined,
+        conflictDetails: add ? ["ITEM_ALREADY_IN_LIST"] : undefined,
       });
     },
 
@@ -410,6 +409,26 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
       const item = await fetchJson(`${LIBRARY_URL}/${id}`, signal, "library");
       validateLibraryEntry(item, id);
       return item;
+    },
+
+    async removeMovieWatch(playId, { signal } = {}) {
+      if (typeof playId !== "string" || !REFRACT_ID_FORMAT.test(playId)) {
+        throw new TypeError("A valid Refract movie play id is required.");
+      }
+      await fetchJson(`${HISTORY_URL}/movies/${playId}`, signal, "history", {
+        method: "DELETE",
+        successStatuses: [204],
+        conflictDetails: ["remove_rewatches_first", "unlisted_rewatches"],
+      });
+    },
+
+    async removeEpisodeWatch(showId, season, number, { signal } = {}) {
+      validateWorkId(showId);
+      validateEpisodeCoordinates(season, number);
+      await fetchJson(`${HISTORY_URL}/episodes/${showId}/${season}/${number}`, signal, "history", {
+        method: "DELETE",
+        successStatuses: [204],
+      });
     },
 
     async removeFromLibrary(id, { signal } = {}) {

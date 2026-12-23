@@ -503,3 +503,19 @@ test("update_list clears description and updates visibility over HTTP", { timeou
   assert.ok(!JSON.stringify(response).includes(refractToken));
   assert.ok(!JSON.stringify(response).includes(httpToken));
 });
+
+test('remove_watch confirms across separate HTTP requests and refuses replay', { timeout: 10000 }, async t => {
+  const { client, endpoint } = await connectServer(t, 'remove-watch-http');
+  await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
+  assert.ok((await client.listTools()).tools.some(tool => tool.name === 'remove_watch'));
+  for (const target of [{ type: 'movie_play', play_id: 'play_absent' }, { type: 'episode_watch', show_id: 's_a', season: 0, number: 2 }]) {
+    const preview = await client.callTool({ name: 'remove_watch', arguments: target });
+    assert.ok(!preview.isError);
+    const args = { ...target, confirm: true, confirmation_id: preview.structuredContent.data.confirmation_id };
+    const result = await client.callTool({ name: 'remove_watch', arguments: args });
+    assert.ok(!result.isError, result.content[0]?.text);
+    assert.deepEqual(result.structuredContent, { data: { ...target, removed: true } });
+    const replay = await client.callTool({ name: 'remove_watch', arguments: args });
+    assert.equal(replay.structuredContent.code, 'INVALID_CONFIRMATION');
+  }
+});
