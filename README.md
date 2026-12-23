@@ -10,7 +10,7 @@ Node.js 20 ou plus récent est requis.
 npm ci
 ```
 
-Pour les deux transports, définissez `REFRACT_TOKEN` dans l’environnement du serveur avec une clé personnelle ou un jeton OAuth Refract. Les outils de consultation de la bibliothèque, dont `get_watchlist`, utilisent `library:read`. Ajoutez `lists:write` pour `create_list`, `update_list` et `modify_list_items`, `lists:read` pour `get_lists` et `get_list_items`, `ratings:read` pour `get_library_entry` et `get_ratings`, `history:read` pour `get_history`, `get_up_next`, `get_stats` et `get_analytics`, `history:write` pour `log_watch`, `ratings:write` pour `set_rating` et `library:write` pour `set_status` et `set_watchlist`. Pour confirmer une suppression avec `remove_from_library`, il faut les trois scopes `library:write`, `history:write` et `ratings:write`. Gardez les jetons hors du dépôt et des journaux. [Authentification Refract](https://getrefract.app/developers/authentication)
+Pour les deux transports, définissez `REFRACT_TOKEN` dans l’environnement du serveur avec une clé personnelle ou un jeton OAuth Refract. Les outils de consultation de la bibliothèque, dont `get_watchlist`, utilisent `library:read`. Ajoutez `lists:write` pour `create_list`, `update_list` et `modify_list_items`, `lists:read` pour `get_lists` et `get_list_items`, `ratings:read` pour `get_library_entry` et `get_ratings`, `history:read` pour `get_history`, `get_up_next`, `get_stats` et `get_analytics`, `history:write` pour `log_watch` et `remove_watch`, `ratings:write` pour `set_rating` et `library:write` pour `set_status` et `set_watchlist`. Pour confirmer une suppression avec `remove_from_library`, il faut les trois scopes `library:write`, `history:write` et `ratings:write`. Gardez les jetons hors du dépôt et des journaux. [Authentification Refract](https://getrefract.app/developers/authentication)
 
 ### Stdio
 
@@ -349,6 +349,50 @@ Après l’initialisation MCP, cet exemple lit uniquement les notes d’épisode
 Le résultat fournit `structuredContent.data` et une copie JSON dans le contenu texte MCP. Chaque entrée conserve les champs Refract, dont `target`, `value`, `work`, `episode`, `completed_on`, `rated_at` et `updated_at`. `value` est un entier de 1 à 10. Les champs `work` et `episode` peuvent être `null` selon la cible et les données renvoyées par Refract. Les pages sont demandées avec une limite interne de 200 notes, suivies avec leurs curseurs jusqu’à la fin, sans modifier l’ordre Refract. `data` vaut `[]` lorsqu’aucune note ne correspond.
 
 Les erreurs sont signalées par `isError` avec un `code` et, lorsqu’ils sont disponibles, `request_id` et `retry_after_seconds`. Un jeton invalide peut produire `INVALID_TOKEN` et un scope manquant `INSUFFICIENT_SCOPE`. Sur `429 RATE_LIMITED`, le serveur respecte `Retry-After` et réessaie une fois par page si le délai indiqué ne dépasse pas 60 secondes. Une pagination hors contrat ou une valeur de note qui n’est pas un entier de 1 à 10 produit `INVALID_RESPONSE` et aucun résultat partiel n’est renvoyé.
+
+## Outil `remove_watch`
+
+Supprimez une séance de film ou marquez un épisode de série ou d’anime non vu, avec le scope `history:write`. Un aperçu local présente la cible et les effets avant toute requête Refract. Présentez cet aperçu à l’utilisateur et obtenez son accord explicite avant le second appel.
+
+| Paramètre | Usage |
+| --- | --- |
+| `type` | Choix requis entre `movie_play` et `episode_watch`. |
+| `play_id` | Identifiant de séance renvoyé par `get_history`, requis uniquement pour `movie_play`. |
+| `show_id` | Identifiant de série `show.ids.refract`, requis uniquement pour `episode_watch`. |
+| `season` | Entier TMDB de 0 à 10000, requis uniquement pour `episode_watch`. |
+| `number` | Entier TMDB de 1 à 100000, requis uniquement pour `episode_watch`. |
+| `confirm` | Facultatif. La valeur par défaut `false` produit l’aperçu. Passez `true` pour exécuter la suppression confirmée. |
+| `confirmation_id` | Identifiant renvoyé par l’aperçu et requis pour confirmer. |
+
+Les identifiants de séance et de série contiennent 1 à 64 lettres ASCII, chiffres, tirets ou underscores. Ne mélangez pas les paramètres des deux types. Les paramètres inconnus sont refusés.
+
+Cet appel demande l’aperçu d’une séance.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"remove_watch","arguments":{"type":"movie_play","play_id":"play_absent"}}}
+```
+
+Après accord explicite, remplacez `VALEUR_RENVOYEE` par `data.confirmation_id`.
+
+```json
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"remove_watch","arguments":{"type":"movie_play","play_id":"play_absent","confirm":true,"confirmation_id":"VALEUR_RENVOYEE"}}}
+```
+
+Pour remettre un épisode non vu, utilisez les mêmes coordonnées dans les deux appels.
+
+```json
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"remove_watch","arguments":{"type":"episode_watch","show_id":"s_a","season":0,"number":2}}}
+```
+
+```json
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"remove_watch","arguments":{"type":"episode_watch","show_id":"s_a","season":0,"number":2,"confirm":true,"confirmation_id":"VALEUR_RENVOYEE"}}}
+```
+
+L’aperçu renvoie `{ data: { ...cible, confirmation_required: true, confirmation_id, message } }`. La confirmation est liée à la cible exacte, expire après 10 minutes et se consomme dès la tentative d’écriture. Les deux appels doivent atteindre le même processus, y compris en HTTP. Un redémarrage invalide les confirmations. Au-delà de 256 aperçus en attente, le plus ancien est évincé. Une confirmation absente, expirée, déjà consommée ou destinée à une autre cible produit `INVALID_CONFIRMATION`.
+
+Après confirmation, `DELETE /v1/history/movies/{play_id}` supprime la séance. La suppression du premier visionnage ramène le film dans la liste à voir. Tant que des revisionnages subsistent, Refract renvoie `409 CONFLICT` avec le détail `remove_rewatches_first` ou `unlisted_rewatches` pour les imports non datés. `DELETE /v1/history/episodes/{show_id}/{season}/{number}` marque l’épisode non vu. La route des revisionnages d’épisodes figure encore dans la section « Unreleased ». [Changelog Refract](https://getrefract.app/developers/changelog#unreleased)
+
+Un succès `204` sans corps devient `{ data: { ...cible, removed: true } }`, y compris si le visionnage était déjà absent. Le résultat figure dans `structuredContent` et dans le texte JSON. Les erreurs Refract conservent leur code et le `request_id` disponible. Sur `429`, l’outil rejoue la requête une seule fois si `Retry-After` indique un entier de 0 à 60 secondes. Après une erreur, demandez un nouvel aperçu et un nouvel accord avant de relancer. Les effets réels restent à vérifier avec un compte authentifié.
 
 ## Outil `log_watch`
 
