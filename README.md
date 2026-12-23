@@ -10,7 +10,7 @@ Node.js 20 ou plus récent est requis.
 npm ci
 ```
 
-Pour les deux transports, définissez `REFRACT_TOKEN` dans l’environnement du serveur avec une clé personnelle ou un jeton OAuth Refract. Les outils de consultation de la bibliothèque, dont `get_watchlist`, utilisent `library:read`. Ajoutez `lists:write` pour `create_list`, `update_list` et `modify_list_items`, `lists:read` pour `get_lists` et `get_list_items`, `ratings:read` pour `get_library_entry` et `get_ratings`, `history:read` pour `get_history`, `get_up_next`, `get_stats` et `get_analytics`, `history:write` pour `log_watch` et `remove_watch`, `ratings:write` pour `set_rating` et `library:write` pour `set_status` et `set_watchlist`. Pour confirmer une suppression avec `remove_from_library`, il faut les trois scopes `library:write`, `history:write` et `ratings:write`. Gardez les jetons hors du dépôt et des journaux. [Authentification Refract](https://getrefract.app/developers/authentication)
+Pour les deux transports, définissez `REFRACT_TOKEN` dans l’environnement du serveur avec une clé personnelle ou un jeton OAuth Refract. Les outils de consultation de la bibliothèque, dont `get_watchlist`, utilisent `library:read`. Ajoutez `lists:write` pour `create_list`, `update_list` et `modify_list_items`, `lists:read` pour `get_lists` et `get_list_items`, `ratings:read` pour `get_library_entry` et `get_ratings`, `history:read` pour `get_history`, `get_up_next`, `get_stats` et `get_analytics`, `history:write` pour `log_watch` et `remove_watch`, `ratings:write` pour `set_rating` et `remove_rating` et `library:write` pour `set_status` et `set_watchlist`. Pour confirmer une suppression avec `remove_from_library`, il faut les trois scopes `library:write`, `history:write` et `ratings:write`. Gardez les jetons hors du dépôt et des journaux. [Authentification Refract](https://getrefract.app/developers/authentication)
 
 ### Stdio
 
@@ -445,6 +445,31 @@ Sur `429 RATE_LIMITED`, le serveur suit `Retry-After` et rejoue une seule fois l
 Une erreur réseau est relayée sans reprise automatique. Pour pouvoir rejouer manuellement une tentative de film au résultat incertain, fournissez un UUID unique au premier appel, puis réutilisez-le dans les 24 heures avec exactement les mêmes paramètres. En dehors de cette fenêtre, une reprise peut ajouter une séance si elle échappe à la déduplication de 30 minutes. Refract renvoie `409 IDEMPOTENCY_KEY_IN_USE` si la première tentative est encore en cours et `422 IDEMPOTENCY_KEY_MISMATCH` si vous réutilisez la clé avec une requête différente. [Écritures Refract](https://getrefract.app/developers/writing)
 
 Les paramètres invalides déclenchent une erreur de validation MCP. Les erreurs Refract sont signalées par `isError` avec un `code` et, lorsqu’ils sont disponibles, `request_id` et `retry_after_seconds`. Les cas courants incluent `401 INVALID_TOKEN`, `403 INSUFFICIENT_SCOPE`, `404 NOT_FOUND` pour une œuvre ou un épisode introuvable et `NETWORK_ERROR` lorsque le serveur ne peut joindre Refract. `REQUEST_CANCELLED` signale une annulation et `INVALID_RESPONSE` signale une réponse de succès hors contrat. [Erreurs Refract](https://getrefract.app/developers/errors)
+
+## Outil `remove_rating`
+
+Supprimez une note de film, de série, d’anime ou d’épisode avec le scope `ratings:write`. L’outil appelle `DELETE /v1/ratings/movies/{id}`, `DELETE /v1/ratings/shows/{id}` ou `DELETE /v1/ratings/episodes/{id}/{season}/{number}`.
+
+| Paramètre | Valeurs et défaut |
+| --- | --- |
+| `target` | Choix requis entre `movie`, `show` et `episode`. |
+| `id` | Identifiant `ids.refract` obligatoire, de 1 à 64 caractères parmi `A-Z`, `a-z`, `0-9`, `_` et `-`. Pour un épisode, indiquez celui de sa série. |
+| `season` | Entier TMDB de 0 à 10000, requis uniquement pour `episode`. |
+| `number` | Entier TMDB de 1 à 100000, requis uniquement pour `episode`. |
+| `confirm` | Facultatif et `false` par défaut. Passez `true` après accord explicite. |
+| `confirmation_id` | Identifiant renvoyé par l’aperçu, requis pour confirmer, de 64 caractères au plus. |
+
+Présentez l’aperçu et demandez une confirmation explicite. Pour un film ou une série, la critique est conservée. L’identifiant de confirmation est lié à la cible et utilisable une seule fois pendant 10 minutes dans le même processus. Le serveur conserve au plus 256 confirmations en attente.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"remove_rating","arguments":{"target":"episode","id":"show","season":0,"number":2}}}
+```
+
+```json
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"remove_rating","arguments":{"target":"episode","id":"show","season":0,"number":2,"confirm":true,"confirmation_id":"JETON_RECU"}}}
+```
+
+Un succès `204` renvoie `{ data: { ...cible, removed: true } }` dans `structuredContent` et en texte JSON, y compris si la note était absente. Une confirmation absente, invalide, expirée ou déjà utilisée renvoie `INVALID_CONFIRMATION`. Les erreurs Refract, dont `INSUFFICIENT_SCOPE`, conservent leur code et le `request_id` disponible. Sur `429`, l’outil rejoue la requête une seule fois si `Retry-After` indique un entier de 0 à 60 secondes. Après une erreur, demandez un nouvel aperçu et un nouvel accord. Une réponse de succès hors contrat produit `INVALID_RESPONSE`. Les effets réels restent à vérifier avec un compte authentifié.
 
 ## Outil `set_rating`
 

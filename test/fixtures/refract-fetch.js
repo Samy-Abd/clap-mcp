@@ -1,3 +1,4 @@
+import { removeRatingFetch } from './remove-rating-fetch.js';
 import { removeWatchFetch } from './remove-watch-fetch.js';
 import assert from "node:assert/strict";
 import { exportFetch } from './export-fetch.js';
@@ -1010,6 +1011,7 @@ function updateList(url, options, headers) {
 }
 
 globalThis.fetch = async (input, options) => {
+  if (scenario?.startsWith('remove-rating-')) return removeRatingFetch(input, options, scenario, token);
   if (scenario?.startsWith('remove-watch-')) return removeWatchFetch(input, options, scenario, token);
   if (scenario?.startsWith('export-')) return exportFetch(input, options, scenario, token);
   if (modifyPlans[scenario]) return modifyItems(input, options);

@@ -1,3 +1,4 @@
+import { createRemoveRatingRegistration } from './remove-rating.js';
 import { createRemoveWatchRegistration } from './remove-watch.js';
 import { registerExportData } from './export-data.js';
 import { registerUpdateList } from './update-list.js';
@@ -26,6 +27,7 @@ import { registerSetWatchlist } from './set-watchlist.js';
 
 export function createServerFactory(token) {
   const client = createRefractClient({ token });
+  const registerRemoveRating = createRemoveRatingRegistration(client);
   const registerRemoveWatch = createRemoveWatchRegistration(client);
   const registerModifyListItems = createModifyListItemsRegistration(client);
   const registerRemoveFromLibrary = createRemoveFromLibraryRegistration(client);
@@ -45,6 +47,7 @@ export function createServerFactory(token) {
     registerSetWatchlist(server, client);
     registerRemoveFromLibrary(server);
     registerRemoveWatch(server);
+    registerRemoveRating(server);
     registerGetStats(server, client);
     registerGetAnalytics(server, client);
     registerGetCalendar(server, client);
