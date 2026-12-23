@@ -578,20 +578,72 @@ test("update_list clears description and updates visibility over HTTP", { timeou
   assert.ok(!JSON.stringify(response).includes(httpToken));
 });
 
-test('remove_watch confirms across separate HTTP requests and refuses replay', { timeout: 10000 }, async t => {
-  const { client, endpoint } = await connectServer(t, 'remove-watch-http');
+const watchTargets = [
+  { type: 'movie_play', play_id: 'play_absent' },
+  { type: 'episode_watch', show_id: 's_a', season: 0, number: 2 },
+];
+
+test('remove_watch fails closed over legacy stateless HTTP', { timeout: 10000 }, async (t) => {
+  const { client, endpoint } = await connectServer(t, 'remove-watch-legacy-http', {
+    capabilities: { elicitation: { form: {} } },
+  });
   await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
   assert.ok((await client.listTools()).tools.some(tool => tool.name === 'remove_watch'));
-  for (const target of [{ type: 'movie_play', play_id: 'play_absent' }, { type: 'episode_watch', show_id: 's_a', season: 0, number: 2 }]) {
-    const preview = await client.callTool({ name: 'remove_watch', arguments: target });
-    assert.ok(!preview.isError);
-    const args = { ...target, confirm: true, confirmation_id: preview.structuredContent.data.confirmation_id };
-    const result = await client.callTool({ name: 'remove_watch', arguments: args });
+  for (const target of watchTargets) {
+    const refused = await client.callTool({ name: 'remove_watch', arguments: target });
+    assert.equal(refused.isError, true);
+    assert.equal(refused.structuredContent.code, 'CONFIRMATION_UNAVAILABLE');
+    assert.ok(!JSON.stringify(refused).includes(refractToken));
+    assert.ok(!JSON.stringify(refused).includes(httpToken));
+    const forged = await client.callTool({ name: 'remove_watch', arguments: { ...target, confirm: true, confirmation_id: 'old' } });
+    assert.equal(forged.isError, true);
+    assert.match(forged.content[0].text, /invalid arguments|validation error/i);
+  }
+  const after = await client.callTool({ name: 'get_stats', arguments: {} });
+  assert.ok(!after.isError, after.content[0]?.text);
+});
+
+test('remove_watch confirms across separate authenticated modern HTTP requests and refuses replay', { timeout: 10000 }, async (t) => {
+  const { client, endpoint } = await connectServer(t, 'remove-watch-modern-http', {
+    versionNegotiation: { mode: { pin: '2026-07-28' } },
+    capabilities: { elicitation: { form: {} } },
+    inputRequired: { autoFulfill: false },
+  });
+  await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
+  const key = 'confirm_watch_removal';
+  const acceptance = { action: 'accept', content: { confirm: true } };
+
+  const calls = [];
+  for (const arguments_ of watchTargets) {
+    const call = { name: 'remove_watch', arguments: arguments_ };
+    const preview = await client.callTool(call, { allowInputRequired: true });
+    assert.equal(preview.resultType, 'input_required');
+    assert.match(preview.requestState, /^[a-f0-9-]{36}$/);
+    const { method, params } = preview.inputRequests[key];
+    assert.equal(method, 'elicitation/create');
+    assert.equal(params.mode, 'form');
+    assert.deepEqual(params.requestedSchema.required, ['confirm']);
+    assert.match(params.message, arguments_.type === 'movie_play'
+      ? /play_absent.*film revient à la liste à voir/
+      : /épisode 2 de la saison 0 \(numérotation TMDB\).*s_a.*marqué non vu/);
+    calls.push({ ...call, requestState: preview.requestState, inputResponses: { [key]: acceptance } });
+  }
+  const before = await client.callTool({ name: 'get_stats', arguments: {} });
+  assert.ok(!before.isError, before.content[0]?.text);
+
+  for (const call of calls) {
+    const result = await client.callTool(call);
     assert.ok(!result.isError, result.content[0]?.text);
-    assert.deepEqual(result.structuredContent, { data: { ...target, removed: true } });
-    const replay = await client.callTool({ name: 'remove_watch', arguments: args });
+    assert.deepEqual(result.structuredContent, { data: { ...call.arguments, removed: true } });
+    assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
+    assert.ok(!JSON.stringify(result).includes(refractToken));
+    assert.ok(!JSON.stringify(result).includes(httpToken));
+    const replay = await client.callTool(call);
+    assert.equal(replay.isError, true);
     assert.equal(replay.structuredContent.code, 'INVALID_CONFIRMATION');
   }
+  const after = await client.callTool({ name: 'get_stats', arguments: {} });
+  assert.ok(!after.isError, after.content[0]?.text);
 });
 
 test('reorder_list preserves the README order over HTTP', { timeout: 10000 }, async t => {

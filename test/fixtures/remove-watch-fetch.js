@@ -3,23 +3,40 @@ let calls = 0;
 let deletes = 0;
 let requests = 0;
 let rateAt;
+let checks = 0;
+let continuationTime = Date.now();
+if (process.env.REFRACT_TEST_SCENARIO === 'remove-watch-continuations') {
+  Date.now = () => continuationTime;
+}
+const expectedDeletes = {
+  'remove-watch-validation': [0],
+  'remove-watch-success': [4],
+  'remove-watch-errors': [5],
+  'remove-watch-continuations': [0, 1],
+  'remove-watch-legacy-http': [0],
+  'remove-watch-modern-http': [0, 2],
+};
+
 export async function removeWatchFetch(input, options, scenario, token) {
   const url = new URL(input);
   assert.equal(url.origin, 'https://getrefract.app');
   assert.equal(new Headers(options.headers).get('authorization'), `Bearer ${token}`);
   const checkpoint = url.pathname === '/v1/stats';
   if (checkpoint) {
-    assert.equal(deletes, scenario === 'remove-watch-validation' ? 0 : 4);
-    if (scenario === 'remove-watch-validation') assert.equal(requests, 0);
+    const expected = expectedDeletes[scenario][checks++];
+    assert.equal(deletes, expected);
+    assert.equal(requests, expected);
+    continuationTime += 10 * 60 * 1000;
     return Response.json({ watch_time: { total_minutes: 0, shows_minutes: 0, anime_minutes: 0, movies_minutes: 0 }, shows: { titles: 0, episodes_watched: 0 }, anime: { titles: 0, episodes_watched: 0 }, movies: { watched: 0 }, streak: { current_days: 0, longest_days: 0, active_today: false }, computed_at: null, refreshing: false });
   }
   requests++;
   assert.equal(options.method, 'DELETE');
   assert.equal(options.body, undefined);
+  assert.ok(options.signal instanceof AbortSignal);
   assert.equal(url.search, '');
   assert.ok(/^\/v1\/history\/(movies\/play_[a-z_]+|episodes\/s_a\/0\/2)$/.test(url.pathname));
   deletes++;
-  if (scenario === 'remove-watch-validation') assert.fail('Preview or invalid input reached Refract');
+  assert.ok(deletes <= expectedDeletes[scenario].at(-1), 'Unapproved or extra DELETE reached Refract');
   const id = url.pathname.split('/').at(-1);
   const problem = (status, code, detail, headers = {}) => Response.json({ code, detail, request_id: 'watch/request' }, { status, headers });
   if (id === 'play_retry') {

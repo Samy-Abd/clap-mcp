@@ -1,6 +1,6 @@
 import * as z from 'zod/v4';
 import { REFRACT_ID_FORMAT } from './refract-client.js';
-import { createPendingConfirmations } from './pending-confirmations.js';
+import { createToolApproval } from './tool-approval.js';
 import { refractErrorResponse } from './tool-response.js';
 
 const inputSchema = z.strictObject({
@@ -11,8 +11,6 @@ const inputSchema = z.strictObject({
     .describe('Identifiant ids.refract de la série pour episode_watch.'),
   season: z.int().min(0).max(10000).optional().describe('Saison TMDB pour episode_watch.'),
   number: z.int().min(1).max(100000).optional().describe('Numéro TMDB dans la saison pour episode_watch.'),
-  confirm: z.boolean().default(false),
-  confirmation_id: z.string().max(64).optional(),
 }).refine(({ type, play_id, show_id, season, number }) => type === 'movie_play'
   ? play_id !== undefined && show_id === undefined && season === undefined && number === undefined
   : play_id === undefined && show_id !== undefined && season !== undefined && number !== undefined,
@@ -23,36 +21,40 @@ function result(output) {
   return { structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };
 }
 
+function approvalPrompt(target) {
+  if (target.type === 'movie_play') {
+    return {
+      message: `Suppression de la séance de film ${target.play_id}. Si c’est un revisionnage, le premier visionnage est conservé. `
+        + 'Le premier visionnage ne peut être retiré qu’après tous les revisionnages, y compris les imports non datés à retirer dans l’application. '
+        + 'Après suppression du premier visionnage, le film revient à la liste à voir. Confirmez-vous cette suppression ?',
+      description: 'Je confirme la suppression de cette séance de film.',
+    };
+  }
+  return {
+    message: `L’épisode ${target.number} de la saison ${target.season} (numérotation TMDB) de la série Refract ${target.show_id} sera marqué non vu. `
+      + 'Confirmez-vous ce changement ?',
+    description: 'Je confirme que cet épisode doit être marqué non vu.',
+  };
+}
+
 export function createRemoveWatchRegistration(client) {
-  const pending = createPendingConfirmations();
-  return (server) => server.registerTool('remove_watch', {
-    description: 'Supprime une séance de film ou marque un épisode non vu (scope history:write). Demandez un aperçu, présentez ses effets, puis obtenez une confirmation explicite avant de rappeler avec confirm et confirmation_id.',
+  const approval = createToolApproval({
+    key: 'confirm_watch_removal',
+    invalidMessage: 'La suppression exige une approbation explicite valide pour ce visionnage. Relancez l’appel pour demander une nouvelle approbation.',
+    unavailableMessage: 'La suppression exige un client MCP compatible avec les formulaires. Utilisez MCP 2026-07-28 sur HTTP ou un client compatible sur stdio.',
+  });
+
+  return (server, context) => server.registerTool('remove_watch', {
+    description: 'Supprime une séance de film ou marque un épisode non vu (scope history:write). Le serveur présente la cible et les effets dans un formulaire MCP et exige l’accord explicite de l’utilisateur.',
     inputSchema,
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
-  }, async ({ type, play_id, show_id, season, number, confirm, confirmation_id }, { signal }) => {
+  }, async ({ type, play_id, show_id, season, number }, { mcpReq }) => {
     const target = type === 'movie_play' ? { type, play_id } : { type, show_id, season, number };
-    const key = JSON.stringify(target);
-    if (!confirm) {
-      const message = type === 'movie_play'
-        ? `Suppression de la séance de film ${play_id}. Si elle correspond au premier visionnage, `
-          + 'Refract exige de retirer tous les revisionnages d’abord. Après suppression du premier visionnage, le film revient à la liste à voir.'
-        : `L’épisode ${number} de la saison TMDB ${season} de la série ${show_id} sera marqué non vu.`;
-      return result({
-        data: {
-          ...target,
-          confirmation_required: true,
-          confirmation_id: pending.issue(key),
-          message: `${message} Demandez une confirmation explicite.`,
-        },
-      });
-    }
-    if (!pending.consume(confirmation_id, key)) {
-      return {
-        isError: true,
-        ...result({ code: 'INVALID_CONFIRMATION', message: 'Demandez un nouvel aperçu et une confirmation explicite.' }),
-      };
-    }
     try {
+      const approvalResult = approval.require(mcpReq, context, JSON.stringify(target), approvalPrompt(target));
+      if (approvalResult) return approvalResult;
+
+      const { signal } = mcpReq;
       if (type === 'movie_play') await client.removeMovieWatch(play_id, { signal });
       else await client.removeEpisodeWatch(show_id, season, number, { signal });
       return result({ data: { ...target, removed: true } });

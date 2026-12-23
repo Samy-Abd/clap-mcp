@@ -399,7 +399,7 @@ Les erreurs sont signalées par `isError` avec un `code` et, lorsqu’ils sont d
 
 ## Outil `remove_watch`
 
-Supprimez une séance de film ou marquez un épisode de série ou d’anime non vu, avec le scope `history:write`. Un aperçu local présente la cible et les effets avant toute requête Refract. Présentez cet aperçu à l’utilisateur et obtenez son accord explicite avant le second appel.
+Supprimez une séance de film ou marquez un épisode de série ou d’anime non vu, avec le scope `history:write`. Le serveur demande au client MCP de présenter la cible et les effets, puis de recueillir l’accord explicite de l’utilisateur avant la suppression.
 
 | Paramètre | Usage |
 | --- | --- |
@@ -408,8 +408,6 @@ Supprimez une séance de film ou marquez un épisode de série ou d’anime non 
 | `show_id` | Identifiant de série `show.ids.refract`, requis uniquement pour `episode_watch`. |
 | `season` | Entier TMDB de 0 à 10000, requis uniquement pour `episode_watch`. |
 | `number` | Entier TMDB de 1 à 100000, requis uniquement pour `episode_watch`. |
-| `confirm` | Facultatif. La valeur par défaut `false` produit l’aperçu. Passez `true` pour exécuter la suppression confirmée. |
-| `confirmation_id` | Identifiant renvoyé par l’aperçu et requis pour confirmer. |
 
 Les identifiants de séance et de série contiennent 1 à 64 lettres ASCII, chiffres, tirets ou underscores. Ne mélangez pas les paramètres des deux types. Les paramètres inconnus sont refusés.
 
@@ -419,23 +417,13 @@ Cet appel demande l’aperçu d’une séance.
 {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"remove_watch","arguments":{"type":"movie_play","play_id":"play_absent"}}}
 ```
 
-Après accord explicite, remplacez `VALEUR_RENVOYEE` par `data.confirmation_id`.
-
-```json
-{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"remove_watch","arguments":{"type":"movie_play","play_id":"play_absent","confirm":true,"confirmation_id":"VALEUR_RENVOYEE"}}}
-```
-
-Pour remettre un épisode non vu, utilisez les mêmes coordonnées dans les deux appels.
+Pour remettre un épisode non vu, indiquez ses coordonnées TMDB dans l’appel.
 
 ```json
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"remove_watch","arguments":{"type":"episode_watch","show_id":"s_a","season":0,"number":2}}}
 ```
 
-```json
-{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"remove_watch","arguments":{"type":"episode_watch","show_id":"s_a","season":0,"number":2,"confirm":true,"confirmation_id":"VALEUR_RENVOYEE"}}}
-```
-
-L’aperçu renvoie `{ data: { ...cible, confirmation_required: true, confirmation_id, message } }`. La confirmation est liée à la cible exacte, expire après 10 minutes et se consomme dès la tentative d’écriture. Les deux appels doivent atteindre le même processus, y compris en HTTP. Un redémarrage invalide les confirmations. Au-delà de 256 aperçus en attente, le plus ancien est évincé. Une confirmation absente, expirée, déjà consommée ou destinée à une autre cible produit `INVALID_CONFIRMATION`.
+Le client affiche l’aperçu et gère le formulaire d’approbation en MCP `2026-07-28` sur stdio ou HTTP, ou par élicitation sur stdio 2025 avec un client compatible. HTTP 2025 sans état renvoie `CONFIRMATION_UNAVAILABLE`. Les anciens champs `confirm` et `confirmation_id` sont refusés. L’approbation est liée à la cible exacte, expire après dix minutes et se consomme avant l’écriture. Les reprises HTTP doivent atteindre le même processus. Au-delà de 256 demandes en attente, la plus ancienne est évincée. Une approbation refusée, expirée, déjà consommée ou destinée à une autre cible produit `INVALID_CONFIRMATION`.
 
 Après confirmation, `DELETE /v1/history/movies/{play_id}` supprime la séance. La suppression du premier visionnage ramène le film dans la liste à voir. Tant que des revisionnages subsistent, Refract renvoie `409 CONFLICT` avec le détail `remove_rewatches_first` ou `unlisted_rewatches` pour les imports non datés. `DELETE /v1/history/episodes/{show_id}/{season}/{number}` marque l’épisode non vu. La route des revisionnages d’épisodes figure encore dans la section « Unreleased ». [Changelog Refract](https://getrefract.app/developers/changelog#unreleased)
 

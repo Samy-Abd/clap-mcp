@@ -50,7 +50,7 @@ export function createServerFactory(token) {
     registerSetStatus(server, client);
     registerSetWatchlist(server, context);
     registerRemoveFromLibrary(server);
-    registerRemoveWatch(server);
+    registerRemoveWatch(server, context);
     registerRemoveRating(server);
     registerGetStats(server, client);
     registerGetAnalytics(server, client);
