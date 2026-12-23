@@ -1,7 +1,7 @@
 import * as z from 'zod/v4';
+import { findOwnedList } from './find-owned-list.js';
 import { listItemSchema } from './get-list-items.js';
-import { listPageSchema } from './get-lists.js';
-import { PAGE_LIMIT, REFRACT_ID_FORMAT, RefractError } from './refract-client.js';
+import { REFRACT_ID_FORMAT, RefractError } from './refract-client.js';
 import { createToolApproval, isApprovalContinuation } from './tool-approval.js';
 import { refractErrorResponse } from './tool-response.js';
 
@@ -10,24 +10,6 @@ const inputSchema = z.strictObject({
   item_id: z.string().min(1).max(64).regex(REFRACT_ID_FORMAT).describe('Identifiant ids.refract de l’œuvre'),
   action: z.enum(['add', 'remove']),
 });
-
-const MAX_VISIBILITY_PAGES = 5;
-
-async function findListVisibility(client, id, signal) {
-  const seen = new Set();
-  let cursor;
-  for (let index = 0; index < MAX_VISIBILITY_PAGES; index++) {
-    const page = listPageSchema.safeParse(await client.lists({ cursor, limit: PAGE_LIMIT, signal }));
-    if (!page.success) return;
-    const { data, next_cursor: nextCursor } = page.data;
-    if (seen.has(nextCursor)) return;
-    const matches = data.filter((list) => list.id === id);
-    if (matches.length === 1) return matches[0].visibility;
-    if (matches.length > 1 || nextCursor === null) return;
-    seen.add(nextCursor);
-    cursor = nextCursor;
-  }
-}
 
 function approvalPrompt(id, itemId, action, visibility) {
   if (action === 'remove') {
@@ -69,7 +51,7 @@ export function createModifyListItemsRegistration(client) {
       const { signal } = mcpReq;
       try {
         const checkVisibility = action === 'add' && !isApprovalContinuation(mcpReq);
-        const visibility = checkVisibility ? await findListVisibility(client, id, signal) : undefined;
+        const visibility = checkVisibility ? (await findOwnedList(client, id, signal))?.visibility : undefined;
         const privateAdd = visibility === 'private';
         if (!privateAdd) {
           const approvalResult = approval.require(mcpReq, context, `${action}:${id}:${itemId}`,
@@ -79,7 +61,7 @@ export function createModifyListItemsRegistration(client) {
 
         const response = await client.modifyListItem(id, itemId, action, {
           signal,
-          beforeRetry: privateAdd ? async () => await findListVisibility(client, id, signal) === 'private' : undefined,
+          beforeRetry: privateAdd ? async () => (await findOwnedList(client, id, signal))?.visibility === 'private' : undefined,
         });
         if (action === 'remove') return result({ data: { id, item_id: itemId, in_list: false } });
         const item = listItemSchema.safeParse(response);

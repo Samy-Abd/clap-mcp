@@ -171,31 +171,25 @@ Sur `429 RATE_LIMITED`, le serveur suit `Retry-After` et rejoue une fois la mêm
 
 ## Outil `delete_list`
 
-Supprime une liste et toutes ses entrées via `DELETE /v1/lists/{id}`, scope `lists:write`. La suppression exige un aperçu puis un accord explicite de l’utilisateur.
+Supprime une liste et toutes ses entrées via `DELETE /v1/lists/{id}`, avec le scope `lists:write`. Le serveur demande au client MCP de présenter l’aperçu et de recueillir l’accord explicite de l’utilisateur avant la suppression.
 
 | Paramètre | Requis | Valeur et défaut |
 | --- | --- | --- |
 | `id` | Oui | Identifiant de liste renvoyé par `get_lists`, 1 à 64 caractères parmi lettres ASCII, chiffres, `_` et `-`. |
-| `confirm` | Non | Booléen. La valeur par défaut `false` affiche un aperçu local. Passez `true` après accord explicite. |
-| `confirmation_id` | Pour confirmer | Chaîne de 64 caractères au maximum, renvoyée par l’aperçu. |
 
-Ce premier appel demande l’aperçu.
+Cet appel demande l’approbation de la suppression.
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"delete_list","arguments":{"id":"list_weekend"}}}
 ```
 
-Il renvoie `{ data: { id, confirmation_required: true, confirmation_id, message } }`. Présentez à l’utilisateur la liste visée et la suppression de toutes ses entrées. Après accord explicite, remplacez `JETON_RECU` par le `confirmation_id` de l’aperçu.
+L’aperçu identifie la liste et indique que toutes ses entrées seront supprimées. Il ajoute le nom et le nombre d’entrées lorsque ces informations sont disponibles dans les cinq premières pages de `GET /v1/lists`. Le nombre affiché peut évoluer avant la suppression. Le client gère l’approbation par formulaire sur MCP `2026-07-28` en stdio et HTTP, ou par élicitation sur stdio 2025 avec un client compatible. HTTP 2025 sans état renvoie `CONFIRMATION_UNAVAILABLE`. Les anciens champs `confirm` et `confirmation_id` sont refusés.
 
-```json
-{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"delete_list","arguments":{"id":"list_weekend","confirm":true,"confirmation_id":"JETON_RECU"}}}
-```
+Le succès `204` sans corps, y compris si la liste est déjà absente, renvoie `{ data: { id, deleted: true } }` dans `structuredContent` et une copie JSON dans le contenu texte MCP.
 
-Le succès `204` sans corps, y compris si la liste est déjà absente, renvoie `{ data: { id, deleted: true } }` dans `structuredContent` et une copie JSON dans le contenu texte MCP. L’aperçu identifie la cible sans vérifier son existence.
+L’approbation est liée à cette liste et consommée avant l’écriture. Elle expire après dix minutes. L’outil conserve au plus 256 demandes et évince la plus ancienne lorsque ce plafond est atteint. Les reprises HTTP doivent atteindre le même processus. Après erreur, expiration, éviction ou redémarrage, relancez l’appel pour demander une nouvelle approbation.
 
-La confirmation est liée à cette liste et consommée avant la tentative d’écriture. Elle expire après 10 minutes. L’outil conserve au plus 256 aperçus et évince le plus ancien lorsque ce plafond est atteint. Les deux appels doivent atteindre le même processus, y compris en HTTP. Après erreur, expiration, éviction ou redémarrage, obtenez un nouvel aperçu et un nouvel accord.
-
-Une confirmation manquante, expirée, réutilisée ou liée à une autre liste donne `INVALID_CONFIRMATION`. Les erreurs Refract, notamment `INVALID_TOKEN`, `INSUFFICIENT_SCOPE`, `NOT_FOUND` ou `WRITE_REFUSED`, conservent leur code et le `request_id` disponible. Sur `429`, l’outil rejoue la même requête une seule fois si `Retry-After` indique un entier de 0 à 60 secondes. Un succès autre que `204` produit `INVALID_RESPONSE`.
+Une approbation refusée, expirée, réutilisée ou liée à une autre liste donne `INVALID_CONFIRMATION`. Les erreurs Refract, notamment `INVALID_TOKEN`, `INSUFFICIENT_SCOPE`, `NOT_FOUND` ou `WRITE_REFUSED`, conservent leur code et le `request_id` disponible. Sur `429`, l’outil rejoue la même requête une seule fois si `Retry-After` indique un entier de 0 à 60 secondes. Un succès autre que `204` produit `INVALID_RESPONSE`.
 
 Les tests stdio et HTTP utilisent Refract simulée. La suppression réelle, ses effets sur toutes les entrées et le cas déjà absent restent à vérifier avec un compte authentifié disposant de `lists:write` et un accord explicite.
 

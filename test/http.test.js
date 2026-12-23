@@ -707,11 +707,66 @@ test('reorder_list preserves the README order over HTTP', { timeout: 10000 }, as
   assert.ok(!JSON.stringify(result).includes(refractToken));
 });
 
-test('delete_list confirms across separate HTTP requests', { timeout: 10000 }, async t => {
-  const { client, endpoint } = await connectServer(t, 'delete-list-success');
+test('delete_list fails closed over legacy stateless HTTP', { timeout: 10000 }, async t => {
+  const { client, endpoint } = await connectServer(t, 'delete-list-legacy-http', {
+    capabilities: { elicitation: { form: {} } },
+  });
   await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
-  const preview = await client.callTool({ name: 'delete_list', arguments: { id: 'list_weekend' } });
-  assert.equal(preview.structuredContent.data.confirmation_required, true);
-  const result = await client.callTool({ name: 'delete_list', arguments: { id: 'list_weekend', confirm: true, confirmation_id: preview.structuredContent.data.confirmation_id } });
+  const args = { id: 'list_weekend' };
+  const result = await client.callTool({ name: 'delete_list', arguments: args });
+  assert.equal(result.isError, true);
+  assert.equal(result.structuredContent.code, 'CONFIRMATION_UNAVAILABLE');
+  const forged = await client.callTool({
+    name: 'delete_list', arguments: { ...args, confirm: true, confirmation_id: 'old' },
+  });
+  assert.equal(forged.isError, true);
+  assert.match(forged.content[0].text, /invalid arguments|validation error/i);
+  const after = await client.callTool({ name: 'get_stats', arguments: {} });
+  assert.ok(!after.isError, after.content[0]?.text);
+});
+
+test('delete_list approves exactly one deletion across authenticated modern HTTP requests', { timeout: 10000 }, async t => {
+  const { client, endpoint } = await connectServer(t, 'delete-list-modern-http', {
+    versionNegotiation: { mode: { pin: '2026-07-28' } },
+    capabilities: { elicitation: { form: {} } },
+    inputRequired: { autoFulfill: false },
+  });
+  await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
+  const call = { name: 'delete_list', arguments: { id: 'list_weekend' } };
+  const key = 'confirm_list_deletion';
+
+  const declinedPreview = await client.callTool(call, { allowInputRequired: true });
+  assert.equal(declinedPreview.resultType, 'input_required');
+  const declined = await client.callTool({
+    ...call, requestState: declinedPreview.requestState, inputResponses: { [key]: { action: 'decline' } },
+  });
+  assert.equal(declined.isError, true);
+  assert.equal(declined.structuredContent.code, 'INVALID_CONFIRMATION');
+
+  const preview = await client.callTool(call, { allowInputRequired: true });
+  assert.equal(preview.resultType, 'input_required');
+  assert.match(preview.requestState, /^[a-f0-9-]{36}$/);
+  const { method, params } = preview.inputRequests[key];
+  assert.equal(method, 'elicitation/create');
+  assert.equal(params.mode, 'form');
+  assert.match(params.message, /list_weekend.*toutes ses entrées seront supprimées.*Nom "Week-end", 3 entrée\(s\)/);
+  assert.ok(!JSON.stringify(preview).includes(refractToken));
+  assert.ok(!JSON.stringify(preview).includes(httpToken));
+
+  const approved = { ...call, requestState: preview.requestState, inputResponses: { [key]: { action: 'accept', content: { confirm: true } } } };
+  const other = await client.callTool({ ...approved, arguments: { id: 'other' } });
+  assert.equal(other.isError, true);
+  assert.equal(other.structuredContent.code, 'INVALID_CONFIRMATION');
+  const before = await client.callTool({ name: 'get_stats', arguments: {} });
+  assert.ok(!before.isError, before.content[0]?.text);
+
+  const result = await client.callTool(approved);
+  assert.ok(!result.isError, result.content[0]?.text);
   assert.deepEqual(result.structuredContent, { data: { id: 'list_weekend', deleted: true } });
+  assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
+  const replay = await client.callTool(approved);
+  assert.equal(replay.isError, true);
+  assert.equal(replay.structuredContent.code, 'INVALID_CONFIRMATION');
+  const after = await client.callTool({ name: 'get_stats', arguments: {} });
+  assert.ok(!after.isError, after.content[0]?.text);
 });

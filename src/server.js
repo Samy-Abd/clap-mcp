@@ -59,7 +59,7 @@ export function createServerFactory(token) {
     registerCreateList(server, client);
     registerUpdateList(server, client);
     registerReorderList(server, client);
-    registerDeleteList(server);
+    registerDeleteList(server, context);
     registerGetListItems(server, client);
     registerModifyListItems(server, context);
     registerGetChanges(server, client);
