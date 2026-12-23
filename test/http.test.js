@@ -436,3 +436,14 @@ test("get_changes returns caller-driven pages over Streamable HTTP", { timeout: 
   }
   assert.equal(cursor, "caught_up");
 });
+
+test("creates a list over HTTP", { timeout: 10000 }, async (t) => {
+  const { client, endpoint } = await connectServer(t, "create-list-http");
+  await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
+  const response = await client.callTool({ name: "create_list", arguments: { name: "Sélection du week-end", description: "Films et séries à voir", visibility: "followers" } });
+  assert.ok(!response.isError, response.content[0]?.text);
+  assert.deepEqual(JSON.parse(response.content[0].text), response.structuredContent);
+  assert.equal(response.structuredContent.data.visibility, "followers");
+  assert.equal(response.structuredContent.data.description, "Films et séries à voir");
+  assert.ok(!JSON.stringify(response).includes(refractToken));
+});

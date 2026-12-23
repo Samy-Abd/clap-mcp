@@ -11,7 +11,7 @@ const inputSchema = z.strictObject({
 
 const timestampSchema = z.iso.datetime().regex(/T\d{2}:\d{2}:\d{2}/);
 
-const listSchema = z.object({
+export const listSchema = z.object({
   id: z.string(),
   name: z.string(),
   description: z.string().nullable(),

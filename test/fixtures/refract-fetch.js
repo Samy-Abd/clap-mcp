@@ -954,6 +954,29 @@ function listItems(url, options, headers) {
   return page([]);
 }
 
+let createListCalls = 0;
+let createListPrevious;
+function createList(url, options, headers) {
+  assert.equal(url.pathname, "/v1/lists");
+  assert.equal(options.method, "POST");
+  const key = headers.get("idempotency-key");
+  assert.match(key, /^"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"$/i);
+  const body = JSON.parse(options.body);
+  createListCalls++;
+  if (scenario === "create-list-retry") assert.equal(key, '"12345678-1234-4234-8234-123456789abc"');
+  if (scenario === "create-list-default") assert.equal(Object.hasOwn(body, "visibility"), false);
+  if (scenario === "create-list-retry" && createListCalls === 1) {
+    createListPrevious = [key, options.body];
+    return problem(429, "RATE_LIMITED", "create/429", { "retry-after": "0" });
+  }
+  if (scenario === "create-list-retry") assert.deepEqual([key, options.body], createListPrevious);
+  if (scenario === "create-list-error") return Response.json({ code: "CONFLICT", request_id: "create/409", detail: "duplicate_list_name" }, { status: 409 });
+  if (scenario === "create-list-invalid") return Response.json({ id: "bad" }, { status: 201 });
+  return Response.json({ id: "list_new", name: body.name, description: body.description ?? null,
+    visibility: body.visibility ?? "private", is_smart: false, item_count: 0, url: null,
+    created_at: timestamp, updated_at: timestamp }, { status: scenario === "create-list-wrong-status" ? 200 : 201 });
+}
+
 globalThis.fetch = async (input, options) => {
   if (removalExpected) return removeFromLibrary(input, options);
   if (scenario?.startsWith("set-watchlist")) watchlistFetchCalls += 1;
@@ -962,6 +985,7 @@ globalThis.fetch = async (input, options) => {
   assert.equal(url.origin, "https://getrefract.app");
   assert.equal(options.redirect, "error");
   assert.ok(headers.get("authorization") === `Bearer ${token}`);
+  if (url.pathname === "/v1/lists" && options.method === "POST") return createList(url, options, headers);
   if (scenario?.startsWith("set-watchlist") || url.pathname.startsWith("/v1/watchlist/")) {
     return setWatchlist(url, options, headers);
   }

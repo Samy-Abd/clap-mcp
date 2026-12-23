@@ -21,13 +21,14 @@ export const IDEMPOTENCY_KEY_FORMAT = /^[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-
 const PROBLEM_CODE_FORMAT = /^[A-Z][A-Z0-9_]{0,127}$/;
 
 export class RefractError extends Error {
-  constructor(message, { status, code, requestId, retryAfterSeconds } = {}) {
+  constructor(message, { status, code, requestId, retryAfterSeconds, detail } = {}) {
     super(message);
     this.name = "RefractError";
     this.code = code;
     if (status !== undefined) this.status = status;
     if (requestId !== undefined) this.requestId = requestId;
     if (retryAfterSeconds !== undefined) this.retryAfterSeconds = retryAfterSeconds;
+    if (detail !== undefined) this.detail = detail;
   }
 }
 
@@ -156,6 +157,9 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
         code,
         requestId,
         retryAfterSeconds,
+        detail: status === 409 && code === "CONFLICT" && method === "POST" && url === LISTS_URL
+          && safeProblemField(body?.detail, token, idempotencyKey) === "duplicate_list_name"
+          ? "duplicate_list_name" : undefined,
       });
     }
   }
@@ -344,6 +348,28 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
         throw protocolError("Refract returned an invalid calendar response.");
       }
       return body;
+    },
+
+    async createList({ name, description, visibility, idempotencyKey = randomUUID(), signal } = {}) {
+      if (typeof name !== "string" || name.length === 0 || [...name].length > 200) {
+        throw new TypeError("A list name between 1 and 200 characters is required.");
+      }
+      if (description !== undefined && description !== null
+          && (typeof description !== "string" || [...description].length > 2000)) {
+        throw new TypeError("A list description of at most 2000 characters or null is required.");
+      }
+      if (visibility !== undefined && !["public", "followers", "private"].includes(visibility)) {
+        throw new TypeError("List visibility must be public, followers or private.");
+      }
+      if (typeof idempotencyKey !== "string" || !IDEMPOTENCY_KEY_FORMAT.test(idempotencyKey)) {
+        throw new TypeError("A valid UUID idempotency key is required.");
+      }
+      return fetchJson(LISTS_URL, signal, "lists", {
+        method: "POST",
+        payload: { name, description, visibility },
+        idempotencyKey,
+        successStatuses: [201],
+      });
     },
 
     async lists(options) {
