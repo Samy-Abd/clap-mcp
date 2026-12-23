@@ -112,7 +112,7 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
   }
   const tokenInJson = JSON.stringify(token).slice(1, -1);
 
-  async function fetchJson(url, signal, resource, { method = "GET", payload, idempotencyKey, successStatuses, conflictDetails = [] } = {}) {
+  async function fetchJson(url, signal, resource, { method = "GET", payload, idempotencyKey, successStatuses, conflictDetails = [], beforeRetry } = {}) {
     const headers = {
       authorization: `Bearer ${token}`,
       accept: "application/json, application/problem+json",
@@ -166,7 +166,7 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
         } catch {
           throw cancellationError(resource);
         }
-        continue;
+        if (!beforeRetry || await beforeRetry()) continue;
       }
 
       const problemCode = safeProblemField(body?.code, token, idempotencyKey);
@@ -421,7 +421,7 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
       return fetchListPage(`${LISTS_URL}/${id}/items`, options);
     },
 
-    async modifyListItem(id, itemId, action, { signal } = {}) {
+    async modifyListItem(id, itemId, action, { signal, beforeRetry } = {}) {
       validateListId(id);
       validateWorkId(itemId);
       if (!["add", "remove"].includes(action)) throw new TypeError("Invalid list item action.");
@@ -430,6 +430,7 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
         method: add ? "PUT" : "DELETE",
         successStatuses: add ? [200, 201] : [204],
         conflictDetails: add ? ["ITEM_ALREADY_IN_LIST"] : undefined,
+        beforeRetry,
       });
     },
 

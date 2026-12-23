@@ -1,6 +1,5 @@
-import { acceptedContent, CLIENT_CAPABILITIES_META_KEY, inputRequired } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
-import { createPendingConfirmations } from './pending-confirmations.js';
+import { createToolApproval, isApprovalContinuation } from './tool-approval.js';
 import { refractErrorResponse } from './tool-response.js';
 
 const inputSchema = z.strictObject({
@@ -9,29 +8,18 @@ const inputSchema = z.strictObject({
   action: z.enum(['add', 'remove']).describe('Action sur la liste à voir'),
 });
 
-const confirmationKey = 'confirm_watchlist_removal';
-const confirmationForm = z.object({
-  confirm: z.boolean().describe('Je confirme le retrait de cette œuvre de ma liste à voir.'),
-});
-const confirmationSchema = z.strictObject(confirmationForm.shape);
-
 function toolResult(output) {
   return { structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };
 }
 
-function confirmationError(code, message) {
-  return { isError: true, ...toolResult({ code, message }) };
-}
-
-function invalidConfirmation() {
-  return confirmationError('INVALID_CONFIRMATION',
-    'Le retrait exige une approbation explicite valide pour cette œuvre. Relancez le retrait pour demander une nouvelle approbation.');
-}
-
 export function createSetWatchlistRegistration(client) {
-  const pendingConfirmations = createPendingConfirmations();
+  const approval = createToolApproval({
+    key: 'confirm_watchlist_removal',
+    invalidMessage: 'Le retrait exige une approbation explicite valide pour cette œuvre. Relancez le retrait pour demander une nouvelle approbation.',
+    unavailableMessage: 'Le retrait exige un client MCP compatible avec les formulaires. Utilisez MCP 2026-07-28 sur HTTP ou un client compatible sur stdio.',
+  });
 
-  return function registerSetWatchlist(server, { era, requestInfo }) {
+  return function registerSetWatchlist(server, context) {
     server.registerTool(
       'set_watchlist',
       {
@@ -41,42 +29,22 @@ export function createSetWatchlistRegistration(client) {
         annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
       },
       async ({ id, action }, { mcpReq }) => {
-        const { signal, inputResponses, droppedInputResponseKeys } = mcpReq;
-        const requestState = mcpReq.requestState();
-        const isContinuation = requestState !== undefined || inputResponses !== undefined;
+        const { signal } = mcpReq;
 
         try {
           if (action === 'add') {
-            if (isContinuation) return invalidConfirmation();
+            if (isApprovalContinuation(mcpReq)) return approval.invalid();
             return toolResult({ data: await client.addToWatchlist(id, { signal }) });
           }
 
-          if (era === 'legacy' && requestInfo) {
-            return confirmationError('CONFIRMATION_UNAVAILABLE',
-              'Le retrait exige un client MCP compatible avec les formulaires. Utilisez MCP 2026-07-28 sur HTTP ou un client compatible sur stdio.');
-          }
-
-          const target = `${era}:${id}`;
-          if (!isContinuation) {
-            const preview = inputRequired.elicit({
-              message: `Retrait de l’œuvre Refract ${id} de la liste à voir. `
-                + 'Ce retrait enlève l’entrée de statut planned de la bibliothèque. '
-                + 'Refract refuse le retrait si son statut est différent de planned ou si elle a une note, une critique ou un visionnage. '
-                + 'Confirmez-vous ce retrait ?',
-              requestedSchema: confirmationForm,
-            });
-            return inputRequired({
-              inputRequests: { [confirmationKey]: preview },
-              requestState: pendingConfirmations.issue(target),
-            });
-          }
-
-          if (!pendingConfirmations.consume(requestState, target)
-            || (era === 'modern' && !supportsFormElicitation(mcpReq.envelope))
-            || droppedInputResponseKeys?.length
-            || acceptedContent(inputResponses, confirmationKey, confirmationSchema)?.confirm !== true) {
-            return invalidConfirmation();
-          }
+          const approvalResult = approval.require(mcpReq, context, id, {
+            message: `Retrait de l’œuvre Refract ${id} de la liste à voir. `
+              + 'Ce retrait enlève l’entrée de statut planned de la bibliothèque. '
+              + 'Refract refuse le retrait si son statut est différent de planned ou si elle a une note, une critique ou un visionnage. '
+              + 'Confirmez-vous ce retrait ?',
+            description: 'Je confirme le retrait de cette œuvre de ma liste à voir.',
+          });
+          if (approvalResult) return approvalResult;
 
           await client.removeFromWatchlist(id, { signal });
           return toolResult({ data: { id, action, on_watchlist: false } });
@@ -86,10 +54,4 @@ export function createSetWatchlistRegistration(client) {
       },
     );
   };
-}
-
-function supportsFormElicitation(envelope) {
-  const elicitation = envelope?.[CLIENT_CAPABILITIES_META_KEY]?.elicitation;
-  // The SDK also accepts a bare elicitation capability for forms.
-  return elicitation && (elicitation.form || !elicitation.url);
 }

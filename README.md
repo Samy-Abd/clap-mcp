@@ -231,8 +231,6 @@ Ajoutez un film, une série ou un anime à une liste personnalisée, ou retirez 
 | `id` | Requis. Identifiant de liste renvoyé par `get_lists`. |
 | `item_id` | Requis. `ids.refract` de l’œuvre, distinct de l’identifiant de liste. |
 | `action` | Requis : `add` ou `remove`. |
-| `confirm` | Booléen facultatif, `false` par défaut. `true` uniquement pour un retrait explicitement accepté. |
-| `confirmation_id` | Chaîne facultative d’au plus 64 caractères, sans défaut. Requise pour confirmer le retrait de la même paire liste/œuvre. Interdite pour `add`. |
 
 Les deux identifiants comportent de 1 à 64 caractères parmi `A-Z`, `a-z`, `0-9`, `_` et `-`. Les arguments supplémentaires sont refusés. Après initialisation MCP, envoyez par exemple cet appel en stdio ou Streamable HTTP.
 
@@ -240,23 +238,19 @@ Les deux identifiants comportent de 1 à 64 caractères parmi `A-Z`, `a-z`, `0-9
 {"jsonrpc":"2.0","id":24,"method":"tools/call","params":{"name":"modify_list_items","arguments":{"id":"list_weekend","item_id":"m_a","action":"add"}}}
 ```
 
-L’ajout est immédiat, sans confirmation. Le résultat `{ data: ListItem }` figure dans `structuredContent` et dans le texte JSON. `ListItem` contient `type`, `is_anime`, `ids`, `title`, `original_title`, `year`, `position`, `note` et `added_at`. Les succès `201` et `200` sont acceptés.
+Le serveur consulte jusqu’à cinq pages de 200 listes avant l’ajout. Le scope `lists:write` inclut `lists:read`. L’ajout à une liste dont la visibilité `private` a pu être vérifiée s’exécute directement. Une liste visible par les abonnés ou le public, ou dont la visibilité reste inconnue au terme de la lecture, exige une approbation par le client MCP. Une erreur de l’API lors de la lecture est renvoyée avant l’écriture. Refract n’expose aucun prérequis conditionnel de visibilité sur le `PUT`. La visibilité peut donc changer entre la vérification et l’écriture. Le résultat `{ data: ListItem }` figure dans `structuredContent` et dans le texte JSON. `ListItem` contient `type`, `is_anime`, `ids`, `title`, `original_title`, `year`, `position`, `note` et `added_at`. Les succès `201` et `200` sont acceptés. [Scopes Refract](https://getrefract.app/developers/authentication#scopes) · [Contrat OpenAPI Refract](https://getrefract.app/v1/openapi.json)
 
-Pour retirer l’entrée, commencez par cet appel qui renvoie un aperçu local.
+Pour retirer l’entrée, envoyez cet appel. Le serveur demande au client MCP de présenter l’aperçu et de recueillir l’accord de l’utilisateur.
 
 ```json
 {"jsonrpc":"2.0","id":25,"method":"tools/call","params":{"name":"modify_list_items","arguments":{"id":"list_weekend","item_id":"m_a","action":"remove"}}}
 ```
 
-L’aperçu renvoie `{ data: { id, item_id, confirmation_required: true, confirmation_id, message } }`. Présentez la liste, l’œuvre et les effets décrits dans `message`, puis obtenez l’accord explicite de l’utilisateur. Transmettez ensuite le `confirmation_id` renvoyé par l’aperçu.
+L’aperçu identifie la liste et l’œuvre et indique l’effet de l’écriture. L’accord porte sur l’action et cette paire précise. Le client gère l’échange d’approbation par formulaire sur MCP `2026-07-28` en stdio et HTTP, ou par élicitation en stdio 2025 avec un client compatible. Les champs `confirm` et `confirmation_id` déclenchent une erreur de validation. Les actions exigeant un accord sont refusées sur HTTP 2025 sans état.
 
-```json
-{"jsonrpc":"2.0","id":26,"method":"tools/call","params":{"name":"modify_list_items","arguments":{"id":"list_weekend","item_id":"m_a","action":"remove","confirm":true,"confirmation_id":"REMPLACER_PAR_LE_CONFIRMATION_ID_DE_L_APERCU"}}}
-```
+Le retrait accepte `204` sans corps, y compris si l’entrée est déjà absente, et renvoie `{ data: { id, item_id, in_list: false } }`. Chaque approbation est à usage unique, consommée avant l’écriture, valable 10 minutes dans le même processus et limitée à 256 demandes en attente par outil. Après une erreur, une expiration ou un redémarrage, relancez l’appel pour demander une nouvelle approbation.
 
-Le retrait accepte `204` sans corps, y compris si l’entrée est déjà absente, et renvoie `{ data: { id, item_id, in_list: false } }`. Chaque confirmation est à usage unique, consommée avant l’écriture, valable 10 minutes dans le même processus et limitée à 256 confirmations en attente par outil (éviction de la plus ancienne). Les requêtes HTTP séparées partagent les confirmations du processus. Après erreur, expiration ou redémarrage, obtenez un nouvel aperçu et un nouvel accord.
-
-Une confirmation absente, une mauvaise paire ou un rejeu produit `INVALID_CONFIRMATION` sans `DELETE`. Les erreurs Refract sont restituées avec `isError`, `code` et, si disponibles, `request_id` et `retry_after_seconds`. Les erreurs courantes incluent `401 INVALID_TOKEN`, `403 INSUFFICIENT_SCOPE`, `404 NOT_FOUND`, `409 CONFLICT` (le détail sûr `ITEM_ALREADY_IN_LIST` est conservé), `422 SMART_LIST_UNSUPPORTED` pour les listes intelligentes et `429 RATE_LIMITED`. Les réponses de succès hors contrat produisent `INVALID_RESPONSE`. Sur `429`, le serveur respecte `Retry-After` et rejoue une seule fois la même requête pour un délai entier de 0 à 60 secondes. Les autres délais sont remontés au client.
+Une approbation refusée, invalide, expirée ou rejouée produit `INVALID_CONFIRMATION` sans écriture. HTTP 2025 sans état renvoie `CONFIRMATION_UNAVAILABLE` pour une action qui exige un formulaire. Les erreurs Refract sont restituées avec `isError`, `code` et, si disponibles, `request_id` et `retry_after_seconds`. Les erreurs courantes incluent `401 INVALID_TOKEN`, `403 INSUFFICIENT_SCOPE`, `404 NOT_FOUND`, `409 CONFLICT` (le détail sûr `ITEM_ALREADY_IN_LIST` est conservé), `422 SMART_LIST_UNSUPPORTED` pour les listes intelligentes et `429 RATE_LIMITED`. Les réponses de succès hors contrat produisent `INVALID_RESPONSE`. Sur `429`, le serveur respecte `Retry-After` et rejoue une seule fois la même requête pour un délai entier de 0 à 60 secondes. Pour un ajout direct, il vérifie à nouveau que la liste est privée avant de rejouer le `PUT`. Si cette visibilité ne se confirme plus, le `429` initial est renvoyé et un nouvel appel peut demander l’approbation nécessaire.
 
 Les tests stdio et HTTP vérifient les ajouts, les retraits confirmés et les erreurs avec Refract simulée. L’ajout, le retrait et les effets sur une liste réelle restent à vérifier avec un compte authentifié disposant de `lists:write`.
 

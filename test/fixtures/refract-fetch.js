@@ -1230,42 +1230,84 @@ function changes(url, options, headers) {
 }
 const modifyPlans = {
   "modify-items-validation": ["GET"],
-  "modify-items-add": ["PUT", "PUT", "PUT", "GET"],
-  "modify-items-remove": ["GET", "DELETE", "DELETE", "GET"],
-  "modify-items-http": ["PUT", "GET", "DELETE", "GET"],
-  "modify-items-errors": ["PUT", "PUT", "PUT", "PUT", "GET"],
+  "modify-items-add": ["LIST", "PUT", "LIST", "PUT", "LIST", "PUT", "GET"],
+  "modify-items-remove": ["GET", "GET", "DELETE", "DELETE", "GET"],
+  "modify-items-legacy-stdio": ["DELETE", "GET"],
+  "modify-items-http": ["LIST", "PUT", "LIST", "GET"],
+  "modify-items-modern-http": ["LIST", "LIST", "PUT", "DELETE", "GET"],
+  "modify-items-errors": ["LIST", "PUT", "LIST", "PUT", "LIST", "PUT", "LIST", "PUT", "GET"],
+  "modify-items-public": ["LIST", "PUT", "GET"],
+  "modify-items-followers": ["LIST", "LIST", "PUT", "GET"],
+  "modify-items-unknown": ["LIST", "PUT", "GET"],
+  "modify-items-cycle": ["LIST", "LIST", "PUT", "GET"],
+  "modify-items-bounded": ["LIST", "LIST", "LIST", "LIST", "LIST", "PUT", "GET"],
+  "modify-items-invalid-page": ["LIST", "PUT", "GET"],
+  "modify-items-visibility-error": ["LIST", "GET"],
+  "modify-items-visibility-changed": ["LIST", "PUT", "LIST", "LIST", "PUT", "GET"],
 };
 let modifyCalls = 0;
 let modifyFailure;
 let modifyRetryAt;
+let modifyTime = Date.now();
+if (scenario === "modify-items-remove") Date.now = () => modifyTime;
+
+function modifyListPage(url, index) {
+  assert.equal(url.pathname, "/v1/lists");
+  let cursor;
+  if (["modify-items-followers", "modify-items-bounded", "modify-items-cycle"].includes(scenario) && index > 0) {
+    cursor = `list_page_${index}`;
+  }
+  const expectedParams = cursor ? [["limit", "200"], ["cursor", cursor]] : [["limit", "200"]];
+  assert.deepEqual([...url.searchParams], expectedParams);
+
+  const list = (visibility) => ({
+    id: "list_weekend", name: "Week-end", description: null, visibility, is_smart: false, item_count: 7,
+    url: null, created_at: timestamp, updated_at: timestamp,
+  });
+  if (scenario === "modify-items-visibility-error") return problem(403, "INSUFFICIENT_SCOPE", "modify/list-403");
+  if (scenario === "modify-items-cycle") return index === 0 ? page([], "list_page_1") : page([list("private")], cursor);
+  if (scenario === "modify-items-bounded") return page([], `list_page_${index + 1}`);
+  if (scenario === "modify-items-invalid-page") {
+    return Response.json({ data: [list("private")], next_cursor: null, has_more: true });
+  }
+  if (scenario === "modify-items-followers") return index === 0 ? page([], "list_page_1") : page([list("followers")]);
+  if (scenario === "modify-items-unknown") return page([list("future_visibility")]);
+  const publicList = ["modify-items-public", "modify-items-modern-http"].includes(scenario)
+    || (["modify-items-http", "modify-items-visibility-changed"].includes(scenario) && index >= 2);
+  return page([list(publicList ? "public" : "private")]);
+}
+
 function modifyItems(input, options) {
   try {
     if (modifyFailure) throw modifyFailure;
     const index = modifyCalls++;
     const url = new URL(input);
-    assert.equal(options.method, modifyPlans[scenario][index]);
+    const expected = modifyPlans[scenario][index];
+    assert.equal(options.method, expected === "LIST" ? "GET" : expected);
     assert.equal(url.origin, "https://getrefract.app");
-    assert.equal(url.search, "");
     assert.equal(options.redirect, "error");
     assert.equal(options.body, undefined);
     assert.deepEqual([...new Headers(options.headers)], [["accept", "application/json, application/problem+json"], ["authorization", `Bearer ${token}`]]);
+    if (expected === "LIST") return modifyListPage(url, index);
+    assert.equal(url.search, "");
     if (options.method === "GET") {
       assert.equal(url.pathname, "/v1/stats");
+      if (scenario === "modify-items-remove" && index === 0) modifyTime += 10 * 60 * 1000;
       return stats(url, options);
     }
     assert.match(url.pathname, /^\/v1\/lists\/list_weekend\/items\/m_(a|conflict|unsafe|smart|invalid)$/);
-    if (scenario === "modify-items-add" && index === 0) {
+    if (["modify-items-add", "modify-items-visibility-changed"].includes(scenario) && index === 1) {
       modifyRetryAt = performance.now();
-      return problem(429, "RATE_LIMITED", "modify/429", { "retry-after": "1" });
+      return problem(429, "RATE_LIMITED", "modify/429", { "retry-after": scenario === "modify-items-add" ? "1" : "0" });
     }
-    if (scenario === "modify-items-add" && index === 1) assert.ok(performance.now() - modifyRetryAt >= 990);
+    if (scenario === "modify-items-add" && index === 3) assert.ok(performance.now() - modifyRetryAt >= 990);
     if (url.pathname.endsWith("m_conflict") || url.pathname.endsWith("m_unsafe")) {
       return Response.json({ code: "CONFLICT", request_id: "modify/409", detail: url.pathname.endsWith("m_conflict") ? "ITEM_ALREADY_IN_LIST" : `Bearer ${token}` }, { status: 409 });
     }
     if (url.pathname.endsWith("m_smart")) return problem(422, "SMART_LIST_UNSUPPORTED", "modify/422");
     if (url.pathname.endsWith("m_invalid")) return Response.json({});
     if (options.method === "DELETE") return new Response(null, { status: 204 });
-    return Response.json({ type: "movie", is_anime: false, ids: { refract: "m_a", tmdb: 123, imdb: null, tvdb: null }, title: "Un autre jour", original_title: null, year: 2001, position: 9, note: null, added_at: timestamp }, { status: index === 2 ? 200 : 201 });
+    return Response.json({ type: "movie", is_anime: false, ids: { refract: "m_a", tmdb: 123, imdb: null, tvdb: null }, title: "Un autre jour", original_title: null, year: 2001, position: 9, note: null, added_at: timestamp }, { status: index === 5 ? 200 : 201 });
   } catch (error) {
     modifyFailure = error;
     throw error;

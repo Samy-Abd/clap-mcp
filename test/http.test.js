@@ -500,7 +500,7 @@ test("creates a list over HTTP", { timeout: 10000 }, async (t) => {
   assert.ok(!JSON.stringify(response).includes(refractToken));
 });
 
-test("modify_list_items confirms removal across separate HTTP requests", { timeout: 10000 }, async (t) => {
+test("modify_list_items permits private additions and refuses approval-required operations over legacy HTTP", { timeout: 10000 }, async (t) => {
   const { client, endpoint } = await connectServer(t, "modify-items-http");
   await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
   const target = { id: "list_weekend", item_id: "m_a" };
@@ -514,19 +514,54 @@ test("modify_list_items confirms removal across separate HTTP requests", { timeo
   const added = await modify({ action: "add" });
   assert.ok(!added.isError, added.content[0].text);
   assert.equal(added.structuredContent.data.ids.refract, target.item_id);
-  const preview = await modify({ action: "remove" });
-  assert.ok(!preview.isError, preview.content[0].text);
-  const confirmation_id = preview.structuredContent.data.confirmation_id;
-  assert.equal(preview.structuredContent.data.confirmation_required, true);
-  const before = await client.callTool({ name: "get_stats", arguments: {} });
-  assert.ok(!before.isError, before.content[0].text);
-  const removed = await modify({ action: "remove", confirm: true, confirmation_id });
-  assert.ok(!removed.isError, removed.content[0].text);
-  assert.deepEqual(removed.structuredContent, { data: { ...target, in_list: false } });
-  const replay = await modify({ action: "remove", confirm: true, confirmation_id });
-  assert.equal(replay.structuredContent.code, "INVALID_CONFIRMATION");
+  for (const action of ["remove", "add"]) {
+    const refused = await modify({ action });
+    assert.equal(refused.isError, true);
+    assert.equal(refused.structuredContent.code, "CONFIRMATION_UNAVAILABLE");
+  }
   const after = await client.callTool({ name: "get_stats", arguments: {} });
   assert.ok(!after.isError, after.content[0].text);
+});
+
+test("modify_list_items confirms shared additions and removals across modern HTTP requests", { timeout: 10000 }, async (t) => {
+  const { client, endpoint } = await connectServer(t, "modify-items-modern-http", {
+    versionNegotiation: { mode: { pin: "2026-07-28" } },
+    capabilities: { elicitation: { form: {} } },
+    inputRequired: { autoFulfill: true },
+  });
+  const prompts = [];
+  client.setRequestHandler("elicitation/create", ({ params }) => {
+    assert.equal(params.mode, "form");
+    assert.deepEqual(params.requestedSchema.required, ["confirm"]);
+    prompts.push(params.message);
+    return prompts.length === 1 ? { action: "decline" } : { action: "accept", content: { confirm: true } };
+  });
+  await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
+
+  const target = { id: "list_weekend", item_id: "m_a" };
+  async function modify(action) {
+    const result = await client.callTool({ name: "modify_list_items", arguments: { ...target, action } });
+    assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
+    assert.ok(!JSON.stringify(result).includes(refractToken));
+    assert.ok(!JSON.stringify(result).includes(httpToken));
+    return result;
+  }
+
+  const refused = await modify("add");
+  assert.equal(refused.isError, true);
+  assert.equal(refused.structuredContent.code, "INVALID_CONFIRMATION");
+  const added = await modify("add");
+  assert.ok(!added.isError, added.content[0]?.text);
+  assert.equal(added.structuredContent.data.ids.refract, target.item_id);
+  const removed = await modify("remove");
+  assert.ok(!removed.isError, removed.content[0]?.text);
+  assert.deepEqual(removed.structuredContent, { data: { ...target, in_list: false } });
+  assert.equal(prompts.length, 3);
+  assert.match(prompts[0], /m_a.*list_weekend.*liste est publique/);
+  assert.equal(prompts[1], prompts[0]);
+  assert.match(prompts[2], /m_a.*position.*list_weekend/);
+  const after = await client.callTool({ name: "get_stats", arguments: {} });
+  assert.ok(!after.isError, after.content[0]?.text);
 });
 
 test("update_list clears description and updates visibility over HTTP", { timeout: 10000 }, async (t) => {
