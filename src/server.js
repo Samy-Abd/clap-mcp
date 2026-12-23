@@ -23,7 +23,7 @@ import { registerLogWatch } from './log-watch.js';
 import { createRefractClient } from './refract-client.js';
 import { createRemoveFromLibraryRegistration } from './remove-from-library.js';
 import { registerSearchLibrary } from './search-library.js';
-import { registerSetRating } from './set-rating.js';
+import { createSetRatingRegistration } from './set-rating.js';
 import { registerSetStatus } from './set-status.js';
 import { createSetWatchlistRegistration } from './set-watchlist.js';
 
@@ -34,6 +34,7 @@ export function createServerFactory(token) {
   const registerRemoveWatch = createRemoveWatchRegistration(client);
   const registerModifyListItems = createModifyListItemsRegistration(client);
   const registerRemoveFromLibrary = createRemoveFromLibraryRegistration(client);
+  const registerSetRating = createSetRatingRegistration(client);
   const registerSetWatchlist = createSetWatchlistRegistration(client);
 
   return function createServer(context) {
@@ -46,7 +47,7 @@ export function createServerFactory(token) {
     registerGetUpNext(server, client);
     registerGetWatchlist(server, client);
     registerLogWatch(server, client);
-    registerSetRating(server, client);
+    registerSetRating(server, context);
     registerSetStatus(server, client);
     registerSetWatchlist(server, context);
     registerRemoveFromLibrary(server, context);

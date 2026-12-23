@@ -254,8 +254,30 @@ function upNext(url, options, headers) {
 
 const ratingWrites = new Set();
 let pendingRatingRetry;
+const ratingApprovalPlans = {
+  "set-rating-legacy": [["/v1/ratings/movies/m_a", { value: 7, visibility: "private" }], []],
+  "set-rating-modern-stdio": [[], ["/v1/ratings/episodes/s_a/0/2", { value: 8, visibility: "public" }], []],
+  "set-rating-modern-http": [[],
+    ["/v1/ratings/episodes/s_a/0/2", { value: 8, visibility: "public" }],
+    ["/v1/ratings/shows/s_a", { value: 9, visibility: "followers" }], []],
+};
+let ratingApprovalCalls = 0;
+let ratingApprovalFailure;
 
-function setRating(url, options, headers) {
+function ratingApprovalRequest(url, options, headers) {
+  try {
+    if (ratingApprovalFailure) throw ratingApprovalFailure;
+    const [path, body] = ratingApprovalPlans[scenario][ratingApprovalCalls++];
+    if (!path) return stats(url, options);
+    assert.equal(url.pathname, path);
+    return setRating(url, options, headers, body);
+  } catch (error) {
+    ratingApprovalFailure = error;
+    throw error;
+  }
+}
+
+function setRating(url, options, headers, approvedBody) {
   assert.equal(options.method, "PUT");
   assert.equal(url.search, "");
   assert.equal(headers.get("content-type"), "application/json");
@@ -264,7 +286,7 @@ function setRating(url, options, headers) {
   const body = JSON.parse(options.body);
 
   if (scenario === "set-rating-errors") {
-    assert.deepEqual(body, { value: 7 });
+    assert.deepEqual(body, { value: 7, visibility: "private" });
     const errors = {
       "/v1/ratings/movies/m_conflict": [409, "CONFLICT", "set-rating/request-409"],
       "/v1/ratings/movies/m_denied": [403, "INSUFFICIENT_SCOPE", "set-rating/request-403"],
@@ -288,17 +310,17 @@ function setRating(url, options, headers) {
     return problem(...errors[url.pathname]);
   }
 
-  assert.ok(["set-rating", "search-and-library"].includes(scenario));
+  assert.ok(approvedBody || ["set-rating", "search-and-library"].includes(scenario));
   const written = ratingWrites.has(url.pathname);
   const specialRating = { ...episodeRating, episode: { ...episodeRating.episode, season: 0 }, completed_on: null };
   const current = {
-    "/v1/ratings/movies/m_a": [movieRating, { value: 7 }, { value: 10, visibility: "public" }],
-    "/v1/ratings/shows/s_a": [animeRating, { value: 9, visibility: "followers" }, { value: 1 }],
-    "/v1/ratings/episodes/s_a/0/2": [specialRating, { value: 8, visibility: "private" }, { value: 10 }],
+    "/v1/ratings/movies/m_a": [movieRating, { value: 7, visibility: "private" }, { value: 10, visibility: "public" }],
+    "/v1/ratings/shows/s_a": [animeRating, { value: 9, visibility: "followers" }, { value: 1, visibility: "private" }],
+    "/v1/ratings/episodes/s_a/0/2": [specialRating, { value: 8, visibility: "private" }, { value: 10, visibility: "private" }],
   }[url.pathname];
   assert.ok(current);
   const [rating, createBody, updateBody] = current;
-  assert.deepEqual(body, written ? updateBody : createBody);
+  assert.deepEqual(body, approvedBody ?? (written ? updateBody : createBody));
 
   if (scenario === "set-rating" && url.pathname === "/v1/ratings/movies/m_a" && !written) {
     const request = [url.href, options.method, [...headers], options.body];
@@ -1080,6 +1102,7 @@ globalThis.fetch = async (input, options) => {
   assert.equal(url.origin, "https://getrefract.app");
   assert.equal(options.redirect, "error");
   assert.ok(headers.get("authorization") === `Bearer ${token}`);
+  if (ratingApprovalPlans[scenario]) return ratingApprovalRequest(url, options, headers);
   if (scenario?.startsWith("update-list-")) return updateList(url, options, headers);
   if (url.pathname === "/v1/lists" && options.method === "POST") return createList(url, options, headers);
   if (scenario?.startsWith("set-watchlist") || url.pathname.startsWith("/v1/watchlist/")) {

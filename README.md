@@ -498,14 +498,14 @@ Un succès `204` renvoie `{ data: { ...cible, removed: true } }` dans `structure
 
 ## Outil `set_rating`
 
-Attribuez ou modifiez la note d’un film, d’une série, d’un anime ou d’un épisode avec le scope `ratings:write`. Aucun visionnage préalable n’est requis. L’appel s’exécute sans confirmation et fixe la valeur de la note, en remplaçant la précédente si elle existe. Le paramètre `visibility` peut aussi modifier qui peut voir la note. Les routes `PUT` sont idempotentes et l’appel s’effectue sans clé d’idempotence. [Écritures Refract](https://getrefract.app/developers/writing)
+Attribuez ou modifiez la note d’un film, d’une série, d’un anime ou d’un épisode avec le scope `ratings:write`. Aucun visionnage préalable n’est requis. L’appel fixe la note et sa visibilité, en remplaçant la valeur précédente si elle existe. Une note privée s’enregistre directement. Publier la note ou la rendre visible aux abonnés exige un accord explicite. Les routes `PUT` sont idempotentes et l’appel s’effectue sans clé d’idempotence. [Écritures Refract](https://getrefract.app/developers/writing)
 
 | Paramètre | Valeurs et défaut |
 | --- | --- |
 | `target` | Requis, sans valeur par défaut. Choisissez `movie` pour un film, `show` pour une série ou `episode` pour un épisode. Pour un anime, choisissez la cible qui correspond à son format. |
 | `id` | Requis, sans valeur par défaut. Utilisez `ids.refract` du film ou de la série. Pour un épisode, fournissez l’identifiant de la série. L’identifiant comporte de 1 à 64 lettres ASCII, chiffres, tirets ou tirets bas. |
 | `value` | Requis, sans valeur par défaut. Entier de 1 à 10. |
-| `visibility` | Facultatif. Valeurs possibles `public`, `followers` et `private`. Si omis, Refract crée une note publique ou conserve la visibilité de la note existante. |
+| `visibility` | Requis, sans valeur par défaut. Choisissez `private`, `followers` ou `public`. Un appel qui omet ce champ est refusé pour éviter la création implicite d’une note publique. |
 | `season` | Requis et réservé aux épisodes, sans valeur par défaut. Numéro de saison TMDB, entier de 0 à 10 000. La saison 0 désigne les épisodes spéciaux. |
 | `number` | Requis et réservé aux épisodes, sans valeur par défaut. Numéro TMDB dans la saison, entier de 1 à 100 000. |
 
@@ -524,6 +524,8 @@ Après l’initialisation MCP, cet exemple attribue une note privée de 8 sur 10
 ```
 
 L’outil appelle `PUT /v1/ratings/movies/{id}`, `PUT /v1/ratings/shows/{id}` ou `PUT /v1/ratings/episodes/{id}/{season}/{number}` selon la cible. Refract renvoie une note `Rating` avec le statut `201` à la création ou `200` à la mise à jour ou si la note est déjà dans l’état demandé. Le résultat MCP contient cette note dans `structuredContent.data` et une copie de l’enveloppe `{ data }` dans le contenu texte JSON. La note contient `target`, `value`, `work`, `episode`, `completed_on`, `rated_at` et `updated_at`. Selon la cible et les données de Refract, `work`, `episode` et `completed_on` peuvent valoir `null`. [Contrat OpenAPI Refract](https://getrefract.app/v1/openapi.json)
+
+Pour `public` et `followers`, le client présente la cible, la valeur et l’audience dans un formulaire MCP. L’accord porte sur ces paramètres exacts et ne s’utilise qu’une fois. Il est pris en charge en MCP `2026-07-28` sur stdio ou HTTP, ou par élicitation sur stdio 2025 avec un client compatible. HTTP 2025 sans état renvoie `CONFIRMATION_UNAVAILABLE` pour une note partagée. Une approbation refusée, invalide, expirée ou rejouée renvoie `INVALID_CONFIRMATION`.
 
 Les paramètres invalides déclenchent une erreur de validation MCP. Les erreurs Refract sont signalées par `isError` avec un `code` et, lorsqu’ils sont disponibles, `request_id` et `retry_after_seconds`. Les cas courants incluent `401 INVALID_TOKEN` pour un jeton invalide, `403 INSUFFICIENT_SCOPE` pour un scope manquant, `404 NOT_FOUND` pour une cible introuvable, `409 CONFLICT` pour une modification concurrente et `422 WRITE_REFUSED` pour un changement refusé par Refract. Une réponse de succès hors contrat peut produire `INVALID_RESPONSE`. [Erreurs Refract](https://getrefract.app/developers/errors)
 

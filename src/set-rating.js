@@ -1,15 +1,16 @@
 import * as z from 'zod/v4';
 import { RefractError } from './refract-client.js';
+import { createToolApproval, isApprovalContinuation } from './tool-approval.js';
 import { refractErrorResponse } from './tool-response.js';
 
-const visibilityDescription = 'Sans ce paramètre, la visibilité est publique à la création et reste inchangée lors d’une modification.';
+const visibilityDescription = 'Visibilité explicite de la note. Les valeurs public et followers exigent une approbation par formulaire MCP.';
 
 const inputSchema = z.strictObject({
   target: z.enum(['show', 'movie', 'episode']).describe('Film (movie), série ou anime (show), ou épisode (episode)'),
   id: z.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/)
     .describe('Identifiant ids.refract du film ou de la série. Pour un épisode, fournir celui de sa série.'),
   value: z.int().min(1).max(10).describe('Note entière de 1 à 10'),
-  visibility: z.enum(['public', 'followers', 'private']).optional().describe(visibilityDescription),
+  visibility: z.enum(['public', 'followers', 'private']).describe(visibilityDescription),
   season: z.int().min(0).max(10000).optional()
     .describe('Saison dans la numérotation TMDB. Requise et réservée aux épisodes.'),
   number: z.int().min(1).max(100000).optional()
@@ -36,17 +37,44 @@ function matchesRating(data, id, { target, value, season, number }) {
   ));
 }
 
-export function registerSetRating(server, client) {
-  server.registerTool(
+function approvalPrompt({ id, target, value, visibility, season, number }) {
+  const resource = target === 'episode'
+    ? `l’épisode ${number} de la saison ${season} (numérotation TMDB) de la série Refract ${id}`
+    : `${target === 'movie' ? 'le film' : 'la série ou l’anime'} Refract ${id}`;
+  const audience = visibility === 'public' ? 'publique (visible par tous)' : 'visible par vos abonnés';
+  return {
+    message: `Pour ${resource}, la note de ${value}/10 sera ${audience}. `
+      + 'Si une note existe déjà, sa valeur et sa visibilité seront remplacées. Confirmez-vous ce partage ?',
+    description: 'Je confirme l’enregistrement de cette note et sa visibilité.',
+  };
+}
+
+export function createSetRatingRegistration(client) {
+  const approval = createToolApproval({
+    key: 'confirm_rating_sharing',
+    invalidMessage: 'Le partage exige une approbation explicite valide pour cette note. Relancez l’appel pour demander une nouvelle approbation.',
+    unavailableMessage: 'Le partage exige un client MCP compatible avec les formulaires. Utilisez MCP 2026-07-28 sur HTTP ou un client compatible sur stdio.',
+  });
+
+  return (server, context) => server.registerTool(
     'set_rating',
     {
       description: `Attribue ou modifie une note de film, série, anime ou épisode dans Refract (scope ratings:write). Aucun visionnage préalable requis. ${visibilityDescription}`,
       inputSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
-    async ({ id, ...rating }, { signal }) => {
+    async ({ id, target, value, visibility, season, number }, { mcpReq }) => {
+      const rating = { target, value, visibility, season, number };
       try {
-        const data = await client.setRating(id, { ...rating, signal });
+        if (visibility === 'private') {
+          if (isApprovalContinuation(mcpReq)) return approval.invalid();
+        } else {
+          const resource = { id, ...rating };
+          const approvalResult = approval.require(mcpReq, context, JSON.stringify(resource), approvalPrompt(resource));
+          if (approvalResult) return approvalResult;
+        }
+
+        const data = await client.setRating(id, { ...rating, signal: mcpReq.signal });
         if (!matchesRating(data, id, rating)) {
           throw new RefractError('Réponse de note Refract invalide.', { code: 'INVALID_RESPONSE' });
         }

@@ -12,6 +12,89 @@ const httpToken = "http-fake-test-token";
 const authorization = `Bearer ${httpToken}`;
 const execFileAsync = promisify(execFile);
 
+test('set_rating refuses sharing over authenticated legacy HTTP and writes a private rating', { timeout: 10000 }, async t => {
+  const { client, endpoint } = await connectServer(t, 'set-rating-legacy', {
+    capabilities: { elicitation: { form: {} } },
+  });
+  await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
+  const call = { name: 'set_rating', arguments: { target: 'movie', id: 'm_a', value: 7 } };
+  const omitted = await client.callTool(call);
+  assert.equal(omitted.isError, true);
+  assert.match(omitted.content[0].text, /invalid arguments|validation error/i);
+  for (const visibility of ['public', 'followers']) {
+    const refused = await client.callTool({ ...call, arguments: { ...call.arguments, visibility } });
+    assert.equal(refused.isError, true);
+    assert.equal(refused.structuredContent.code, 'CONFIRMATION_UNAVAILABLE');
+  }
+  const result = await client.callTool({ ...call, arguments: { ...call.arguments, visibility: 'private' } });
+  assert.ok(!result.isError, result.content[0]?.text);
+  assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
+  assert.equal(result.structuredContent.data.value, 7);
+  const after = await client.callTool({ name: 'get_stats', arguments: {} });
+  assert.ok(!after.isError, after.content[0]?.text);
+});
+
+test('set_rating requires separate modern HTTP approval for a public rating and a followers rating', { timeout: 10000 }, async t => {
+  const { client, endpoint } = await connectServer(t, 'set-rating-modern-http', {
+    versionNegotiation: { mode: { pin: '2026-07-28' } },
+    capabilities: { elicitation: { form: {} } },
+    inputRequired: { autoFulfill: false },
+  });
+  await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
+  const publicCall = {
+    name: 'set_rating', arguments: { target: 'episode', id: 's_a', season: 0, number: 2, value: 8, visibility: 'public' },
+  };
+  const followersCall = { name: 'set_rating', arguments: { target: 'show', id: 's_a', value: 9, visibility: 'followers' } };
+  const key = 'confirm_rating_sharing';
+  const acceptance = { action: 'accept', content: { confirm: true } };
+
+  async function preview(call, message) {
+    const result = await client.callTool(call, { allowInputRequired: true });
+    assert.equal(result.resultType, 'input_required');
+    const { method, params } = result.inputRequests[key];
+    assert.equal(method, 'elicitation/create');
+    assert.equal(params.mode, 'form');
+    assert.match(params.message, message);
+    assert.match(params.message, /valeur et sa visibilité seront remplacées/);
+    return result.requestState;
+  }
+
+  function resume(call, requestState, response = acceptance) {
+    return client.callTool({ ...call, requestState, inputResponses: { [key]: response } });
+  }
+
+  async function assertInvalid(response) {
+    const result = await response;
+    assert.equal(result.isError, true);
+    assert.equal(result.structuredContent.code, 'INVALID_CONFIRMATION');
+  }
+
+  const publicMessage = /épisode 2 de la saison 0 \(numérotation TMDB\) de la série Refract s_a.*8\/10.*visible par tous/;
+  const followersMessage = /série ou l’anime Refract s_a.*9\/10.*visible par vos abonnés/;
+  const declined = await preview(publicCall, publicMessage);
+  await assertInvalid(resume(publicCall, declined, { action: 'decline' }));
+  await assertInvalid(resume(publicCall, declined));
+  const publicState = await preview(publicCall, publicMessage);
+  const followersState = await preview(followersCall, followersMessage);
+  await assertInvalid(resume(followersCall, publicState));
+  await assertInvalid(resume({ ...publicCall, arguments: { ...publicCall.arguments, visibility: 'private' } }, publicState));
+  const before = await client.callTool({ name: 'get_stats', arguments: {} });
+  assert.ok(!before.isError, before.content[0]?.text);
+
+  for (const [call, state] of [[publicCall, publicState], [followersCall, followersState]]) {
+    const result = await resume(call, state);
+    assert.ok(!result.isError, result.content[0]?.text);
+    assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
+    assert.equal(result.structuredContent.data.value, call.arguments.value);
+    assert.ok(!JSON.stringify(result).includes(refractToken));
+    assert.ok(!JSON.stringify(result).includes(httpToken));
+    await assertInvalid(resume(call, state));
+  }
+
+  const after = await client.callTool({ name: 'get_stats', arguments: {} });
+  assert.ok(!after.isError, after.content[0]?.text);
+});
+
 test('exports CSV over authenticated Streamable HTTP', { timeout: 10000 }, async t => {
   const { csv } = await import('./fixtures/export-fetch.js');
   const { client, endpoint } = await connectServer(t, 'export-lists');
