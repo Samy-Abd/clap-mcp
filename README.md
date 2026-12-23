@@ -762,6 +762,39 @@ Une fois la copie chargée, remplacez `head` dans cet exemple par le curseur obt
 
 Sur `410 SYNC_RESET_REQUIRED`, l’outil renvoie `isError` avec `code: "SYNC_RESET_REQUIRED"` et `full_sync_required: true`. Reprenez la synchronisation complète en demandant un nouveau curseur initial, puis en rechargeant les ressources suivies. Un curseur modifié peut donner `400 INVALID_CURSOR`. Les autres erreurs courantes incluent `401 INVALID_TOKEN`, `403 INSUFFICIENT_SCOPE` et `503 UNAVAILABLE`. Les erreurs Refract incluent `request_id` et `retry_after_seconds` lorsqu’ils sont disponibles. Une réponse de succès hors contrat peut donner `INVALID_RESPONSE`. Sur `429 RATE_LIMITED`, le serveur rejoue la même requête une seule fois après le délai indiqué par `Retry-After` s’il s’agit d’un entier de 0 à 60 secondes. [Contrat OpenAPI Refract](https://getrefract.app/v1/openapi.json)
 
+## Outil `export_data`
+
+Exportez toutes les pages accessibles d’une collection Refract de films, séries et animes. Le client MCP reçoit le contenu à enregistrer.
+
+| Paramètre | Valeurs et défaut |
+| --- | --- |
+| `dataset` | `library` (défaut), `watchlist`, `history`, `ratings`, `lists`, `list_items` |
+| `format` | `json` (défaut), `csv` |
+| `list_id` | Identifiant de liste de 1 à 64 caractères parmi `A-Z`, `a-z`, `0-9`, `_` et `-`. Requis uniquement pour `list_items`. |
+
+| Collection | Routes GET publiées | Scope |
+| --- | --- | --- |
+| `library` | `/v1/library` | `library:read` |
+| `watchlist` | `/v1/watchlist` | `library:read` |
+| `history` | `/v1/history/movies`, puis `/v1/history/episodes` | `history:read` |
+| `ratings` | `/v1/ratings` | `ratings:read` |
+| `lists` | `/v1/lists` | `lists:read` |
+| `list_items` | `/v1/lists/{list_id}/items` | `lists:read` |
+
+Cet appel exporte les métadonnées des listes en CSV.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"export_data","arguments":{"dataset":"lists","format":"csv"}}}
+```
+
+Envoyez `arguments: {}` pour la bibliothèque en JSON. Pour le contenu d’une liste, utilisez `arguments: {"dataset":"list_items","list_id":"list_weekend"}`.
+
+Le résultat `structuredContent.data` contient `dataset`, `format`, `count` et `content`. Le CSV ou le tableau JSON figure sous forme de chaîne dans `content` et dans `content[0].text` du résultat MCP. Une collection JSON vide donne `[]`. Le CSV conserve ses en-têtes même lorsque la collection est vide, sépare ses lignes par CRLF et sérialise les objets imbriqués en JSON. Les cellules contenant des virgules, des guillemets ou des sauts de ligne sont entourées de guillemets, avec doublement des guillemets internes. Une apostrophe précède les chaînes susceptibles d’être interprétées comme des formules. Les valeurs absentes ou `null` donnent une cellule vide.
+
+L’historique identifie les séances de film avec `movie_play` et les visionnages d’épisodes avec `episode_watch`. Les séances précèdent les épisodes et chaque collection conserve l’ordre Refract. La watchlist contient les entrées `planned`. L’outil parcourt toutes les pages, à raison de 200 éléments au plus par requête, et suit le curseur même quand une page est vide. Il construit l’export entier en mémoire avant de le renvoyer.
+
+Une erreur arrête l’export et renvoie le code Refract et le `request_id` disponible. Les cas courants incluent `INSUFFICIENT_SCOPE`, `NOT_FOUND` et `SMART_LIST_UNSUPPORTED`. Une réponse hors contrat ou un curseur répété produit `INVALID_RESPONSE`. Sur `429`, l’outil rejoue la même requête une fois si `Retry-After` indique un entier de 0 à 60 secondes. Les lectures avec les scopes requis restent à vérifier avec un compte authentifié.
+
 ## Vérification
 
 ```sh

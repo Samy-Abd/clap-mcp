@@ -1,3 +1,4 @@
+import { registerExportData } from './export-data.js';
 import { registerUpdateList } from './update-list.js';
 import { McpServer } from '@modelcontextprotocol/server';
 import { createModifyListItemsRegistration } from './modify-list-items.js';
@@ -50,6 +51,7 @@ export function createServerFactory(token) {
     registerGetListItems(server, client);
     registerModifyListItems(server);
     registerGetChanges(server, client);
+    registerExportData(server, client);
     return server;
   };
 }

@@ -23,7 +23,7 @@ export const listSchema = z.object({
   updated_at: timestampSchema,
 });
 
-const listPageSchema = z.object({
+export const listPageSchema = z.object({
   data: z.array(listSchema).max(PAGE_LIMIT),
   next_cursor: cursorSchema.nullable(),
   has_more: z.boolean(),
