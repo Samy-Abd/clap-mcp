@@ -1,16 +1,8 @@
 import * as z from 'zod/v4';
+import { textSchema } from './list-fields.js';
 import { listSchema } from './get-lists.js';
 import { IDEMPOTENCY_KEY_FORMAT, RefractError } from './refract-client.js';
 import { refractErrorResponse } from './tool-response.js';
-
-// JSON Schema counts Unicode code points; JavaScript string.length counts UTF-16 units.
-function textSchema(minLength, maxLength) {
-  return z.string().refine((value) => {
-    const length = [...value].length;
-    return length >= minLength && length <= maxLength;
-  }, `La longueur doit être comprise entre ${minLength} et ${maxLength} caractères.`)
-    .meta({ minLength, maxLength });
-}
 
 const inputSchema = z.strictObject({
   name: textSchema(1, 200).describe('Nom de la liste, de 1 à 200 caractères, unique parmi vos listes.'),

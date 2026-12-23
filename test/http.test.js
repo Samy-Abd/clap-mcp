@@ -476,3 +476,17 @@ test("modify_list_items confirms removal across separate HTTP requests", { timeo
   const after = await client.callTool({ name: "get_stats", arguments: {} });
   assert.ok(!after.isError, after.content[0].text);
 });
+
+test("update_list clears description and updates visibility over HTTP", { timeout: 10000 }, async (t) => {
+  const { client, endpoint } = await connectServer(t, "update-list-http");
+  await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
+  const response = await client.callTool({ name: "update_list", arguments: { id: "list_weekend", description: null, visibility: "followers" } });
+  assert.ok(!response.isError, response.content[0]?.text);
+  assert.deepEqual(JSON.parse(response.content[0].text), response.structuredContent);
+  assert.equal(response.structuredContent.data.id, "list_weekend");
+  assert.equal(response.structuredContent.data.name, "Week-end");
+  assert.equal(response.structuredContent.data.description, null);
+  assert.equal(response.structuredContent.data.visibility, "followers");
+  assert.ok(!JSON.stringify(response).includes(refractToken));
+  assert.ok(!JSON.stringify(response).includes(httpToken));
+});

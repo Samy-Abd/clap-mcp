@@ -977,6 +977,36 @@ function createList(url, options, headers) {
     created_at: timestamp, updated_at: timestamp }, { status: scenario === "create-list-wrong-status" ? 200 : 201 });
 }
 
+let updateCalls = 0;
+let updatePrevious;
+function updateList(url, options, headers) {
+  assert.equal(url.pathname, "/v1/lists/list_weekend");
+  assert.equal(url.search, "");
+  assert.equal(options.method, "PATCH");
+  assert.equal(headers.get("idempotency-key"), null);
+  assert.equal(headers.get("content-type"), "application/json");
+  const body = JSON.parse(options.body);
+  updateCalls++;
+  if (scenario === "update-list-empty") assert.deepEqual(body, {});
+  if (scenario === "update-list-description") assert.deepEqual(body, { description: "" });
+  if (["update-list-http", "update-list-retry"].includes(scenario)) assert.deepEqual(body, { description: null, visibility: "followers" });
+  if (scenario === "update-list-unicode") assert.deepEqual(body, { name: "😀".repeat(200), description: "😀".repeat(2000) });
+  if (scenario === "update-list-retry" && updateCalls === 1) {
+    updatePrevious = options.body;
+    rateLimitedAt = Date.now();
+    return problem(429, "RATE_LIMITED", "update/429", { "retry-after": "1" });
+  }
+  if (scenario === "update-list-retry") {
+    assert.equal(options.body, updatePrevious);
+    assert.ok(Date.now() - rateLimitedAt >= 950);
+  }
+  if (scenario === "update-list-error") return Response.json({ code: "CONFLICT", request_id: "update/409", detail: "duplicate_list_name" }, { status: 409 });
+  if (scenario === "update-list-invalid") return Response.json({ id: "list_weekend" });
+  return Response.json({ id: scenario === "update-list-wrong-id" ? "other" : "list_weekend", name: body.name ?? "Week-end", description: Object.hasOwn(body, "description") ? body.description : "À voir",
+    visibility: body.visibility ?? "private", is_smart: false, item_count: 2, url: null,
+    created_at: timestamp, updated_at: timestamp }, { status: scenario === "update-list-wrong-status" ? 201 : 200 });
+}
+
 globalThis.fetch = async (input, options) => {
   if (modifyPlans[scenario]) return modifyItems(input, options);
   if (removalExpected) return removeFromLibrary(input, options);
@@ -986,6 +1016,7 @@ globalThis.fetch = async (input, options) => {
   assert.equal(url.origin, "https://getrefract.app");
   assert.equal(options.redirect, "error");
   assert.ok(headers.get("authorization") === `Bearer ${token}`);
+  if (scenario?.startsWith("update-list-")) return updateList(url, options, headers);
   if (url.pathname === "/v1/lists" && options.method === "POST") return createList(url, options, headers);
   if (scenario?.startsWith("set-watchlist") || url.pathname.startsWith("/v1/watchlist/")) {
     return setWatchlist(url, options, headers);

@@ -10,7 +10,7 @@ Node.js 20 ou plus récent est requis.
 npm ci
 ```
 
-Pour les deux transports, définissez `REFRACT_TOKEN` dans l’environnement du serveur avec une clé personnelle ou un jeton OAuth Refract. Les outils de consultation de la bibliothèque, dont `get_watchlist`, utilisent `library:read`. Ajoutez `lists:write` pour `create_list` et `modify_list_items`, `lists:read` pour `get_lists` et `get_list_items`, `ratings:read` pour `get_library_entry` et `get_ratings`, `history:read` pour `get_history`, `get_up_next`, `get_stats` et `get_analytics`, `history:write` pour `log_watch`, `ratings:write` pour `set_rating` et `library:write` pour `set_status` et `set_watchlist`. Pour confirmer une suppression avec `remove_from_library`, il faut les trois scopes `library:write`, `history:write` et `ratings:write`. Gardez les jetons hors du dépôt et des journaux. [Authentification Refract](https://getrefract.app/developers/authentication)
+Pour les deux transports, définissez `REFRACT_TOKEN` dans l’environnement du serveur avec une clé personnelle ou un jeton OAuth Refract. Les outils de consultation de la bibliothèque, dont `get_watchlist`, utilisent `library:read`. Ajoutez `lists:write` pour `create_list`, `update_list` et `modify_list_items`, `lists:read` pour `get_lists` et `get_list_items`, `ratings:read` pour `get_library_entry` et `get_ratings`, `history:read` pour `get_history`, `get_up_next`, `get_stats` et `get_analytics`, `history:write` pour `log_watch`, `ratings:write` pour `set_rating` et `library:write` pour `set_status` et `set_watchlist`. Pour confirmer une suppression avec `remove_from_library`, il faut les trois scopes `library:write`, `history:write` et `ratings:write`. Gardez les jetons hors du dépôt et des journaux. [Authentification Refract](https://getrefract.app/developers/authentication)
 
 ### Stdio
 
@@ -86,6 +86,37 @@ Le succès `201 List` devient `{ data }` dans `structuredContent`, avec une copi
 Les arguments inconnus ou invalides produisent une erreur de validation MCP. Les erreurs Refract signalent `isError` avec leur `code` et, si disponibles, `request_id` et `retry_after_seconds`. Un nom déjà utilisé produit `409 CONFLICT` avec le détail `duplicate_list_name`. Une première tentative encore en cours peut produire `409 IDEMPOTENCY_KEY_IN_USE`, et la réutilisation d’une clé avec des paramètres différents peut produire `422 IDEMPOTENCY_KEY_MISMATCH`. Un succès hors contrat produit `INVALID_RESPONSE`.
 
 Sur `429 RATE_LIMITED`, le serveur suit `Retry-After` et rejoue une fois la même requête avec le même corps et la même clé si le délai est un entier de 0 à 60 secondes. Refract conserve les clés 24 h. Pour une reprise manuelle, fournissez et conservez `idempotency_key` dès le premier appel, puis réutilisez cette clé uniquement avec les mêmes paramètres. Chaque appel sans clé en génère une nouvelle. La création réelle, les visibilités, les conflits et le rejeu restent à vérifier avec un compte authentifié.
+
+## Outil `update_list`
+
+Modifiez le nom, la description ou la visibilité d’une liste avec `PATCH /v1/lists/{id}` et le scope `lists:write`. L’écriture est immédiate, sans confirmation et sans clé d’idempotence. Les champs omis restent inchangés. Un appel avec seulement `id` envoie un objet JSON vide.
+
+| Paramètre | Valeurs et défaut |
+| --- | --- |
+| `id` | Requis. Identifiant `id` de la liste renvoyé par `get_lists`, de 1 à 64 caractères parmi `A-Z`, `a-z`, `0-9`, `_` et `-`. |
+| `name` | Facultatif, sans défaut. De 1 à 200 caractères Unicode. Le nom doit être unique parmi vos listes. |
+| `description` | Facultative, sans défaut. Chaîne de 0 à 2000 caractères Unicode, ou `null` pour effacer la description. |
+| `visibility` | Facultative, sans défaut. Choisissez `private` pour vous seul, `followers` pour vos abonnés ou `public` pour tout le monde. |
+
+Cet appel efface la description et rend la liste visible aux abonnés.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 26,
+  "method": "tools/call",
+  "params": {
+    "name": "update_list",
+    "arguments": { "id": "list_weekend", "description": null, "visibility": "followers" }
+  }
+}
+```
+
+Le résultat `{ data: List }` figure dans `structuredContent` et dans le contenu texte JSON. La liste mise à jour contient `id`, `name`, `description`, `visibility`, `is_smart`, `item_count`, `url`, `created_at` et `updated_at`.
+
+Les arguments inconnus ou invalides donnent une erreur de validation MCP. Les erreurs Refract donnent `isError` avec `code` et, si disponibles, `request_id` et `retry_after_seconds`. Les cas courants incluent `401 INVALID_TOKEN`, `403 INSUFFICIENT_SCOPE`, `404 NOT_FOUND`, `409 CONFLICT` avec `detail: duplicate_list_name`, et `422 WRITE_REFUSED`. Un statut de succès autre que `200`, une liste invalide ou un identifiant différent de la cible donne `INVALID_RESPONSE`. Sur `429 RATE_LIMITED`, le serveur respecte `Retry-After` et rejoue une fois la même requête si le délai est un entier de 0 à 60 secondes.
+
+Les tests stdio et HTTP utilisent Refract simulée. La modification réelle, l’unicité des noms et les effets de visibilité restent à vérifier avec un compte authentifié disposant de `lists:write`.
 
 ## Outil `get_lists`
 
