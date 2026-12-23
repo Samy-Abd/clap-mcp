@@ -27,7 +27,7 @@ export const listItemSchema = z.object({
   added_at: z.iso.datetime().regex(/T\d{2}:\d{2}:\d{2}/),
 });
 
-const listItemPageSchema = z.object({
+export const listItemPageSchema = z.object({
   data: z.array(z.looseObject({ type: z.string().min(1) }))
     .max(PAGE_LIMIT)
     .transform((items) => items.filter(({ type }) => type === 'show' || type === 'movie'))

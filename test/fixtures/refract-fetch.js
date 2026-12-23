@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { exportFetch } from './export-fetch.js';
 
 const scenario = process.env.REFRACT_TEST_SCENARIO;
 const token = process.env.REFRACT_TOKEN;
@@ -1008,6 +1009,7 @@ function updateList(url, options, headers) {
 }
 
 globalThis.fetch = async (input, options) => {
+  if (scenario?.startsWith('export-')) return exportFetch(input, options, scenario, token);
   if (modifyPlans[scenario]) return modifyItems(input, options);
   if (removalExpected) return removeFromLibrary(input, options);
   if (scenario?.startsWith("set-watchlist")) watchlistFetchCalls += 1;

@@ -12,6 +12,19 @@ const httpToken = "http-fake-test-token";
 const authorization = `Bearer ${httpToken}`;
 const execFileAsync = promisify(execFile);
 
+test('exports CSV over authenticated Streamable HTTP', { timeout: 10000 }, async t => {
+  const { csv } = await import('./fixtures/export-fetch.js');
+  const { client, endpoint } = await connectServer(t, 'export-lists');
+  await client.connect(new StreamableHTTPClientTransport(endpoint, {
+    requestInit: { headers: { authorization } },
+  }));
+  const result = await client.callTool({ name: 'export_data', arguments: { dataset: 'lists', format: 'csv' } });
+  assert.ok(!result.isError, result.content[0]?.text);
+  assert.deepEqual(result.structuredContent, { data: { dataset: 'lists', format: 'csv', count: 1, content: csv } });
+  assert.equal(result.content[0].text, csv);
+  assert.equal(JSON.stringify(result).includes(refractToken), false);
+});
+
 async function connectServer(t, scenario) {
   const child = spawn(process.execPath, ["--import", "./test/fixtures/refract-fetch.js", "src/http.js"], {
     cwd: root,

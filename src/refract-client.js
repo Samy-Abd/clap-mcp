@@ -216,14 +216,14 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
     }
   }
 
-  async function* ratingsPages({ target, signal } = {}) {
+  async function* ratingsPages({ target, signal, rejectToken = false } = {}) {
     const url = new URL(RATINGS_URL);
     if (target !== undefined) {
       validateRatingTarget(target);
       url.searchParams.set("target", target);
     }
     url.searchParams.set("limit", String(PAGE_LIMIT));
-    yield* cursorPages(url, signal, "ratings");
+    yield* cursorPages(url, signal, "ratings", { rejectToken });
   }
 
   return {
@@ -293,13 +293,13 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
       yield* cursorPages(url, signal, "up-next", { pageLimit: UP_NEXT_PAGE_LIMIT, rejectToken: true });
     },
 
-    async *libraryPages({ type, status, anime, revisiting, signal } = {}) {
+    async *libraryPages({ type, status, anime, revisiting, signal, rejectToken = false } = {}) {
       const url = new URL(LIBRARY_URL);
       url.searchParams.set("limit", String(PAGE_LIMIT));
       for (const [name, value] of Object.entries({ type, status, anime, revisiting })) {
         if (value !== undefined) url.searchParams.set(name, String(value));
       }
-      yield* cursorPages(url, signal, "library");
+      yield* cursorPages(url, signal, "library", { rejectToken });
     },
 
     async *watchlistPages({ type, anime, signal } = {}) {
