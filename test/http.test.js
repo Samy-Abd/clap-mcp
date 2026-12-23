@@ -25,6 +25,16 @@ test('exports CSV over authenticated Streamable HTTP', { timeout: 10000 }, async
   assert.equal(JSON.stringify(result).includes(refractToken), false);
 });
 
+test('remove_rating confirms across HTTP requests', { timeout: 10000 }, async t => {
+  const { client, endpoint } = await connectServer(t, 'remove-rating-success');
+  await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
+  const args = { target: 'episode', id: 'show', season: 0, number: 2 };
+  const preview = await client.callTool({ name: 'remove_rating', arguments: args });
+  assert.ok(preview.structuredContent.data.confirmation_required);
+  const confirmed = await client.callTool({ name: 'remove_rating', arguments: { ...args, confirm: true, confirmation_id: preview.structuredContent.data.confirmation_id } });
+  assert.deepEqual(confirmed.structuredContent, { data: { ...args, removed: true } });
+});
+
 async function connectServer(t, scenario) {
   const child = spawn(process.execPath, ["--import", "./test/fixtures/refract-fetch.js", "src/http.js"], {
     cwd: root,

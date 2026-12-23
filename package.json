@@ -9,7 +9,7 @@
   "scripts": {
     "start": "node src/index.js",
     "start:http": "node src/http.js",
-    "test": "node --test test/search-library.test.js test/get-library.test.js test/get-library-entry.test.js test/get-history.test.js test/get-up-next.test.js test/get-watchlist.test.js test/get-ratings.test.js test/get-stats.test.js test/get-analytics.test.js test/get-calendar.test.js test/get-changes.test.js test/create-list.test.js test/update-list.test.js test/get-lists.test.js test/get-list-items.test.js test/log-watch.test.js test/set-rating.test.js test/set-status.test.js test/set-watchlist.test.js test/remove-from-library.test.js test/remove-watch.test.js test/modify-list-items.test.js test/export-data.test.js test/http.test.js"
+    "test": "node --test test/search-library.test.js test/get-library.test.js test/get-library-entry.test.js test/get-history.test.js test/get-up-next.test.js test/get-watchlist.test.js test/get-ratings.test.js test/get-stats.test.js test/get-analytics.test.js test/get-calendar.test.js test/get-changes.test.js test/create-list.test.js test/update-list.test.js test/get-lists.test.js test/get-list-items.test.js test/log-watch.test.js test/set-rating.test.js test/set-status.test.js test/set-watchlist.test.js test/remove-from-library.test.js test/remove-watch.test.js test/remove-rating.test.js test/modify-list-items.test.js test/export-data.test.js test/http.test.js"
   },
   "dependencies": {
     "@modelcontextprotocol/node": "2.1.3",
