@@ -529,3 +529,13 @@ test('remove_watch confirms across separate HTTP requests and refuses replay', {
     assert.equal(replay.structuredContent.code, 'INVALID_CONFIRMATION');
   }
 });
+
+test('reorder_list preserves the README order over HTTP', { timeout: 10000 }, async t => {
+  const { client, endpoint } = await connectServer(t, 'reorder-list-http');
+  await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
+  const result = await client.callTool({ name: 'reorder_list', arguments: { id: 'list_weekend', ids: ['s_z', 'm_a'] } });
+  assert.ok(!result.isError, result.content[0]?.text);
+  assert.deepEqual(result.structuredContent, { data: { id: 'list_weekend', ids: ['s_z', 'm_a'] } });
+  assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
+  assert.ok(!JSON.stringify(result).includes(refractToken));
+});
