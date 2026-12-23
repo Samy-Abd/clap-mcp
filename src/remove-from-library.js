@@ -1,9 +1,6 @@
-import { randomUUID } from 'node:crypto';
 import * as z from 'zod/v4';
+import { createPendingConfirmations } from './pending-confirmations.js';
 import { refractErrorResponse } from './tool-response.js';
-
-const CONFIRMATION_TTL_MS = 10 * 60 * 1000;
-const MAX_PENDING_CONFIRMATIONS = 256;
 
 const inputSchema = z.strictObject({
   id: z.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/)
@@ -19,20 +16,14 @@ function toolResult(output) {
 }
 
 export function createRemoveFromLibraryRegistration(client) {
-  const pendingConfirmations = new Map();
+  const pendingConfirmations = createPendingConfirmations();
 
   function preview(id) {
-    if (pendingConfirmations.size >= MAX_PENDING_CONFIRMATIONS) {
-      pendingConfirmations.delete(pendingConfirmations.keys().next().value);
-    }
-
-    const confirmationId = randomUUID();
-    pendingConfirmations.set(confirmationId, { id, expiresAt: Date.now() + CONFIRMATION_TTL_MS });
     return toolResult({
       data: {
         id,
         confirmation_required: true,
-        confirmation_id: confirmationId,
+        confirmation_id: pendingConfirmations.issue(id),
         message: `Retrait de l’œuvre Refract ${id} de la bibliothèque. `
           + 'Ce retrait efface de façon irréversible son statut, les visionnages (y compris les épisodes et séances), la note et la critique associée. '
           + 'Présentez ces effets à l’utilisateur et demandez-lui de confirmer explicitement le retrait de cette œuvre.',
@@ -55,8 +46,7 @@ export function createRemoveFromLibraryRegistration(client) {
       async ({ id, confirm, confirmation_id: confirmationId }, { signal }) => {
         if (!confirm) return preview(id);
 
-        const pending = pendingConfirmations.get(confirmationId);
-        if (!pending || pending.id !== id || pending.expiresAt <= Date.now()) {
+        if (!pendingConfirmations.consume(confirmationId, id)) {
           return {
             isError: true,
             ...toolResult({
@@ -66,7 +56,6 @@ export function createRemoveFromLibraryRegistration(client) {
           };
         }
 
-        pendingConfirmations.delete(confirmationId);
         try {
           await client.removeFromLibrary(id, { signal });
           return toolResult({ data: { id, in_library: false } });

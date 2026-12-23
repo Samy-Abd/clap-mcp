@@ -10,7 +10,7 @@ const inputSchema = z.strictObject({
   cursor: cursorSchema.optional().describe('Curseur opaque next_cursor de la page précédente de la même liste'),
 });
 
-const listItemSchema = z.object({
+export const listItemSchema = z.object({
   type: z.enum(['show', 'movie']),
   is_anime: z.boolean(),
   ids: z.object({

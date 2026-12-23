@@ -5,7 +5,7 @@ export function refractErrorResponse(error) {
   if (error instanceof RefractError) {
     output.code = error.code ?? output.code;
     if (typeof error.requestId === 'string') output.request_id = error.requestId;
-    if (error.detail === 'duplicate_list_name') output.detail = error.detail;
+    if (['duplicate_list_name', 'ITEM_ALREADY_IN_LIST'].includes(error.detail)) output.detail = error.detail;
     if (Number.isFinite(error.retryAfterSeconds) && error.retryAfterSeconds >= 0) {
       output.retry_after_seconds = error.retryAfterSeconds;
     }

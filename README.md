@@ -10,7 +10,7 @@ Node.js 20 ou plus récent est requis.
 npm ci
 ```
 
-Pour les deux transports, définissez `REFRACT_TOKEN` dans l’environnement du serveur avec une clé personnelle ou un jeton OAuth Refract. Les outils de consultation de la bibliothèque, dont `get_watchlist`, utilisent `library:read`. Ajoutez `lists:write` pour `create_list`, `lists:read` pour `get_lists` et `get_list_items`, `ratings:read` pour `get_library_entry` et `get_ratings`, `history:read` pour `get_history`, `get_up_next`, `get_stats` et `get_analytics`, `history:write` pour `log_watch`, `ratings:write` pour `set_rating` et `library:write` pour `set_status` et `set_watchlist`. Pour confirmer une suppression avec `remove_from_library`, il faut les trois scopes `library:write`, `history:write` et `ratings:write`. Gardez les jetons hors du dépôt et des journaux. [Authentification Refract](https://getrefract.app/developers/authentication)
+Pour les deux transports, définissez `REFRACT_TOKEN` dans l’environnement du serveur avec une clé personnelle ou un jeton OAuth Refract. Les outils de consultation de la bibliothèque, dont `get_watchlist`, utilisent `library:read`. Ajoutez `lists:write` pour `create_list` et `modify_list_items`, `lists:read` pour `get_lists` et `get_list_items`, `ratings:read` pour `get_library_entry` et `get_ratings`, `history:read` pour `get_history`, `get_up_next`, `get_stats` et `get_analytics`, `history:write` pour `log_watch`, `ratings:write` pour `set_rating` et `library:write` pour `set_status` et `set_watchlist`. Pour confirmer une suppression avec `remove_from_library`, il faut les trois scopes `library:write`, `history:write` et `ratings:write`. Gardez les jetons hors du dépôt et des journaux. [Authentification Refract](https://getrefract.app/developers/authentication)
 
 ### Stdio
 
@@ -28,7 +28,7 @@ Démarrez le serveur avec `npm run start:http`. Quand `PORT` est absent, il éco
 
 Configurez votre client en Streamable HTTP avec l’URL `http://127.0.0.1:8080/mcp` en local ou l’URL HTTPS de votre hébergement suivie de `/mcp`. Le client envoie `Authorization: Bearer <MCP_HTTP_TOKEN>` à chaque requête. Toute personne qui détient ce jeton peut utiliser les outils de lecture et d’écriture permis par les scopes de `REFRACT_TOKEN`.
 
-Le transport HTTP fonctionne sans session MCP et émet `Cache-Control: no-store`. Il renvoie `404` pour un chemin autre que `/mcp`, `403` si l’en-tête `Origin` est présent et `401` si l’authentification Bearer manque ou échoue. En cas de déploiement avec plusieurs répliques, acheminez l’aperçu et la confirmation de [`remove_from_library`](#outil-remove_from_library) vers le même processus serveur, qui conserve l’aperçu en mémoire.
+Le transport HTTP fonctionne sans session MCP et émet `Cache-Control: no-store`. Il renvoie `404` pour un chemin autre que `/mcp`, `403` si l’en-tête `Origin` est présent et `401` si l’authentification Bearer manque ou échoue. En cas de déploiement avec plusieurs répliques, acheminez l’aperçu et la confirmation de [`remove_from_library`](#outil-remove_from_library) et [`modify_list_items`](#outil-modify_list_items) vers le même processus serveur, qui conserve l’aperçu en mémoire.
 
 ## Déploiement HTTP
 
@@ -137,6 +137,44 @@ Remplacez `list_weekend` par l’identifiant de votre liste pour appeler l’out
 Les arguments inconnus ou invalides produisent une erreur de validation MCP. Refract renvoie notamment `400 INVALID_CURSOR` pour un curseur invalide, `401 INVALID_TOKEN` pour un jeton invalide, `403 INSUFFICIENT_SCOPE` si le scope manque, `404 NOT_FOUND` si la liste est introuvable pour le membre et `422 SMART_LIST_UNSUPPORTED` pour le contenu d’une liste intelligente.
 
 Sur `429 RATE_LIMITED`, le serveur suit `Retry-After` et rejoue une fois la même requête si le délai indiqué est un entier de 0 à 60 secondes. Les erreurs Refract signalent `isError` et fournissent un `code` ainsi que `request_id` et `retry_after_seconds` selon les données disponibles. Une réponse de succès hors contrat donne `INVALID_RESPONSE`.
+
+## Outil `modify_list_items`
+
+Ajoutez un film, une série ou un anime à une liste personnalisée, ou retirez son entrée et sa position. Le scope requis est `lists:write`. Les routes sont `PUT /v1/lists/{id}/items/{item_id}` et `DELETE /v1/lists/{id}/items/{item_id}`, sans corps. Le retrait s’applique à l’entrée de la liste.
+
+| Paramètre | Valeurs et défaut |
+| --- | --- |
+| `id` | Requis. Identifiant de liste renvoyé par `get_lists`. |
+| `item_id` | Requis. `ids.refract` de l’œuvre, distinct de l’identifiant de liste. |
+| `action` | Requis : `add` ou `remove`. |
+| `confirm` | Booléen facultatif, `false` par défaut. `true` uniquement pour un retrait explicitement accepté. |
+| `confirmation_id` | Chaîne facultative d’au plus 64 caractères, sans défaut. Requise pour confirmer le retrait de la même paire liste/œuvre. Interdite pour `add`. |
+
+Les deux identifiants comportent de 1 à 64 caractères parmi `A-Z`, `a-z`, `0-9`, `_` et `-`. Les arguments supplémentaires sont refusés. Après initialisation MCP, envoyez par exemple cet appel en stdio ou Streamable HTTP.
+
+```json
+{"jsonrpc":"2.0","id":24,"method":"tools/call","params":{"name":"modify_list_items","arguments":{"id":"list_weekend","item_id":"m_a","action":"add"}}}
+```
+
+L’ajout est immédiat, sans confirmation. Le résultat `{ data: ListItem }` figure dans `structuredContent` et dans le texte JSON. `ListItem` contient `type`, `is_anime`, `ids`, `title`, `original_title`, `year`, `position`, `note` et `added_at`. Les succès `201` et `200` sont acceptés.
+
+Pour retirer l’entrée, commencez par cet appel qui renvoie un aperçu local.
+
+```json
+{"jsonrpc":"2.0","id":25,"method":"tools/call","params":{"name":"modify_list_items","arguments":{"id":"list_weekend","item_id":"m_a","action":"remove"}}}
+```
+
+L’aperçu renvoie `{ data: { id, item_id, confirmation_required: true, confirmation_id, message } }`. Présentez la liste, l’œuvre et les effets décrits dans `message`, puis obtenez l’accord explicite de l’utilisateur. Transmettez ensuite le `confirmation_id` renvoyé par l’aperçu.
+
+```json
+{"jsonrpc":"2.0","id":26,"method":"tools/call","params":{"name":"modify_list_items","arguments":{"id":"list_weekend","item_id":"m_a","action":"remove","confirm":true,"confirmation_id":"REMPLACER_PAR_LE_CONFIRMATION_ID_DE_L_APERCU"}}}
+```
+
+Le retrait accepte `204` sans corps, y compris si l’entrée est déjà absente, et renvoie `{ data: { id, item_id, in_list: false } }`. Chaque confirmation est à usage unique, consommée avant l’écriture, valable 10 minutes dans le même processus et limitée à 256 confirmations en attente par outil (éviction de la plus ancienne). Les requêtes HTTP séparées partagent les confirmations du processus. Après erreur, expiration ou redémarrage, obtenez un nouvel aperçu et un nouvel accord.
+
+Une confirmation absente, une mauvaise paire ou un rejeu produit `INVALID_CONFIRMATION` sans `DELETE`. Les erreurs Refract sont restituées avec `isError`, `code` et, si disponibles, `request_id` et `retry_after_seconds`. Les erreurs courantes incluent `401 INVALID_TOKEN`, `403 INSUFFICIENT_SCOPE`, `404 NOT_FOUND`, `409 CONFLICT` (le détail sûr `ITEM_ALREADY_IN_LIST` est conservé), `422 SMART_LIST_UNSUPPORTED` pour les listes intelligentes et `429 RATE_LIMITED`. Les réponses de succès hors contrat produisent `INVALID_RESPONSE`. Sur `429`, le serveur respecte `Retry-After` et rejoue une seule fois la même requête pour un délai entier de 0 à 60 secondes. Les autres délais sont remontés au client.
+
+Les tests stdio et HTTP vérifient les ajouts, les retraits confirmés et les erreurs avec Refract simulée. L’ajout, le retrait et les effets sur une liste réelle restent à vérifier avec un compte authentifié disposant de `lists:write`.
 
 ## Outil `search_library`
 

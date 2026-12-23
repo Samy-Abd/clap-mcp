@@ -447,3 +447,32 @@ test("creates a list over HTTP", { timeout: 10000 }, async (t) => {
   assert.equal(response.structuredContent.data.description, "Films et séries à voir");
   assert.ok(!JSON.stringify(response).includes(refractToken));
 });
+
+test("modify_list_items confirms removal across separate HTTP requests", { timeout: 10000 }, async (t) => {
+  const { client, endpoint } = await connectServer(t, "modify-items-http");
+  await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
+  const target = { id: "list_weekend", item_id: "m_a" };
+  async function modify(args) {
+    const result = await client.callTool({ name: "modify_list_items", arguments: { ...target, ...args } });
+    assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
+    assert.ok(!JSON.stringify(result).includes(refractToken));
+    assert.ok(!JSON.stringify(result).includes(httpToken));
+    return result;
+  }
+  const added = await modify({ action: "add" });
+  assert.ok(!added.isError, added.content[0].text);
+  assert.equal(added.structuredContent.data.ids.refract, target.item_id);
+  const preview = await modify({ action: "remove" });
+  assert.ok(!preview.isError, preview.content[0].text);
+  const confirmation_id = preview.structuredContent.data.confirmation_id;
+  assert.equal(preview.structuredContent.data.confirmation_required, true);
+  const before = await client.callTool({ name: "get_stats", arguments: {} });
+  assert.ok(!before.isError, before.content[0].text);
+  const removed = await modify({ action: "remove", confirm: true, confirmation_id });
+  assert.ok(!removed.isError, removed.content[0].text);
+  assert.deepEqual(removed.structuredContent, { data: { ...target, in_list: false } });
+  const replay = await modify({ action: "remove", confirm: true, confirmation_id });
+  assert.equal(replay.structuredContent.code, "INVALID_CONFIRMATION");
+  const after = await client.callTool({ name: "get_stats", arguments: {} });
+  assert.ok(!after.isError, after.content[0].text);
+});
