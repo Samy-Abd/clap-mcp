@@ -1,3 +1,4 @@
+import { registerUpdateList } from './update-list.js';
 import { McpServer } from '@modelcontextprotocol/server';
 import { createModifyListItemsRegistration } from './modify-list-items.js';
 import { registerCreateList } from './create-list.js';
@@ -45,6 +46,7 @@ export function createServerFactory(token) {
     registerGetCalendar(server, client);
     registerGetLists(server, client);
     registerCreateList(server, client);
+    registerUpdateList(server, client);
     registerGetListItems(server, client);
     registerModifyListItems(server);
     registerGetChanges(server, client);

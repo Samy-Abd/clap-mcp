@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
+import { validateListFields } from "./list-fields.js";
 
 const LIBRARY_URL = "https://getrefract.app/v1/library";
 const RATINGS_URL = "https://getrefract.app/v1/ratings";
@@ -357,16 +358,7 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
     },
 
     async createList({ name, description, visibility, idempotencyKey = randomUUID(), signal } = {}) {
-      if (typeof name !== "string" || name.length === 0 || [...name].length > 200) {
-        throw new TypeError("A list name between 1 and 200 characters is required.");
-      }
-      if (description !== undefined && description !== null
-          && (typeof description !== "string" || [...description].length > 2000)) {
-        throw new TypeError("A list description of at most 2000 characters or null is required.");
-      }
-      if (visibility !== undefined && !["public", "followers", "private"].includes(visibility)) {
-        throw new TypeError("List visibility must be public, followers or private.");
-      }
+      validateListFields({ name, description, visibility }, { requireName: true });
       if (typeof idempotencyKey !== "string" || !IDEMPOTENCY_KEY_FORMAT.test(idempotencyKey)) {
         throw new TypeError("A valid UUID idempotency key is required.");
       }
@@ -377,6 +369,19 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
         successStatuses: [201],
         conflictDetail: "duplicate_list_name",
       });
+    },
+
+    async updateList(id, { name, description, visibility, signal } = {}) {
+      validateListId(id);
+      validateListFields({ name, description, visibility });
+      const list = await fetchJson(`${LISTS_URL}/${id}`, signal, "lists", {
+        method: "PATCH",
+        payload: { name, description, visibility },
+        successStatuses: [200],
+        conflictDetail: "duplicate_list_name",
+      });
+      if (list?.id !== id) throw protocolError("Refract returned an invalid list.");
+      return list;
     },
 
     async lists(options) {
