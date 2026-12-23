@@ -447,21 +447,44 @@ function setWatchlist(url, options, headers) {
 }
 
 const removalCheckpoint = ["GET", "/v1/stats"];
-const removalWrite = ["DELETE", "/v1/library/m_remove"];
+const removalRead = (id = 'm_remove', state) => ['GET', `/v1/library/${id}`, state];
+const removalWrite = (id = 'm_remove', state) => ['DELETE', `/v1/library/${id}`, state];
+const removalRound = (id, deleteState) => [removalRead(id), removalRead(id), removalWrite(id, deleteState)];
 const removalExpected = {
-  "remove-from-library-validation": [removalCheckpoint],
+  "remove-from-library-validation": [removalRead('A_0-'.repeat(16)), removalCheckpoint],
   "remove-from-library-confirmation": [
-    removalCheckpoint, removalWrite, removalWrite, removalWrite, removalCheckpoint,
+    removalRead(), removalCheckpoint,
+    removalRead(), removalRead('m_remove', 'reordered'), removalWrite('m_remove', 'limited'),
+    removalRead('m_remove', 'delayed'), removalWrite(),
+    removalRead('m_absent', 'absent'), removalRead('m_absent', 'absent'), removalWrite('m_absent'), removalCheckpoint,
   ],
   "remove-from-library-errors": [
-    ["DELETE", "/v1/library/m_scope"],
-    ["DELETE", "/v1/library/m_conflict"],
-    ["DELETE", "/v1/library/m_wrong_status"],
+    ...removalRound('m_scope', 'scope'), ...removalRound('m_conflict', 'conflict'),
+    ...removalRound('m_wrong_status', 'wrong_status'),
+    removalRead('m_unavailable', 'unavailable'), removalRead('m_wrong_id', 'wrong_id'),
+    removalRead('m_secret', 'secret'), removalRead('m_resume_error'), removalRead('m_resume_error', 'unavailable'),
     removalCheckpoint,
   ],
-  "remove-from-library-expiry": [removalCheckpoint, removalWrite, removalCheckpoint],
-  "remove-from-library-limit": [removalWrite, removalCheckpoint],
-  "remove-from-library-http": [removalCheckpoint, removalWrite, removalCheckpoint],
+  "remove-from-library-continuations": [
+    ...Array.from({ length: 5 }, () => removalRead()), removalCheckpoint,
+    removalRead(), removalWrite(), removalCheckpoint,
+  ],
+  "remove-from-library-stale": [
+    removalRead(), removalRead('m_remove', 'changed_status'),
+    removalRead('m_absent', 'absent'), removalRead('m_absent'),
+    removalRead('m_lost'), removalRead('m_lost', 'absent'),
+    removalRead('s_progress', 'series'), removalRead('s_progress', 'changed_progress'),
+    removalRead('m_retry'), removalRead('m_retry'), removalWrite('m_retry', 'limited'),
+    removalRead('m_retry', 'delayed_change'), removalCheckpoint,
+  ],
+  "remove-from-library-expiry": [removalRead(), removalCheckpoint, ...removalRound(), removalCheckpoint],
+  "remove-from-library-limit": [
+    ...Array.from({ length: 257 }, () => removalRead()), removalRead(), removalWrite(), removalCheckpoint,
+  ],
+  "remove-from-library-http": [
+    removalRead(), removalRead(), removalCheckpoint, removalRead(), removalWrite(), removalCheckpoint,
+  ],
+  "remove-from-library-legacy-http": [removalCheckpoint],
 }[scenario];
 let removalFetches = 0;
 let removalFixtureError;
@@ -476,13 +499,13 @@ function removeFromLibrary(input, options) {
     const request = removalFetches++;
     const url = new URL(input);
     const headers = new Headers(options.headers);
-    assert.deepEqual([options.method, url.pathname], removalExpected[request]);
+    const [method, path, state] = removalExpected[request];
+    assert.deepEqual([options.method, url.pathname], [method, path]);
     assert.equal(url.origin, "https://getrefract.app");
     assert.equal(url.search, "");
     assert.equal(url.hash, "");
     assert.equal(options.redirect, "error");
-    assert.equal(headers.get("authorization"), `Bearer ${token}`);
-    if (options.method === "GET") {
+    if (path === '/v1/stats') {
       if (scenario === "remove-from-library-expiry") removalTime += 10 * 60 * 1000;
       return stats(url, options);
     }
@@ -493,20 +516,41 @@ function removeFromLibrary(input, options) {
       ["authorization", `Bearer ${token}`],
     ]);
 
-    if (scenario === "remove-from-library-confirmation") {
-      if (request === 1) {
-        removalRateLimitedAt = performance.now();
-        return problem(429, "RATE_LIMITED", "remove-from-library/retry-429", { "retry-after": "1" });
-      }
-      if (request === 2) assert.ok(performance.now() - removalRateLimitedAt >= 990);
+    if (state === 'delayed' || state === 'delayed_change') {
+      assert.ok(performance.now() - removalRateLimitedAt >= 990);
     }
-    if (url.pathname === "/v1/library/m_scope") {
+    if (method === 'GET') {
+      const id = path.slice('/v1/library/'.length);
+      if (state === 'absent') return problem(404, 'NOT_FOUND', 'remove-from-library/read-404');
+      if (state === 'unavailable') return problem(500, 'SERVER_ERROR', 'remove-from-library/read-500');
+      if (state === 'series' || state === 'changed_progress') {
+        const entry = animeEntry(id);
+        if (state === 'changed_progress') entry.progress.watched_episodes++;
+        return Response.json(entry);
+      }
+      const entry = libraryItem({
+        ids: { refract: state === 'wrong_id' ? 'm_other' : id, tmdb: 27, imdb: null, tvdb: null },
+        title: state === 'secret' ? token : `Le Film\n\u202e${'A'.repeat(125)}`,
+      });
+      if (state === 'changed_status' || state === 'delayed_change') entry.status = 'planned';
+      if (state === 'reordered') {
+        entry.ids = Object.fromEntries(Object.entries(entry.ids).reverse());
+        return Response.json(Object.fromEntries(Object.entries(entry).reverse()));
+      }
+      return Response.json(entry);
+    }
+
+    if (state === 'limited') {
+      removalRateLimitedAt = performance.now();
+      return problem(429, 'RATE_LIMITED', 'remove-from-library/retry-429', { 'retry-after': '1' });
+    }
+    if (state === 'scope') {
       return problem(403, "INSUFFICIENT_SCOPE", "remove-from-library/403");
     }
-    if (url.pathname === "/v1/library/m_conflict") {
+    if (state === 'conflict') {
       return problem(409, "CONFLICT", "remove-from-library/409");
     }
-    if (url.pathname === "/v1/library/m_wrong_status") return Response.json({});
+    if (state === 'wrong_status') return Response.json({});
     return new Response(null, { status: 204 });
   } catch (error) {
     removalFixtureError = error;

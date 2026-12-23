@@ -457,42 +457,70 @@ test("set_watchlist confirms through separate authenticated modern HTTP requests
   assert.equal(last.structuredContent?.data.ids.refract, "A", last.content[0]?.text);
 });
 
-test("confirms remove_from_library across separate authenticated Streamable HTTP requests",
+test("remove_from_library fails closed on legacy stateless HTTP",
   { timeout: 10000 }, async (t) => {
-    const { client, endpoint } = await connectServer(t, "remove-from-library-http");
+    const { client, endpoint } = await connectServer(t, "remove-from-library-legacy-http", {
+      capabilities: { elicitation: { form: {} } },
+    });
     await client.connect(new StreamableHTTPClientTransport(endpoint, {
       requestInit: { headers: { authorization } },
     }));
+    const result = await client.callTool({ name: "remove_from_library", arguments: { id: "m_remove" } });
+    assert.equal(result.isError, true);
+    assert.equal(result.structuredContent.code, "CONFIRMATION_UNAVAILABLE");
+    const forged = await client.callTool({
+      name: "remove_from_library", arguments: { id: "m_remove", confirm: true, confirmation_id: "old" },
+    });
+    assert.equal(forged.isError, true);
+    assert.match(forged.content[0].text, /invalid arguments|validation error/i);
+    const after = await client.callTool({ name: "get_stats", arguments: {} });
+    assert.ok(!after.isError, after.content[0]?.text);
+  });
 
+test("confirms remove_from_library across separate authenticated modern HTTP requests",
+  { timeout: 10000 }, async (t) => {
+    const { client, endpoint } = await connectServer(t, "remove-from-library-http", {
+      versionNegotiation: { mode: { pin: "2026-07-28" } },
+      capabilities: { elicitation: { form: {} } },
+      inputRequired: { autoFulfill: false },
+    });
+    await client.connect(new StreamableHTTPClientTransport(endpoint, {
+      requestInit: { headers: { authorization } },
+    }));
     const id = "m_remove";
-    async function remove(args) {
-      const result = await client.callTool({ name: "remove_from_library", arguments: { id, ...args } });
-      assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
-      assert.ok(!JSON.stringify(result).includes(refractToken));
-      assert.ok(!JSON.stringify(result).includes(httpToken));
-      return result;
-    }
+    const call = { name: "remove_from_library", arguments: { id } };
+    const key = "confirm_library_removal";
+    const declinedPreview = await client.callTool(call, { allowInputRequired: true });
+    assert.equal(declinedPreview.resultType, "input_required");
+    const declined = await client.callTool({
+      ...call, requestState: declinedPreview.requestState, inputResponses: { [key]: { action: "decline" } },
+    });
+    assert.equal(declined.isError, true);
+    assert.equal(declined.structuredContent.code, "INVALID_CONFIRMATION");
 
-    const missing = await remove({ confirm: true });
-    assert.equal(missing.isError, true);
-    assert.equal(missing.structuredContent.code, "INVALID_CONFIRMATION");
-
-    const preview = await remove({});
-    assert.ok(!preview.isError, preview.content[0].text);
-    const { confirmation_id, confirmation_required, message } = preview.structuredContent.data;
-    assert.equal(preview.structuredContent.data.id, id);
-    assert.equal(confirmation_required, true);
-    assert.match(confirmation_id, /^.{1,64}$/);
-    assert.match(message, /m_remove.*irréversible/);
+    const preview = await client.callTool(call, { allowInputRequired: true });
+    assert.equal(preview.resultType, "input_required");
+    assert.match(preview.requestState, /^[a-f0-9-]{36}$/);
+    const { method, params } = preview.inputRequests[key];
+    assert.equal(method, "elicitation/create");
+    assert.equal(params.mode, "form");
+    assert.match(params.message, /m_remove.*irréversible.*statut.*visionnages.*note.*critique/);
+    assert.ok(!JSON.stringify(preview).includes(refractToken));
+    assert.ok(!JSON.stringify(preview).includes(httpToken));
 
     const before = await client.callTool({ name: "get_stats", arguments: {} });
     assert.ok(!before.isError, before.content[0].text);
-    const confirmed = { confirm: true, confirmation_id };
-    const removed = await remove(confirmed);
+    const confirmed = {
+      ...call, requestState: preview.requestState, inputResponses: { [key]: { action: "accept", content: { confirm: true } } },
+    };
+    const removed = await client.callTool(confirmed);
     assert.ok(!removed.isError, removed.content[0].text);
     assert.deepEqual(removed.structuredContent, { data: { id, in_library: false } });
+    assert.deepEqual(JSON.parse(removed.content[0].text), removed.structuredContent);
+    assert.ok(!JSON.stringify(removed).includes(refractToken));
+    assert.ok(!JSON.stringify(removed).includes(httpToken));
 
-    const replay = await remove(confirmed);
+    const replay = await client.callTool(confirmed);
     assert.equal(replay.isError, true);
     assert.equal(replay.structuredContent.code, "INVALID_CONFIRMATION");
     const after = await client.callTool({ name: "get_stats", arguments: {} });

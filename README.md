@@ -28,7 +28,7 @@ Démarrez le serveur avec `npm run start:http`. Quand `PORT` est absent, il éco
 
 Configurez votre client en Streamable HTTP avec l’URL `http://127.0.0.1:8080/mcp` en local ou l’URL HTTPS de votre hébergement suivie de `/mcp`. Le client envoie `Authorization: Bearer <MCP_HTTP_TOKEN>` à chaque requête. Toute personne qui détient ce jeton peut utiliser les outils de lecture et d’écriture permis par les scopes de `REFRACT_TOKEN`.
 
-Le transport HTTP fonctionne sans session MCP et émet `Cache-Control: no-store`. Il renvoie `404` pour un chemin autre que `/mcp`, `403` si l’en-tête `Origin` est présent et `401` si l’authentification Bearer manque ou échoue. En cas de déploiement avec plusieurs répliques, acheminez l’aperçu et la confirmation de [`remove_from_library`](#outil-remove_from_library) , [`modify_list_items`](#outil-modify_list_items) et [`delete_list`](#outil-delete_list) vers le même processus serveur, qui conserve l’aperçu en mémoire.
+Le transport HTTP fonctionne sans session MCP et émet `Cache-Control: no-store`. Il renvoie `404` pour un chemin autre que `/mcp`, `403` si l’en-tête `Origin` est présent et `401` si l’authentification Bearer manque ou échoue. Les actions qui exigent un accord utilisent un client de confiance compatible avec les formulaires MCP `2026-07-28`. En cas de déploiement avec plusieurs répliques, acheminez la demande et sa reprise vers le même processus serveur, qui conserve l’approbation en mémoire.
 
 ## Déploiement HTTP
 
@@ -767,10 +767,8 @@ Retirez un film, une série ou un anime de votre bibliothèque Refract. Ce retra
 | Paramètre | Valeurs et défaut |
 | --- | --- |
 | `id` | Requis. `ids.refract` de l’œuvre, de 1 à 64 caractères parmi `A-Z`, `a-z`, `0-9`, `_` et `-`. |
-| `confirm` | Booléen facultatif, `false` par défaut. Utilisez `true` uniquement après l’accord explicite de l’utilisateur. |
-| `confirmation_id` | Chaîne d’au plus 64 caractères, sans valeur par défaut. Facultative dans le schéma, elle est requise avec `confirm: true` et doit reprendre la valeur renvoyée par l’aperçu pour le même `id`. |
 
-Après l’initialisation MCP, commencez par demander un aperçu. Les deux exemples fonctionnent sur stdio et Streamable HTTP. Remplacez `m_remove` par le `ids.refract` de l’œuvre dans les deux appels. L’aperçu est calculé localement, sans requête Refract ni scope de lecture requis.
+Appelez l’outil pour demander l’approbation du retrait. Remplacez `m_remove` par le `ids.refract` de l’œuvre.
 
 ```json
 {
@@ -784,25 +782,11 @@ Après l’initialisation MCP, commencez par demander un aperçu. Les deux exemp
 }
 ```
 
-Le résultat est `{ data: { id, confirmation_required: true, confirmation_id, message } }` dans `structuredContent`, avec une copie dans `content[0].text` au format JSON. Présentez à l’utilisateur l’œuvre visée et les effets décrits dans `message`, puis demandez-lui de confirmer explicitement le retrait. Une fois son accord obtenu, envoyez l’appel suivant avec le même `id`, en remplaçant `REMPLACER_PAR_LE_CONFIRMATION_ID_DE_L_APERCU` par la valeur de `structuredContent.data.confirmation_id`.
+Le serveur lit l’entrée de bibliothèque et affiche son titre s’il est disponible, ainsi que l’identifiant et les effets irréversibles. Le client recueille l’accord explicite en MCP `2026-07-28` sur stdio ou HTTP, ou par élicitation sur stdio 2025 avec un client compatible. HTTP 2025 sans état renvoie `CONFIRMATION_UNAVAILABLE`. Les anciens champs `confirm` et `confirmation_id` sont refusés.
 
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 19,
-  "method": "tools/call",
-  "params": {
-    "name": "remove_from_library",
-    "arguments": {
-      "id": "m_remove",
-      "confirm": true,
-      "confirmation_id": "REMPLACER_PAR_LE_CONFIRMATION_ID_DE_L_APERCU"
-    }
-  }
-}
-```
+Le serveur vérifie de nouveau l’état observé avant le `DELETE`, puis avant une reprise après `429`. Si cet état a changé, `STALE_LIBRARY_ENTRY` impose de demander un nouvel aperçu. Une note modifiée seule ou une critique peut échapper à cette comparaison, car la route de lecture ne fournit pas ces champs. Les lectures et l’écriture sont des appels séparés à Refract. [Contrat OpenAPI Refract](https://getrefract.app/v1/openapi.json)
 
-Le `DELETE` Refract est idempotent. Il répond `204` sans corps, y compris si l’œuvre est déjà absente. L’outil renvoie alors `{ "data": { "id": "m_remove", "in_library": false } }` dans `structuredContent` et dans le texte JSON. Côté MCP, chaque aperçu est utilisable une seule fois et est consommé avant l’envoi à Refract.
+Le `DELETE` Refract est idempotent. Il répond `204` sans corps, y compris si l’œuvre est déjà absente. L’outil renvoie alors `{ "data": { "id": "m_remove", "in_library": false } }` dans `structuredContent` et dans le texte JSON. Chaque approbation MCP est utilisable une seule fois et est consommée avant l’écriture.
 
 L’aperçu expire après 10 minutes et reste en mémoire dans le processus qui l’a créé. Au-delà de 256 confirmations en attente, le plus ancien aperçu est évincé. Demandez un nouvel aperçu et un nouvel accord explicite après une expiration, une éviction ou un redémarrage, ainsi que pour réessayer après une erreur de suppression.
 

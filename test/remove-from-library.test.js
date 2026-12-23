@@ -1,163 +1,189 @@
-import assert from "node:assert/strict";
-import { test } from "node:test";
-import { connect, token } from "./fixtures/stdio-client.js";
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { connect, token } from './fixtures/stdio-client.js';
 
-const id = "m_remove";
+const id = 'm_remove';
+const key = 'confirm_library_removal';
 const timeout = 10000;
+const capabilities = { elicitation: { form: {} } };
+const acceptance = { action: 'accept', content: { confirm: true } };
+const modern = {
+  versionNegotiation: { mode: { pin: '2026-07-28' } },
+  capabilities,
+  inputRequired: { autoFulfill: false },
+};
 
-function removeFromLibrary(client, args) {
-  return client.callTool({ name: "remove_from_library", arguments: args });
+function call(client, args, continuation, options) {
+  return client.callTool({ name: 'remove_from_library', arguments: args, ...continuation }, options);
 }
 
 function readResult(result, isError = false) {
   assert.equal(Boolean(result.isError), isError, result.content[0]?.text);
   assert.equal(result.content.length, 1);
-  assert.equal(result.content[0].type, "text");
+  assert.equal(result.content[0].type, 'text');
   assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
   assert.ok(!JSON.stringify(result).includes(token));
   return result.structuredContent;
 }
 
-async function preview(client, workId = id) {
-  const { data } = readResult(await removeFromLibrary(client, { id: workId }));
-  assert.equal(data.id, workId);
-  assert.equal(data.confirmation_required, true);
-  assert.match(data.confirmation_id, /^.{1,64}$/);
-  return { id: workId, confirm: true, confirmation_id: data.confirmation_id };
+function assertForm(params, workId) {
+  assert.equal(params.mode, 'form');
+  assert.ok(params.message.startsWith(`Retrait de l’œuvre Refract ID ${workId}`), params.message);
+  assert.match(params.message, /irréversible.*statut.*visionnages.*épisodes.*séances.*note.*critique.*Confirmez-vous/);
+  assert.doesNotMatch(params.message, /[\p{Cc}\p{Cf}]/u);
+  assert.deepEqual(params.requestedSchema.required, ['confirm']);
+  assert.equal(params.requestedSchema.properties.confirm.type, 'boolean');
+  assert.equal(params.requestedSchema.properties.confirm.default, undefined);
+  assert.ok(!JSON.stringify(params).includes(token));
 }
 
-async function assertInvalidConfirmation(client, args) {
-  const { code, message } = readResult(await removeFromLibrary(client, args), true);
-  assert.equal(code, "INVALID_CONFIRMATION");
-  assert.match(message, /nouvel aperçu.*confirmer le retrait/);
+async function preview(client, workId = id) {
+  const result = await call(client, { id: workId }, undefined, { allowInputRequired: true });
+  assert.equal(result.resultType, 'input_required', result.content?.[0]?.text);
+  assert.match(result.requestState, /^[a-f0-9-]{36}$/);
+  assert.deepEqual(Object.keys(result.inputRequests), [key]);
+  const { method, params } = result.inputRequests[key];
+  assert.equal(method, 'elicitation/create');
+  assertForm(params, workId);
+  return result.requestState;
+}
+
+function resume(client, workId, requestState, response = acceptance) {
+  return call(client, { id: workId }, { requestState, inputResponses: { [key]: response } });
 }
 
 async function verifyFetches(client) {
   // The stats fixture answers only if all previous fetches matched the scenario.
-  readResult(await client.callTool({ name: "get_stats", arguments: {} }));
+  readResult(await client.callTool({ name: 'get_stats', arguments: {} }));
 }
 
-test("remove_from_library publishes its strict input schema and validates before fetching",
-  { timeout }, async (t) => {
-    const client = await connect(t, "remove-from-library-validation");
-    const { tools } = await client.listTools();
-    const tool = tools.find(({ name }) => name === "remove_from_library");
-    assert.ok(tool);
-    for (const scope of ["library:write", "history:write", "ratings:write"]) {
-      assert.ok(tool.description.includes(scope));
-    }
-    assert.deepEqual(tool.annotations, {
-      readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true,
-    });
+test('remove_from_library validates its id-only schema and requires an elicitation-capable stdio client', { timeout }, async (t) => {
+  const client = await connect(t, 'remove-from-library-validation');
+  const tool = (await client.listTools()).tools.find(({ name }) => name === 'remove_from_library');
+  assert.match(tool.description, /library:write.*history:write.*ratings:write.*formulaire MCP/);
+  assert.deepEqual(tool.annotations, {
+    readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true,
+  });
+  const { properties, required, additionalProperties } = tool.inputSchema;
+  assert.deepEqual(Object.keys(properties), ['id']);
+  assert.deepEqual(required, ['id']);
+  assert.equal(additionalProperties, false);
+  assert.equal(properties.id.type, 'string');
+  assert.deepEqual([properties.id.minLength, properties.id.maxLength], [1, 64]);
+  assert.equal(properties.id.pattern, '^[A-Za-z0-9_-]{1,64}$');
 
-    const { properties, required, additionalProperties } = tool.inputSchema;
-    assert.deepEqual(Object.keys(properties).sort(), ["confirm", "confirmation_id", "id"]);
-    assert.deepEqual(required, ["id"]);
-    assert.equal(additionalProperties, false);
-    assert.equal(properties.id.type, "string");
-    assert.deepEqual([properties.id.minLength, properties.id.maxLength], [1, 64]);
-    assert.equal(properties.id.pattern, "^[A-Za-z0-9_-]+$");
-    assert.equal(properties.confirm.type, "boolean");
-    assert.equal(properties.confirm.default, false);
-    assert.equal(properties.confirmation_id.type, "string");
-    assert.equal(properties.confirmation_id.maxLength, 64);
+  for (const args of [
+    {}, { id: '' }, { id: 123 }, { id: 'm/a' }, { id: 'é' }, { id: 'A'.repeat(65) },
+    { id, confirm: false }, { id, confirm: true }, { id, confirmation_id: 'old' }, { id, action: 'remove' },
+  ]) {
+    const result = await call(client, args);
+    assert.equal(result.isError, true, JSON.stringify(args));
+    assert.match(result.content[0].text, /invalid arguments|validation error/i, JSON.stringify(args));
+  }
+  const unavailable = await call(client, { id: 'A_0-'.repeat(16) });
+  assert.equal(unavailable.isError, true);
+  assert.match(unavailable.content[0].text, /did not declare the required capability/);
+  await verifyFetches(client);
+});
 
-    for (const args of [
-      {},
-      { id: "" },
-      { id: 123 },
-      { id: "m/a" },
-      { id: "é" },
-      { id: "A".repeat(65) },
-      { id, confirm: "true" },
-      { id, confirm: null },
-      { id, confirmation_id: null },
-      { id, confirmation_id: "A".repeat(65) },
-      { id, action: "remove" },
-    ]) {
-      const result = await removeFromLibrary(client, args);
-      assert.equal(result.isError, true, JSON.stringify(args));
-      assert.match(result.content[0].text, /invalid arguments|validation error/i, JSON.stringify(args));
-    }
-    for (const workId of ["A", "A_0-".repeat(16)]) {
-      await preview(client, workId);
-    }
-    await verifyFetches(client);
+test('remove_from_library previews bounded details, honors Retry-After and accepts 204 for stable absence', { timeout }, async (t) => {
+  const prompts = [
+    [id, { action: 'decline' }], [id, acceptance], ['m_absent', acceptance],
+  ];
+  const client = await connect(t, 'remove-from-library-confirmation', {
+    options: { capabilities },
+    onElicit({ params }) {
+      const [workId, answer] = prompts.shift();
+      assertForm(params, workId);
+      if (workId === id) assert.ok(params.message.includes(`titre "Le Film  ${'A'.repeat(111)}…"`), params.message);
+      else assert.match(params.message, /actuellement absente de la bibliothèque/);
+      return answer;
+    },
   });
 
-test("remove_from_library previews irreversible effects, rejects mismatches and replay, and retries DELETE",
-  { timeout }, async (t) => {
-    const client = await connect(t, "remove-from-library-confirmation");
-    const { data } = readResult(await removeFromLibrary(client, { id }));
-    const { message, confirmation_id, ...previewData } = data;
-    assert.deepEqual(previewData, { id, confirmation_required: true });
-    assert.match(confirmation_id, /^.{1,64}$/);
-    assert.match(message, /m_remove.*irréversible.*statut.*visionnages.*épisodes.*séances.*note.*critique/);
-    assert.match(message, /confirmer explicitement/);
+  assert.equal(readResult(await call(client, { id }), true).code, 'INVALID_CONFIRMATION');
+  await verifyFetches(client);
+  for (const workId of [id, 'm_absent']) {
+    assert.deepEqual(readResult(await call(client, { id: workId })), { data: { id: workId, in_library: false } });
+  }
+  assert.deepEqual(prompts, []);
+  await verifyFetches(client);
+});
 
-    const nextPreview = readResult(await removeFromLibrary(client, { id, confirm: false, confirmation_id })).data;
-    assert.equal(nextPreview.confirmation_required, true);
-    assert.notEqual(nextPreview.confirmation_id, confirmation_id);
-    await assertInvalidConfirmation(client, { id, confirm: true });
-    await assertInvalidConfirmation(client, { id, confirm: true, confirmation_id: "unknown" });
-    await assertInvalidConfirmation(client, { id: "s_other", confirm: true, confirmation_id });
-    await verifyFetches(client);
+test('remove_from_library rejects mismatches, missing or refused approvals and replay', { timeout }, async (t) => {
+  const client = await connect(t, 'remove-from-library-continuations', { options: modern });
+  assert.equal(readResult(await resume(client, id, 'unknown'), true).code, 'INVALID_CONFIRMATION');
+  for (const response of [
+    { action: 'decline' }, { action: 'cancel' }, { action: 'accept', content: { confirm: false } },
+    { action: 'accept', content: { confirm: true, extra: true } },
+  ]) {
+    const requestState = await preview(client);
+    assert.equal(readResult(await resume(client, id, requestState, response), true).code, 'INVALID_CONFIRMATION');
+    assert.equal(readResult(await resume(client, id, requestState), true).code, 'INVALID_CONFIRMATION');
+  }
 
-    const confirmed = { id, confirm: true, confirmation_id };
-    const removed = { data: { id, in_library: false } };
-    const results = await Promise.all([
-      removeFromLibrary(client, confirmed),
-      removeFromLibrary(client, confirmed),
-    ]);
-    const successful = results.filter(({ isError }) => !isError);
-    const rejected = results.filter(({ isError }) => isError);
-    assert.equal(successful.length, 1);
-    assert.equal(rejected.length, 1);
-    assert.deepEqual(readResult(successful[0]), removed);
-    assert.equal(readResult(rejected[0], true).code, "INVALID_CONFIRMATION");
-    await assertInvalidConfirmation(client, confirmed);
+  const requestState = await preview(client);
+  assert.equal(readResult(await resume(client, 's_other', requestState), true).code, 'INVALID_CONFIRMATION');
+  await verifyFetches(client);
+  const results = await Promise.all([resume(client, id, requestState), resume(client, id, requestState)]);
+  assert.deepEqual(readResult(results.find(({ isError }) => !isError)), { data: { id, in_library: false } });
+  assert.equal(readResult(results.find(({ isError }) => isError), true).code, 'INVALID_CONFIRMATION');
+  assert.equal(readResult(await resume(client, id, requestState), true).code, 'INVALID_CONFIRMATION');
+  await verifyFetches(client);
+});
 
-    // With a separate confirmation, an already absent work still yields a bodyless 204.
-    const alreadyAbsent = await preview(client);
-    assert.deepEqual(readResult(await removeFromLibrary(client, alreadyAbsent)), removed);
-    await verifyFetches(client);
-  });
+test('remove_from_library blocks stale observations at approval and after the retry wait', { timeout }, async (t) => {
+  const client = await connect(t, 'remove-from-library-stale', { options: modern });
+  for (const workId of [id, 'm_absent', 'm_lost', 's_progress', 'm_retry']) {
+    const requestState = await preview(client, workId);
+    const result = readResult(await resume(client, workId, requestState), true);
+    assert.equal(result.code, 'STALE_LIBRARY_ENTRY');
+    assert.match(result.message, /nouvel aperçu.*nouvelle approbation/);
+    assert.equal(readResult(await resume(client, workId, requestState), true).code, 'INVALID_CONFIRMATION');
+  }
+  await verifyFetches(client);
+});
 
-test("remove_from_library surfaces Refract scope and conflict errors and rejects a 200 response",
-  { timeout }, async (t) => {
-    const client = await connect(t, "remove-from-library-errors");
-    for (const [workId, expected] of [
-      ["m_scope", { code: "INSUFFICIENT_SCOPE", request_id: "remove-from-library/403" }],
-      ["m_conflict", { code: "CONFLICT", request_id: "remove-from-library/409" }],
-      ["m_wrong_status", { code: "INVALID_RESPONSE" }],
-    ]) {
-      const confirmed = await preview(client, workId);
-      assert.deepEqual(readResult(await removeFromLibrary(client, confirmed), true), expected);
-      await assertInvalidConfirmation(client, confirmed);
-    }
-    await verifyFetches(client);
-  });
+test('remove_from_library surfaces Refract errors and blocks invalid and reflected library responses', { timeout }, async (t) => {
+  const client = await connect(t, 'remove-from-library-errors', { options: modern });
+  for (const [workId, expected] of [
+    ['m_scope', { code: 'INSUFFICIENT_SCOPE', request_id: 'remove-from-library/403' }],
+    ['m_conflict', { code: 'CONFLICT', request_id: 'remove-from-library/409' }],
+    ['m_wrong_status', { code: 'INVALID_RESPONSE' }],
+  ]) {
+    const requestState = await preview(client, workId);
+    assert.deepEqual(readResult(await resume(client, workId, requestState), true), expected);
+    assert.equal(readResult(await resume(client, workId, requestState), true).code, 'INVALID_CONFIRMATION');
+  }
+  const upstreamError = { code: 'SERVER_ERROR', request_id: 'remove-from-library/read-500' };
+  assert.deepEqual(readResult(await call(client, { id: 'm_unavailable' }), true), upstreamError);
+  for (const workId of ['m_wrong_id', 'm_secret']) {
+    assert.deepEqual(readResult(await call(client, { id: workId }), true), { code: 'INVALID_RESPONSE' });
+  }
+  const workId = 'm_resume_error';
+  const requestState = await preview(client, workId);
+  assert.deepEqual(readResult(await resume(client, workId, requestState), true), upstreamError);
+  await verifyFetches(client);
+});
 
-test("remove_from_library expires a confirmation after ten minutes",
-  { timeout }, async (t) => {
-    const client = await connect(t, "remove-from-library-expiry");
-    const expired = await preview(client);
-    await verifyFetches(client); // The checkpoint advances the fixture clock by ten minutes.
-    await assertInvalidConfirmation(client, expired);
-    const fresh = await preview(client);
-    assert.deepEqual(readResult(await removeFromLibrary(client, fresh)), { data: { id, in_library: false } });
-    await verifyFetches(client);
-  });
+test('remove_from_library expires an approval after ten minutes', { timeout }, async (t) => {
+  const client = await connect(t, 'remove-from-library-expiry', { options: modern });
+  const requestState = await preview(client);
+  await verifyFetches(client); // The checkpoint advances the fixture clock by ten minutes.
+  assert.equal(readResult(await resume(client, id, requestState), true).code, 'INVALID_CONFIRMATION');
+  const fresh = await preview(client);
+  assert.deepEqual(readResult(await resume(client, id, fresh)), { data: { id, in_library: false } });
+  await verifyFetches(client);
+});
 
-test("remove_from_library retains at most 256 pending confirmations",
-  { timeout }, async (t) => {
-    const client = await connect(t, "remove-from-library-limit");
-    const oldest = await preview(client);
-    const next = await preview(client);
-    for (let count = 0; count < 255; count += 1) {
-      await preview(client);
-    }
-    await assertInvalidConfirmation(client, oldest);
-    assert.deepEqual(readResult(await removeFromLibrary(client, next)), { data: { id, in_library: false } });
-    await verifyFetches(client);
-  });
+test('remove_from_library retains at most 256 pending approvals', { timeout }, async (t) => {
+  const client = await connect(t, 'remove-from-library-limit', { options: modern });
+  const oldest = await preview(client);
+  const next = await preview(client);
+  for (let count = 0; count < 255; count += 1) {
+    await preview(client);
+  }
+  assert.equal(readResult(await resume(client, id, oldest), true).code, 'INVALID_CONFIRMATION');
+  assert.deepEqual(readResult(await resume(client, id, next)), { data: { id, in_library: false } });
+  await verifyFetches(client);
+});

@@ -25,8 +25,8 @@ export function createToolApproval({ key, invalidMessage, unavailableMessage }) 
 
   return {
     invalid,
-    // A result pauses or rejects the tool call. Undefined means approval was consumed.
-    require(mcpReq, { era, requestInfo }, target, { message, description } = {}) {
+    // A valid continuation runs onApproved with the stored snapshot, when supplied.
+    require(mcpReq, { era, requestInfo }, target, { message, description, snapshot, onApproved } = {}) {
       if (era === 'legacy' && requestInfo) {
         return confirmationError('CONFIRMATION_UNAVAILABLE', unavailableMessage);
       }
@@ -40,16 +40,18 @@ export function createToolApproval({ key, invalidMessage, unavailableMessage }) 
               requestedSchema: z.object({ confirm: z.boolean().describe(description) }),
             }),
           },
-          requestState: pending.issue(approvalTarget),
+          requestState: pending.issue(approvalTarget, snapshot),
         });
       }
 
-      if (!pending.consume(mcpReq.requestState(), approvalTarget)
+      const approval = pending.consume(mcpReq.requestState(), approvalTarget);
+      if (!approval
         || (era === 'modern' && !supportsFormElicitation(mcpReq.envelope))
         || mcpReq.droppedInputResponseKeys?.length
         || acceptedContent(mcpReq.inputResponses, key, confirmationSchema)?.confirm !== true) {
         return invalid();
       }
+      return onApproved?.(approval.snapshot);
     },
   };
 }

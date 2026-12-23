@@ -438,6 +438,9 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
       validateWorkId(id);
       const item = await fetchJson(`${LIBRARY_URL}/${id}`, signal, "library");
       validateLibraryEntry(item, id);
+      if (JSON.stringify(item).includes(tokenInJson)) {
+        throw protocolError("Refract returned an invalid library entry.");
+      }
       return item;
     },
 
@@ -461,11 +464,12 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
       });
     },
 
-    async removeFromLibrary(id, { signal } = {}) {
+    async removeFromLibrary(id, { signal, beforeRetry } = {}) {
       validateWorkId(id);
       await fetchJson(`${LIBRARY_URL}/${id}`, signal, "library", {
         method: "DELETE",
         successStatuses: [204],
+        beforeRetry,
       });
     },
 
