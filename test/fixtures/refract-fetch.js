@@ -1,3 +1,4 @@
+import { deleteListFetch } from './delete-list-fetch.js';
 import { reorderListFetch } from './reorder-list-fetch.js';
 import { removeRatingFetch } from './remove-rating-fetch.js';
 import { removeWatchFetch } from './remove-watch-fetch.js';
@@ -1012,6 +1013,7 @@ function updateList(url, options, headers) {
 }
 
 globalThis.fetch = async (input, options) => {
+  if (scenario?.startsWith('delete-list-')) return deleteListFetch(input, options, scenario, token);
   if (scenario?.startsWith('reorder-list-')) return reorderListFetch(input, options, scenario, token);
   if (scenario?.startsWith('remove-rating-')) return removeRatingFetch(input, options, scenario, token);
   if (scenario?.startsWith('remove-watch-')) return removeWatchFetch(input, options, scenario, token);
