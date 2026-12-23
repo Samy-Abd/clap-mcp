@@ -33,7 +33,8 @@ export class RefractError extends Error {
   }
 }
 
-function cancellationError(resource) {
+function cancellationError(resource, signal) {
+  if (signal?.reason instanceof RefractError) return signal.reason;
   return new RefractError(`Refract ${resource} request cancelled.`, { code: "REQUEST_CANCELLED" });
 }
 
@@ -41,12 +42,41 @@ function protocolError(message) {
   return new RefractError(message, { code: "INVALID_RESPONSE" });
 }
 
-async function readJson(response, signal, resource) {
+async function readJson(response, signal, resource, budget) {
+  const reader = response.body?.getReader();
+  if (!reader) return undefined;
+  let complete = false;
+  // Cancel unblocks a pending read, including on independent mocked streams.
+  const onAbort = () => { void reader.cancel().catch(() => {}); };
+  signal?.addEventListener('abort', onAbort, { once: true });
+  if (signal?.aborted) onAbort();
   try {
-    return await response.json();
-  } catch {
-    if (signal?.aborted) throw cancellationError(resource);
-    return undefined;
+    const chunks = [];
+    let bytes = 0;
+    for (;;) {
+      budget?.check();
+      if (signal?.aborted) throw cancellationError(resource, signal);
+      const { done, value } = await reader.read();
+      if (signal?.aborted) throw cancellationError(resource, signal);
+      if (done) { complete = true; break; }
+      bytes += value.byteLength;
+      if (budget) budget.consumeBytes(value.byteLength, bytes);
+      else if (bytes > 4 * 1024 * 1024) {
+        throw new RefractError('Refract response is too large.', { code: 'MCP_RESPONSE_TOO_LARGE' });
+      }
+      chunks.push(Buffer.from(value));
+    }
+    budget?.check();
+    return JSON.parse(new TextDecoder().decode(Buffer.concat(chunks, bytes)));
+  } catch (error) {
+    if (error instanceof RefractError) throw error;
+    if (signal?.aborted) throw cancellationError(resource, signal);
+    if (error instanceof SyntaxError) return undefined;
+    throw new RefractError(`Unable to read the Refract ${resource} response.`, { code: 'NETWORK_ERROR' });
+  } finally {
+    signal?.removeEventListener('abort', onAbort);
+    if (!complete) void reader.cancel().catch(() => {});
+    reader.releaseLock();
   }
 }
 
@@ -106,7 +136,7 @@ function ratingUrl(id, target, season, number) {
   return url;
 }
 
-export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
+export function createRefractClient({ token, fetchImpl = globalThis.fetch, budgets }) {
   if (typeof token !== "string" || !/^[\x21-\x7e]+$/.test(token)) {
     throw new TypeError("A valid Refract bearer token is required.");
   }
@@ -114,6 +144,8 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
   const containsCredential = (value) => typeof value === "string" && value.includes(token);
 
   async function fetchJson(url, signal, resource, { method = "GET", payload, idempotencyKey, successStatuses, conflictDetails = [], beforeRetry } = {}) {
+    const budget = budgets?.current();
+    signal = budget?.signal ?? signal;
     const headers = {
       authorization: `Bearer ${token}`,
       accept: "application/json, application/problem+json",
@@ -128,25 +160,27 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
     }
 
     for (let attempt = 0; ; attempt += 1) {
-      if (signal?.aborted) throw cancellationError(resource);
+      budget?.beforeRequest();
+      if (signal?.aborted) throw cancellationError(resource, signal);
 
       let response;
       try {
         response = await fetchImpl(url, request);
       } catch {
-        if (signal?.aborted) throw cancellationError(resource);
+        if (signal?.aborted) throw cancellationError(resource, signal);
         throw new RefractError(`Unable to reach the Refract ${resource} API.`, { code: "NETWORK_ERROR" });
       }
 
       const { status } = response;
       if (successStatuses && status >= 200 && status < 300) {
         if (!successStatuses.includes(status)) {
+          void response.body?.cancel().catch(() => {});
           throw protocolError(`Refract returned an invalid ${resource} response.`);
         }
         if (status === 204) return;
       }
 
-      const body = status === 204 ? undefined : await readJson(response, signal, resource);
+      const body = status === 204 ? undefined : await readJson(response, signal, resource, budget);
       if (method === "GET" && status === 200) return body;
       if (method !== "GET" && (status === 200 || status === 201)) {
         const serializedBody = JSON.stringify(body);
@@ -165,7 +199,7 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
         try {
           await delay(retryAfterSeconds * 1000, undefined, { signal });
         } catch {
-          throw cancellationError(resource);
+          throw cancellationError(resource, signal);
         }
         if (!beforeRetry || await beforeRetry()) continue;
       }

@@ -5,7 +5,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 export const token = "refract-fake-test-token";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 
-export async function connect(t, scenario, { options, onElicit } = {}) {
+export async function connect(t, scenario, { options, onElicit, env = {} } = {}) {
   const client = new Client({ name: "refract-mcp-tests", version: "1.0.0" }, options);
   if (onElicit) client.setRequestHandler("elicitation/create", onElicit);
   t.after(() => client.close());
@@ -16,6 +16,7 @@ export async function connect(t, scenario, { options, onElicit } = {}) {
     env: {
       REFRACT_TOKEN: token, REFRACT_TEST_SCENARIO: scenario,
       MCP_TOOL_PROFILE: 'full', MCP_EXPORT_DATASETS: 'library,watchlist,history,ratings,lists,list_items',
+      ...env,
     },
     stderr: "ignore",
   }));

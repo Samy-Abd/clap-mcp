@@ -24,6 +24,23 @@ Réglez `MCP_TOOL_PROFILE` dans l’environnement du serveur. Le profil choisit 
 
 `MCP_EXPORT_DATASETS` contrôle l’accès à `export_data`. Fournissez une liste séparée par des virgules parmi `library`, `watchlist`, `history`, `ratings`, `lists` et `list_items`. Une valeur vide désactive l’export. Si la variable est absente, le profil `full` permet tous les jeux et les autres profils désactivent l’export. Le serveur vérifie le jeu demandé avant toute lecture Refract, y compris le jeu `library` utilisé lorsque l’argument `dataset` est omis. Les arguments qui désignent une action ou un jeu non autorisé renvoient `MCP_ACCESS_DENIED`. Une requête directe vers un outil désactivé donne une erreur MCP.
 
+### Limites d’exécution
+
+Les mêmes limites s’appliquent en stdio et HTTP. Le débit et la concurrence sont comptés par processus, pour le compte Refract configuré. Le délai, les requêtes Refract et les octets sont comptés par invocation, pages et reprises comprises.
+
+| Variable | Défaut | Limite |
+| --- | ---: | --- |
+| `MCP_MAX_CALLS_PER_MINUTE` | 300 | Appels MCP par minute pour le processus. |
+| `MCP_MAX_TOOL_CALLS_PER_MINUTE` | 120 | Appels par minute à un même outil. |
+| `MCP_MAX_CONCURRENT_CALLS` | 8 | Appels actifs simultanés. |
+| `MCP_TOOL_TIMEOUT_MS` | 75 000 | Durée d’une invocation en millisecondes. |
+| `MCP_MAX_UPSTREAM_REQUESTS` | 128 | Tentatives de requête Refract par invocation. |
+| `MCP_MAX_UPSTREAM_BYTES` | 16 Mio | Octets lus sur l’ensemble des réponses Refract d’une invocation. |
+| `MCP_MAX_RESPONSE_BYTES` | 4 Mio | Octets lus sur une seule réponse Refract. |
+| `MCP_MAX_RESULT_BYTES` | 4 Mio | Octets du résultat MCP sérialisé. |
+
+Configurez les valeurs sous forme d’entiers. Les limites de débit et de concurrence renvoient `MCP_RATE_LIMITED` ou `MCP_CONCURRENCY_LIMIT`. Les autres motifs sont `MCP_TIME_BUDGET_EXCEEDED` pour la durée, `MCP_REQUEST_BUDGET_EXCEEDED` pour le nombre de requêtes, `MCP_RESPONSE_TOO_LARGE` pour une réponse Refract trop volumineuse, `MCP_UPSTREAM_BYTES_EXCEEDED` pour le volume total lu et `MCP_RESULT_TOO_LARGE` pour le résultat MCP sérialisé. Une lecture, un export ou une analyse interrompus par une limite renvoient une erreur plutôt qu’un résultat partiel.
+
 ### Stdio
 
 Utilisez `npm start` pour un lancement manuel. Si votre client MCP lance le serveur, configurez `node` comme commande et le chemin absolu de `src/index.js` comme argument, par exemple `node /chemin/vers/RefractMCP/src/index.js`. Fournissez `REFRACT_TOKEN` à l’environnement du processus lancé par le client.

@@ -177,7 +177,10 @@ test('remove_from_library expires an approval after ten minutes', { timeout }, a
 });
 
 test('remove_from_library retains at most 256 pending approvals', { timeout }, async (t) => {
-  const client = await connect(t, 'remove-from-library-limit', { options: modern });
+  // This storage-capacity test intentionally issues 257 previews in one minute.
+  const client = await connect(t, 'remove-from-library-limit', {
+    options: modern, env: { MCP_MAX_TOOL_CALLS_PER_MINUTE: '400', MCP_MAX_CALLS_PER_MINUTE: '400' },
+  });
   const oldest = await preview(client);
   const next = await preview(client);
   for (let count = 0; count < 255; count += 1) {
