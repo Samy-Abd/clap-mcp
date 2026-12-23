@@ -1,6 +1,6 @@
 import { RefractError } from './refract-client.js';
 
-const allowedDetails = ['duplicate_list_name', 'ITEM_ALREADY_IN_LIST', 'remove_rewatches_first', 'unlisted_rewatches'];
+const allowedDetails = ['stale_item_set', 'duplicate_list_name', 'ITEM_ALREADY_IN_LIST', 'remove_rewatches_first', 'unlisted_rewatches'];
 
 export function refractErrorResponse(error) {
   const output = { code: 'REFRACT_ERROR' };

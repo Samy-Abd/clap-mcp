@@ -1,3 +1,4 @@
+import { registerReorderList } from './reorder-list.js';
 import { createRemoveRatingRegistration } from './remove-rating.js';
 import { createRemoveWatchRegistration } from './remove-watch.js';
 import { registerExportData } from './export-data.js';
@@ -54,6 +55,7 @@ export function createServerFactory(token) {
     registerGetLists(server, client);
     registerCreateList(server, client);
     registerUpdateList(server, client);
+    registerReorderList(server, client);
     registerGetListItems(server, client);
     registerModifyListItems(server);
     registerGetChanges(server, client);
