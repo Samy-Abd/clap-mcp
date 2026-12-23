@@ -1006,3 +1006,20 @@ test('delete_list approves exactly one deletion across authenticated modern HTTP
   const after = await client.callTool({ name: 'get_stats', arguments: {} });
   assert.ok(!after.isError, after.content[0]?.text);
 });
+
+test('reorder_list demande une confirmation liée à l’ordre sur HTTP moderne', { timeout: 10000 }, async t => {
+  const options = { versionNegotiation: { mode: { pin: '2026-07-28' } }, capabilities: { elicitation: { form: {} } }, inputRequired: { autoFulfill: false } };
+  const { client, endpoint } = await connectServer(t, 'reorder-list-public', options);
+  await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
+  const args = { id: 'list_weekend', ids: ['s_z', 'm_a'] };
+  const preview = await client.callTool({ name: 'reorder_list', arguments: args }, { allowInputRequired: true });
+  assert.equal(preview.resultType, 'input_required');
+  const result = await client.callTool({ name: 'reorder_list', arguments: args, requestState: preview.requestState, inputResponses: { confirm_list_reorder: { action: 'accept', content: { confirm: true } } } });
+  assert.deepEqual(result.structuredContent, { data: args });
+});
+test('reorder_list refuse une confirmation indisponible sur HTTP legacy stateless', { timeout: 10000 }, async t => {
+  const { client, endpoint } = await connectServer(t, 'reorder-list-public', { capabilities: { elicitation: { form: {} } } });
+  await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
+  const result = await client.callTool({ name: 'reorder_list', arguments: { id: 'list_weekend', ids: ['s_z', 'm_a'] } });
+  assert.equal(result.structuredContent.code, 'CONFIRMATION_UNAVAILABLE');
+});

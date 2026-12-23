@@ -535,14 +535,14 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch, budge
       await fetchJson(`${LISTS_URL}/${id}`, signal, "lists", { method: "DELETE", successStatuses: [204] });
     },
 
-    async reorderList(id, ids, { signal } = {}) {
+    async reorderList(id, ids, { signal, beforeRetry } = {}) {
       validateListId(id);
       if (!Array.isArray(ids) || ids.length < 1 || ids.length > 20000 || new Set(ids).size !== ids.length) {
         throw new TypeError("Between 1 and 20000 unique Refract work ids are required.");
       }
       ids.forEach(validateWorkId);
       await fetchJson(`${LISTS_URL}/${id}/order`, signal, "lists", {
-        method: "PUT", payload: { ids }, successStatuses: [204], conflictDetails: ["stale_item_set"],
+        method: "PUT", payload: { ids }, successStatuses: [204], conflictDetails: ["stale_item_set"], beforeRetry,
       });
     },
 

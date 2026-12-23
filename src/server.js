@@ -1,5 +1,5 @@
 import { createDeleteListRegistration } from './delete-list.js';
-import { registerReorderList } from './reorder-list.js';
+import { createReorderListRegistration } from './reorder-list.js';
 import { createRemoveRatingRegistration } from './remove-rating.js';
 import { createRemoveWatchRegistration } from './remove-watch.js';
 import { registerExportData } from './export-data.js';
@@ -38,6 +38,7 @@ export function createServerFactory(token, env = process.env) {
   const outputs = createOutputPolicy([token, env.MCP_HTTP_TOKEN]);
   const audit = createAuditLogger({ enabled: auditEnabled(env), tokens: [token, env.MCP_HTTP_TOKEN] });
   const client = createRefractClient({ token, budgets });
+  const registerReorderList = createReorderListRegistration(client);
   const registerCreateList = createCreateListRegistration(client);
   const registerUpdateList = createUpdateListRegistration(client);
   const registerDeleteList = createDeleteListRegistration(client);
@@ -87,7 +88,7 @@ export function createServerFactory(token, env = process.env) {
     registerGetLists(server, client);
     registerCreateList(server, context);
     registerUpdateList(server, context);
-    registerReorderList(server, client);
+    registerReorderList(server, context);
     registerDeleteList(server, context);
     registerGetListItems(server, client);
     registerModifyListItems(server, context);

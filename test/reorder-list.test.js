@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { connect, token } from './fixtures/stdio-client.js';
-const call = (client, args) => client.callTool({ name: 'reorder_list', arguments: args });
+const call = (client, args, retry, options) => client.callTool({ name: 'reorder_list', arguments: args, ...retry }, options);
 
 test('reorder_list exposes a strict schema and rejects invalid sets before API access', { timeout: 10000 }, async t => {
   const client = await connect(t, 'reorder-list-invalid-arguments');
@@ -30,4 +30,48 @@ for (const [scenario, ids, expected] of [
   assert.deepEqual(result.structuredContent, expected ?? { data: { id: 'list_weekend', ids } });
   assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
   assert.ok(!JSON.stringify(result).includes(token));
+});
+
+const form = { versionNegotiation: { mode: { pin: '2026-07-28' } }, capabilities: { elicitation: { form: {} } }, inputRequired: { autoFulfill: false } };
+const args = { id: 'list_weekend', ids: ['s_z', 'm_a'] };
+const key = 'confirm_list_reorder';
+const resume = (client, state, value = args) => call(client, value, { requestState: state, inputResponses: { [key]: { action: 'accept', content: { confirm: true } } } });
+async function preview(client, value = args) {
+  const result = await call(client, value, undefined, { allowInputRequired: true });
+  assert.equal(result.resultType, 'input_required', JSON.stringify(result));
+  assert.match(result.inputRequests[key].params.message, /list_weekend.*2 titres.*ordre relatif/s);
+  return result.requestState;
+}
+for (const visibility of ['public', 'followers', 'unknown']) test(`reorder_list demande un accord pour ${visibility}`, { timeout: 10000 }, async t => {
+  const client = await connect(t, `reorder-list-${visibility}`, { options: form });
+  const state = await preview(client);
+  assert.equal((await resume(client, state, { ...args, ids: [...args.ids].reverse() })).structuredContent.code, 'INVALID_CONFIRMATION');
+  assert.deepEqual((await resume(client, state)).structuredContent, { data: args });
+  assert.equal((await resume(client, state)).structuredContent.code, 'INVALID_CONFIRMATION');
+});
+test('reorder_list revalide les pages après conflit avant la confirmation et avant PUT', { timeout: 10000 }, async t => {
+  const client = await connect(t, 'reorder-list-recovery', { options: form });
+  assert.equal((await call(client, args)).structuredContent.detail, 'stale_item_set');
+  const state = await preview(client);
+  assert.deepEqual((await resume(client, state)).structuredContent, { data: args });
+});
+for (const [scenario, code] of [['changed', 'STALE_ITEM_SET'], ['cycle', 'INVALID_RESPONSE']]) test(`reorder_list refuse une reprise ${scenario}`, { timeout: 10000 }, async t => {
+  const client = await connect(t, `reorder-list-${scenario}`, { options: form });
+  assert.equal((await call(client, args)).structuredContent.detail, 'stale_item_set');
+  if (scenario === 'cycle') assert.equal((await call(client, args, undefined, { allowInputRequired: true })).structuredContent.code, code);
+  else assert.equal((await resume(client, await preview(client))).structuredContent.code, code);
+});
+test('reorder_list ne rejoue pas un 429 si la liste devient publique', { timeout: 10000 }, async t => {
+  const client = await connect(t, 'reorder-list-retry-shared');
+  assert.equal((await call(client, args)).structuredContent.code, 'RATE_LIMITED');
+});
+
+test('reorder_list invalide les accords précédents après un nouveau conflit', { timeout: 10000 }, async t => {
+  const client = await connect(t, 'reorder-list-conflicts', { options: form });
+  assert.equal((await call(client, args)).structuredContent.detail, 'stale_item_set');
+  const old = await preview(client);
+  const current = await preview(client);
+  assert.equal((await resume(client, current)).structuredContent.detail, 'stale_item_set');
+  assert.equal((await resume(client, old)).structuredContent.code, 'INVALID_CONFIRMATION');
+  assert.deepEqual((await resume(client, await preview(client))).structuredContent, { data: args });
 });
