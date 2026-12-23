@@ -111,6 +111,7 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
     throw new TypeError("A valid Refract bearer token is required.");
   }
   const tokenInJson = JSON.stringify(token).slice(1, -1);
+  const containsCredential = (value) => typeof value === "string" && value.includes(token);
 
   async function fetchJson(url, signal, resource, { method = "GET", payload, idempotencyKey, successStatuses, conflictDetails = [], beforeRetry } = {}) {
     const headers = {
@@ -369,9 +370,11 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch }) {
       return body;
     },
 
+    containsCredential,
+
     assertShareableListMetadata({ id, name, description, idempotencyKey }) {
       if ([id, name, description].some((value) =>
-        typeof value === "string" && (value.includes(token) || containsIdempotencyKey(value, idempotencyKey)))) {
+        containsCredential(value) || (typeof value === "string" && containsIdempotencyKey(value, idempotencyKey)))) {
         throw new RefractError("List metadata contains a credential or idempotency key.", { code: "INVALID_LIST_METADATA" });
       }
     },

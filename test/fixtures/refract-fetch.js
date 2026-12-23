@@ -1,4 +1,5 @@
 import { deleteListFetch } from './delete-list-fetch.js';
+import { statusApprovalFetch } from './set-status-fetch.js';
 import { reorderListFetch } from './reorder-list-fetch.js';
 import { removeRatingFetch } from './remove-rating-fetch.js';
 import { removeWatchFetch } from './remove-watch-fetch.js';
@@ -341,6 +342,11 @@ let pendingStatusRetry;
 
 function setStatus(url, options, headers) {
   assert.ok(["set-status", "set-status-errors", "search-and-library"].includes(scenario));
+  if (scenario === "set-status" && options.method === "GET") {
+    assert.equal(url.pathname, "/v1/library/m_a");
+    assert.equal(options.body, undefined);
+    return Response.json(libraryItem(historyMovie));
+  }
   assert.equal(options.method, "PUT");
   assert.equal(url.search, "");
   assert.equal(headers.get("content-type"), "application/json");
@@ -1151,6 +1157,7 @@ function updateList(url, options, headers) {
 }
 
 globalThis.fetch = async (input, options) => {
+  if (scenario?.startsWith('status-approval-')) return statusApprovalFetch(input, options, scenario, token);
   if (scenario?.startsWith('delete-list-')) return deleteListFetch(input, options, scenario, token);
   if (scenario?.startsWith('reorder-list-')) return reorderListFetch(input, options, scenario, token);
   if (scenario?.startsWith('remove-rating-')) return removeRatingFetch(input, options, scenario, token);

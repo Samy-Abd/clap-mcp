@@ -1,5 +1,6 @@
 import * as z from 'zod/v4';
-import { LIBRARY_STATUSES } from './refract-client.js';
+import { LIBRARY_STATUSES, RefractError } from './refract-client.js';
+import { createToolApproval, isApprovalContinuation } from './tool-approval.js';
 import { refractErrorResponse } from './tool-response.js';
 
 const inputSchema = z.strictObject({
@@ -8,16 +9,49 @@ const inputSchema = z.strictObject({
   status: z.enum(LIBRARY_STATUSES).describe('Statut à appliquer. Le statut up_to_date est réservé aux séries.'),
 });
 
-export function registerSetStatus(server, client) {
-  server.registerTool(
+export function createSetStatusRegistration(client) {
+  const approval = createToolApproval({
+    key: 'confirm_status_completion',
+    invalidMessage: 'Ce changement exige une approbation explicite valide pour cette œuvre et ce statut. Relancez l’appel pour demander une nouvelle approbation.',
+    unavailableMessage: 'Ce changement exige un client MCP compatible avec les formulaires. Utilisez MCP 2026-07-28 sur HTTP ou un client compatible sur stdio.',
+  });
+  return (server, context) => server.registerTool(
     'set_status',
     {
-      description: 'Ajoute une œuvre à la bibliothèque Refract ou modifie son statut (scope library:write). Le statut planned place l’œuvre dans la liste à voir. Le statut completed peut enregistrer le premier visionnage d’un film.',
+      description: 'Ajoute une œuvre à la bibliothèque Refract ou modifie son statut (scope library:write). Le statut planned place l’œuvre dans la liste à voir. Le statut completed peut enregistrer le premier visionnage d’un film. Un formulaire MCP exige un accord explicite pour un film ou une œuvre dont le type est inconnu.',
       inputSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
-    async ({ id, status }, { signal }) => {
+    async ({ id, status }, { mcpReq }) => {
+      const { signal } = mcpReq;
       try {
+        if (client.containsCredential(id)) {
+          throw new RefractError('Identifiant Refract invalide.', { code: 'INVALID_REQUEST' });
+        }
+        if (status !== 'completed') {
+          if (isApprovalContinuation(mcpReq)) return approval.invalid();
+        } else {
+          const target = JSON.stringify({ id, status });
+          let needsApproval = true;
+          if (!isApprovalContinuation(mcpReq)) {
+            try {
+              // libraryEntry validates the returned type and exact ids.refract.
+              const entry = await client.libraryEntry(id, { signal });
+              needsApproval = entry.type !== 'show';
+            } catch (error) {
+              if (!(error instanceof RefractError && error.status === 404 && error.code === 'NOT_FOUND')) throw error;
+            }
+          }
+          if (needsApproval) {
+            const result = approval.require(mcpReq, context, target, {
+              message: `Passage de l’œuvre Refract ID ${id} au statut ${status}. `
+                + 'Ce changement ajoute l’œuvre à la bibliothèque ou remplace son statut. '
+                + 'S’il s’agit d’un film, Refract peut enregistrer son premier visionnage. Confirmez-vous ce changement ?',
+              description: 'Je confirme le statut completed et l’éventuel enregistrement du premier visionnage de ce film.',
+            });
+            if (result) return result;
+          }
+        }
         const data = await client.setStatus(id, { status, signal });
         const output = { data };
         return { structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };

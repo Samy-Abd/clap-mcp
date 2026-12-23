@@ -6,12 +6,39 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { exerciseUpdateListApproval, modernApprovalOptions } from './fixtures/update-list-approval.js';
+import { exerciseStatusApproval, statusApprovalOptions } from './fixtures/set-status-approval.js';
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const refractToken = "refract-fake-test-token";
 const httpToken = "http-fake-test-token";
 const authorization = `Bearer ${httpToken}`;
 const execFileAsync = promisify(execFile);
+
+test('set_status validates exact one-use movie and unknown approvals over modern HTTP', { timeout: 10000 }, async t => {
+  const { client, endpoint } = await connectServer(t, 'status-approval-modern', statusApprovalOptions);
+  await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
+  await exerciseStatusApproval(client, refractToken);
+});
+
+test('set_status fails closed for movie and unknown completion on legacy HTTP but preserves direct statuses', { timeout: 10000 }, async t => {
+  const { client, endpoint } = await connectServer(t, 'status-approval-legacy', {
+    capabilities: { elicitation: { form: {} } },
+  });
+  await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
+  const call = (id, status) => client.callTool({ name: 'set_status', arguments: { id, status } });
+  for (const id of ['m_a', 'unknown']) {
+    const refused = await call(id, 'completed');
+    assert.equal(refused.isError, true);
+    assert.equal(refused.structuredContent.code, 'CONFIRMATION_UNAVAILABLE');
+  }
+  for (const status of ['completed', 'planned', 'in_progress', 'on_hold', 'dropped', 'up_to_date']) {
+    const result = await call('s_a', status);
+    assert.ok(!result.isError, result.content[0]?.text);
+    assert.equal(result.structuredContent.data.status, status);
+  }
+  const checkpoint = await client.callTool({ name: 'get_stats', arguments: {} });
+  assert.ok(!checkpoint.isError, checkpoint.content[0]?.text);
+});
 
 test('set_rating refuses sharing over authenticated legacy HTTP and writes a private rating', { timeout: 10000 }, async t => {
   const { client, endpoint } = await connectServer(t, 'set-rating-legacy', {

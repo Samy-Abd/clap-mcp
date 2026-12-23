@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { connect, token } from "./fixtures/stdio-client.js";
+import { exerciseStatusApproval, statusApprovalOptions } from './fixtures/set-status-approval.js';
 
 const movie = { id: "m_a", status: "planned" };
 const timeout = 10000;
@@ -17,6 +18,19 @@ function readResult(result, isError = false) {
   assert.ok(!JSON.stringify(result).includes(token));
   return result.structuredContent;
 }
+
+test('set_status validates exact one-use movie and unknown approvals over modern stdio', { timeout }, async t => {
+  const client = await connect(t, 'status-approval-modern', { options: statusApprovalOptions });
+  await exerciseStatusApproval(client, token);
+});
+
+test('set_status refuses a movie completion when legacy stdio lacks form support', { timeout }, async t => {
+  const client = await connect(t, 'set-status');
+  readResult(await setStatus(client, movie));
+  const result = await setStatus(client, { ...movie, status: 'completed' });
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /did not declare the required capability/);
+});
 
 test("set_status publishes a strict input schema and rejects invalid arguments before calling Refract",
   { timeout }, async (t) => {
@@ -58,7 +72,14 @@ test("set_status publishes a strict input schema and rejects invalid arguments b
 
 test("set_status creates and updates library entries over stdio and retries a rate-limited write",
   { timeout }, async (t) => {
-    const client = await connect(t, "set-status");
+    const client = await connect(t, "set-status", {
+      options: { capabilities: { elicitation: { form: {} } } },
+      onElicit({ params }) {
+        assert.match(params.message, /ID m_a.*statut completed/);
+        assert.match(params.message, /premier visionnage/);
+        return { action: 'accept', content: { confirm: true } };
+      },
+    });
     const planned = readResult(await setStatus(client, movie)).data;
     assert.deepEqual(
       [planned.type, planned.ids.refract, planned.status, planned.progress],
