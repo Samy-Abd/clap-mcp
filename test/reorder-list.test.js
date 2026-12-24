@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { connect, token } from './fixtures/stdio-client.js';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 const call = (client, args, retry, options) => client.callTool({ name: 'reorder_list', arguments: args, ...retry }, options);
 
 test('reorder_list exposes a strict schema and rejects invalid sets before API access', { timeout: 10000 }, async t => {
@@ -74,4 +77,15 @@ test('reorder_list invalide les accords précédents après un nouveau conflit',
   assert.equal((await resume(client, current)).structuredContent.detail, 'stale_item_set');
   assert.equal((await resume(client, old)).structuredContent.code, 'INVALID_CONFIRMATION');
   assert.deepEqual((await resume(client, await preview(client))).structuredContent, { data: args });
+});
+
+test('reorder_list invalide une approbation au redémarrage avec stockage durable', { timeout: 10000 }, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'refract-reorder-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const env = { MCP_APPROVAL_STATE_DIR: dir };
+  const first = await connect(t, 'reorder-list-public', { options: form, env });
+  const state = await preview(first);
+  await first.close();
+  const second = await connect(t, 'reorder-list-public', { options: form, env });
+  assert.equal((await resume(second, state)).structuredContent.code, 'INVALID_CONFIRMATION');
 });

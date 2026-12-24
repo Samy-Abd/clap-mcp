@@ -37,8 +37,9 @@ function approvalPrompt(target) {
   };
 }
 
-export function createRemoveWatchRegistration(client) {
+export function createRemoveWatchRegistration(client, approvalStorage) {
   const approval = createToolApproval({
+    storage: approvalStorage,
     key: 'confirm_watch_removal',
     invalidMessage: 'La suppression exige une approbation explicite valide pour ce visionnage. Relancez l’appel pour demander une nouvelle approbation.',
     unavailableMessage: 'La suppression exige un client MCP compatible avec les formulaires. Utilisez MCP 2026-07-28 sur HTTP ou un client compatible sur stdio.',

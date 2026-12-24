@@ -9,8 +9,9 @@ const inputSchema = z.strictObject({
   status: z.enum(LIBRARY_STATUSES).describe('Statut à appliquer. Le statut up_to_date est réservé aux séries.'),
 });
 
-export function createSetStatusRegistration(client) {
+export function createSetStatusRegistration(client, approvalStorage) {
   const approval = createToolApproval({
+    storage: approvalStorage,
     key: 'confirm_status_completion',
     invalidMessage: 'Ce changement exige une approbation explicite valide pour cette œuvre et ce statut. Relancez l’appel pour demander une nouvelle approbation.',
     unavailableMessage: 'Ce changement exige un client MCP compatible avec les formulaires. Utilisez MCP 2026-07-28 sur HTTP ou un client compatible sur stdio.',

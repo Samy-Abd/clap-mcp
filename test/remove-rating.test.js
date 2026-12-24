@@ -30,7 +30,7 @@ function assertForm(params, { target, id, season, number }) {
     assert.match(params.message, /La critique éventuelle est conservée/);
   }
   assert.match(params.message, /sera supprimée.*Confirmez-vous/);
-  assert.deepEqual(params.requestedSchema.required, ['confirm']);
+  assert.ok(!params.requestedSchema.required?.includes("confirm"));
   assert.equal(params.requestedSchema.properties.confirm.type, 'boolean');
   assert.equal(params.requestedSchema.properties.confirm.default, undefined);
   assert.ok(!JSON.stringify(params).includes(token));

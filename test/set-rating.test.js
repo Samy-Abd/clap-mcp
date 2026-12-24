@@ -82,7 +82,7 @@ test("set_rating creates and updates film, anime and special episode ratings thr
       options: { capabilities },
       onElicit({ params }) {
         assert.equal(params.mode, "form");
-        assert.deepEqual(params.requestedSchema.required, ["confirm"]);
+        assert.ok(!params.requestedSchema.required?.includes("confirm"));
         prompts.push(params.message);
         return { action: "accept", content: { confirm: true } };
       },
@@ -165,7 +165,7 @@ test("set_rating binds a modern stdio approval to the complete rating and accept
       const { method, params } = result.inputRequests[key];
       assert.equal(method, "elicitation/create");
       assert.equal(params.mode, "form");
-      assert.deepEqual(params.requestedSchema.required, ["confirm"]);
+      assert.ok(!params.requestedSchema.required?.includes("confirm"));
       assert.equal(params.requestedSchema.properties.confirm.default, undefined);
       assert.match(params.message, /épisode 2 de la saison 0 \(numérotation TMDB\) de la série Refract s_a.*8\/10.*visible par tous.*valeur et sa visibilité seront remplacées/);
       assert.ok(!JSON.stringify(result).includes(token));

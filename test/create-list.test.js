@@ -27,7 +27,7 @@ test("create_list binds modern stdio approval to every argument and permits one 
     const { method, params } = response.inputRequests[approvalKey];
     assert.equal(method, "elicitation/create");
     assert.equal(params.mode, "form");
-    assert.deepEqual(params.requestedSchema.required, ["confirm"]);
+    assert.ok(!params.requestedSchema.required?.includes("confirm"));
     assert.equal(params.requestedSchema.properties.confirm.default, undefined);
     assert.match(params.message, /créée vide.*visible par tous/s);
     assert.ok(!params.message.includes(token));

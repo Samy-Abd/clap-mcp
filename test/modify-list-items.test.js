@@ -24,7 +24,7 @@ async function preview(client, args, message) {
   assert.equal(method, "elicitation/create");
   assert.equal(params.mode, "form");
   assert.match(params.message, message);
-  assert.deepEqual(params.requestedSchema.required, ["confirm"]);
+  assert.ok(!params.requestedSchema.required?.includes("confirm"));
   assert.equal(params.requestedSchema.properties.confirm.type, "boolean");
   assert.equal(params.requestedSchema.properties.confirm.default, undefined);
   assert.ok(!JSON.stringify(result).includes(token));

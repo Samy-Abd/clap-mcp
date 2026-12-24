@@ -25,8 +25,9 @@ function approvalPrompt(id, list) {
   };
 }
 
-export function createDeleteListRegistration(client) {
+export function createDeleteListRegistration(client, approvalStorage) {
   const approval = createToolApproval({
+    storage: approvalStorage,
     key: 'confirm_list_deletion',
     invalidMessage: 'La suppression exige une approbation explicite valide pour cette liste. Relancez l’appel pour demander une nouvelle approbation.',
     unavailableMessage: 'La suppression exige un client MCP compatible avec les formulaires. Utilisez MCP 2026-07-28 sur HTTP ou un client compatible sur stdio.',

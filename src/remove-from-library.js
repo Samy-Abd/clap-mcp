@@ -1,4 +1,5 @@
 import * as z from 'zod/v4';
+import { createHash } from 'node:crypto';
 import { REFRACT_ID_FORMAT, RefractError } from './refract-client.js';
 import { createToolApproval, isApprovalContinuation } from './tool-approval.js';
 import { refractErrorResponse } from './tool-response.js';
@@ -65,7 +66,7 @@ async function observeLibraryEntry(client, id, signal) {
     throw new RefractError('Refract returned an invalid library entry.', { code: 'INVALID_RESPONSE' });
   }
   const title = displayTitle(item.title) ?? displayTitle(item.original_title);
-  return { title, snapshot: JSON.stringify({ ...observed.data, title }) };
+  return { title, snapshot: createHash('sha256').update(JSON.stringify({ ...observed.data, title })).digest('hex') };
 }
 
 function preview(id, { title, snapshot }) {
@@ -84,8 +85,9 @@ function toolResult(output) {
   return { structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };
 }
 
-export function createRemoveFromLibraryRegistration(client) {
+export function createRemoveFromLibraryRegistration(client, approvalStorage) {
   const approval = createToolApproval({
+    storage: approvalStorage,
     key: 'confirm_library_removal',
     invalidMessage: 'Le retrait exige une approbation explicite valide pour cette œuvre. Relancez le retrait pour demander une nouvelle approbation.',
     unavailableMessage: 'Le retrait exige un client MCP compatible avec les formulaires. Utilisez MCP 2026-07-28 sur HTTP ou un client compatible sur stdio.',

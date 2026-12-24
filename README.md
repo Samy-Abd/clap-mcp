@@ -26,6 +26,14 @@ L’audit des appels d’outils est actif par défaut sur stdio et Streamable HT
 
 `MCP_EXPORT_DATASETS` contrôle l’accès à `export_data`. Fournissez une liste séparée par des virgules parmi `library`, `watchlist`, `history`, `ratings`, `lists` et `list_items`. Une valeur vide désactive l’export. Si la variable est absente, le profil `full` permet tous les jeux et les autres profils désactivent l’export. Le serveur vérifie le jeu demandé avant toute lecture Refract, y compris le jeu `library` utilisé lorsque l’argument `dataset` est omis. Les arguments qui désignent une action ou un jeu non autorisé renvoient `MCP_ACCESS_DENIED`. Une requête directe vers un outil désactivé donne une erreur MCP.
 
+### Conservation facultative des approbations
+
+Par défaut, les approbations restent en mémoire dans le processus et sont perdues au redémarrage. Pour les conserver entre redémarrages normaux de Node, configurez `MCP_APPROVAL_STATE_DIR` avec le chemin absolu d’un dossier local durable, privé et réservé au serveur, hors du dépôt. Protégez ses permissions et ses sauvegardes : il contient des identifiants d’approbation et des empreintes. Le serveur crée ce dossier avec le mode `0700` et les fichiers avec `0600` lorsque le système le permet ; configurez aussi les ACL appropriées sur Windows. Ne partagez ce dossier qu’entre processus de confiance avec les mêmes jetons et un système de fichiers assurant les opérations atomiques locales. Les jetons bruts ne sont pas enregistrés. Une rotation de jeton invalide les demandes antérieures. La cible, l’outil et le transport restent liés à l’approbation ; seule une réponse explicite `confirm: true` autorise l’écriture.
+
+La capacité reste de 256 demandes par outil, avec expiration après dix minutes ; les demandes les plus anciennes sont évincées. Le stockage utilise un verrou par outil et une consommation avant écriture. Si deux processus accèdent simultanément au même outil, l’un peut recevoir une erreur temporaire et doit relancer sa demande. Un arrêt brutal pendant une transaction peut laisser un dossier `.lock` : après avoir arrêté **tous** les serveurs utilisant ce dossier et vérifié qu’aucun processus n’y accède, supprimez uniquement ce dossier de verrou vide, puis redémarrez. Une panne ou corruption du stockage bloque les opérations concernées. Ce mécanisme vise les redémarrages de processus, sans garantie de reprise après panne électrique ou perte du volume.
+
+Exception : `reorder_list` invalide ses approbations après redémarrage, car son registre de conflits est distinct et reste en mémoire. Relancez l’appel et obtenez un nouvel accord. Pour plusieurs répliques, ce registre demeure propre à chaque processus : utilisez une seule instance pour cet outil. Un déploiement futur sur plusieurs hôtes exige un stockage partagé avec les mêmes garanties atomiques et une coordination adaptée ; ce dossier Node ne s’applique pas aux Workers.
+
 ### Limites d’exécution
 
 Les mêmes limites s’appliquent en stdio et HTTP. Le débit et la concurrence sont comptés par processus, pour le compte Refract configuré. Le délai, les requêtes Refract et les octets sont comptés par invocation, pages et reprises comprises.
@@ -67,7 +75,7 @@ Après cinq échecs d’authentification successifs par adresse de connexion dir
 
 Configurez votre client en Streamable HTTP avec l’URL `http://127.0.0.1:8080/mcp` en local ou l’URL HTTPS de votre hébergement suivie de `/mcp`. Le client envoie `Authorization: Bearer <MCP_HTTP_TOKEN>` à chaque requête. Un détenteur de ce jeton utilise le compte Refract de l’instance selon le profil MCP et les scopes configurés. Réservez ce jeton à vos clients de confiance et faites terminer TLS par le proxy ou la plateforme d’hébergement pour un accès distant.
 
-Le transport HTTP fonctionne sans session MCP et émet `Cache-Control: no-store`. Il renvoie `404` pour un chemin autre que `/mcp`, `403` si l’en-tête `Origin` est présent et `401` si l’authentification Bearer manque ou échoue. Les actions qui exigent un accord utilisent un client de confiance compatible avec les formulaires MCP `2026-07-28`. En cas de déploiement avec plusieurs répliques, acheminez la demande et sa reprise vers le même processus serveur, qui conserve l’approbation en mémoire.
+Le transport HTTP fonctionne sans session MCP et émet `Cache-Control: no-store`. Il renvoie `404` pour un chemin autre que `/mcp`, `403` si l’en-tête `Origin` est présent et `401` si l’authentification Bearer manque ou échoue. Les actions qui exigent un accord utilisent un client de confiance compatible avec les formulaires MCP `2026-07-28`. Sans stockage facultatif, acheminez la demande et sa reprise vers le même processus. Voir [Conservation facultative des approbations](#conservation-facultative-des-approbations).
 
 ## Déploiement HTTP
 
@@ -230,7 +238,7 @@ L’aperçu identifie la liste et indique que toutes ses entrées seront supprim
 
 Le succès `204` sans corps, y compris si la liste est déjà absente, renvoie `{ data: { id, deleted: true } }` dans `structuredContent` et une copie JSON dans le contenu texte MCP.
 
-L’approbation est liée à cette liste et consommée avant l’écriture. Elle expire après dix minutes. L’outil conserve au plus 256 demandes et évince la plus ancienne lorsque ce plafond est atteint. Les reprises HTTP doivent atteindre le même processus. Après erreur, expiration, éviction ou redémarrage, relancez l’appel pour demander une nouvelle approbation.
+L’approbation est liée à cette liste et consommée avant l’écriture. Elle expire après dix minutes. L’outil conserve au plus 256 demandes et évince la plus ancienne lorsque ce plafond est atteint. Sans stockage facultatif, les reprises HTTP doivent atteindre le même processus. Après erreur, expiration ou éviction, relancez l’appel pour demander une nouvelle approbation.
 
 Une approbation refusée, expirée, réutilisée ou liée à une autre liste donne `INVALID_CONFIRMATION`. Les erreurs Refract, notamment `INVALID_TOKEN`, `INSUFFICIENT_SCOPE`, `NOT_FOUND` ou `WRITE_REFUSED`, conservent leur code et le `request_id` disponible. Sur `429`, l’outil rejoue la même requête une seule fois si `Retry-After` indique un entier de 0 à 60 secondes. Un succès autre que `204` produit `INVALID_RESPONSE`.
 
@@ -289,7 +297,7 @@ Pour retirer l’entrée, envoyez cet appel. Le serveur demande au client MCP de
 
 L’aperçu identifie la liste et l’œuvre et indique l’effet de l’écriture. L’accord porte sur l’action et cette paire précise. Le client gère l’échange d’approbation par formulaire sur MCP `2026-07-28` en stdio et HTTP, ou par élicitation en stdio 2025 avec un client compatible. Les champs `confirm` et `confirmation_id` déclenchent une erreur de validation. Les actions exigeant un accord sont refusées sur HTTP 2025 sans état.
 
-Le retrait accepte `204` sans corps, y compris si l’entrée est déjà absente, et renvoie `{ data: { id, item_id, in_list: false } }`. Chaque approbation est à usage unique, consommée avant l’écriture, valable 10 minutes dans le même processus et limitée à 256 demandes en attente par outil. Après une erreur, une expiration ou un redémarrage, relancez l’appel pour demander une nouvelle approbation.
+Le retrait accepte `204` sans corps, y compris si l’entrée est déjà absente, et renvoie `{ data: { id, item_id, in_list: false } }`. Chaque approbation est à usage unique, consommée avant l’écriture, valable 10 minutes et limitée à 256 demandes en attente par outil. Après une erreur ou une expiration, relancez l’appel pour demander une nouvelle approbation.
 
 Une approbation refusée, invalide, expirée ou rejouée produit `INVALID_CONFIRMATION` sans écriture. HTTP 2025 sans état renvoie `CONFIRMATION_UNAVAILABLE` pour une action qui exige un formulaire. Les erreurs Refract sont restituées avec `isError`, `code` et, si disponibles, `request_id` et `retry_after_seconds`. Les erreurs courantes incluent `401 INVALID_TOKEN`, `403 INSUFFICIENT_SCOPE`, `404 NOT_FOUND`, `409 CONFLICT` (le détail sûr `ITEM_ALREADY_IN_LIST` est conservé), `422 SMART_LIST_UNSUPPORTED` pour les listes intelligentes et `429 RATE_LIMITED`. Les réponses de succès hors contrat produisent `INVALID_RESPONSE`. Sur `429`, le serveur respecte `Retry-After` et rejoue une seule fois la même requête pour un délai entier de 0 à 60 secondes. Pour un ajout direct, il vérifie à nouveau que la liste est privée avant de rejouer le `PUT`. Si cette visibilité ne se confirme plus, le `429` initial est renvoyé et un nouvel appel peut demander l’approbation nécessaire.
 
@@ -489,7 +497,7 @@ Pour remettre un épisode non vu, indiquez ses coordonnées TMDB dans l’appel.
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"remove_watch","arguments":{"type":"episode_watch","show_id":"s_a","season":0,"number":2}}}
 ```
 
-Le client affiche l’aperçu et gère le formulaire d’approbation en MCP `2026-07-28` sur stdio ou HTTP, ou par élicitation sur stdio 2025 avec un client compatible. HTTP 2025 sans état renvoie `CONFIRMATION_UNAVAILABLE`. Les anciens champs `confirm` et `confirmation_id` sont refusés. L’approbation est liée à la cible exacte, expire après dix minutes et se consomme avant l’écriture. Les reprises HTTP doivent atteindre le même processus. Au-delà de 256 demandes en attente, la plus ancienne est évincée. Une approbation refusée, expirée, déjà consommée ou destinée à une autre cible produit `INVALID_CONFIRMATION`.
+Le client affiche l’aperçu et gère le formulaire d’approbation en MCP `2026-07-28` sur stdio ou HTTP, ou par élicitation sur stdio 2025 avec un client compatible. HTTP 2025 sans état renvoie `CONFIRMATION_UNAVAILABLE`. Les anciens champs `confirm` et `confirmation_id` sont refusés. L’approbation est liée à la cible exacte, expire après dix minutes et se consomme avant l’écriture. Sans stockage facultatif, les reprises HTTP doivent atteindre le même processus. Au-delà de 256 demandes en attente, la plus ancienne est évincée. Une approbation refusée, expirée, déjà consommée ou destinée à une autre cible produit `INVALID_CONFIRMATION`.
 
 Après confirmation, `DELETE /v1/history/movies/{play_id}` supprime la séance. La suppression du premier visionnage ramène le film dans la liste à voir. Tant que des revisionnages subsistent, Refract renvoie `409 CONFLICT` avec le détail `remove_rewatches_first` ou `unlisted_rewatches` pour les imports non datés. `DELETE /v1/history/episodes/{show_id}/{season}/{number}` marque l’épisode non vu. La route des revisionnages d’épisodes figure encore dans la section « Unreleased ». [Changelog Refract](https://getrefract.app/developers/changelog#unreleased)
 
@@ -558,7 +566,7 @@ Supprimez une note de film, de série, d’anime ou d’épisode avec le scope `
 | `season` | Entier TMDB de 0 à 10000, requis uniquement pour `episode`. |
 | `number` | Entier TMDB de 1 à 100000, requis uniquement pour `episode`. |
 
-Le serveur demande au client MCP de présenter la cible dans un formulaire et de recueillir l’accord explicite de l’utilisateur. Pour un film ou une série, la critique est conservée. L’approbation est liée à la cible exacte et utilisable une seule fois pendant dix minutes dans le même processus. Le serveur conserve au plus 256 demandes en attente.
+Le serveur demande au client MCP de présenter la cible dans un formulaire et de recueillir l’accord explicite de l’utilisateur. Pour un film ou une série, la critique est conservée. L’approbation est liée à la cible exacte et utilisable une seule fois pendant dix minutes. Le serveur conserve au plus 256 demandes en attente.
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"remove_rating","arguments":{"target":"episode","id":"show","season":0,"number":2}}}
@@ -866,7 +874,7 @@ Le serveur vérifie de nouveau l’état observé avant le `DELETE`, puis avant 
 
 Le `DELETE` Refract est idempotent. Il répond `204` sans corps, y compris si l’œuvre est déjà absente. L’outil renvoie alors `{ "data": { "id": "m_remove", "in_library": false } }` dans `structuredContent` et dans le texte JSON. Chaque approbation MCP est utilisable une seule fois et est consommée avant l’écriture.
 
-L’aperçu expire après 10 minutes et reste en mémoire dans le processus qui l’a créé. Au-delà de 256 confirmations en attente, le plus ancien aperçu est évincé. Demandez un nouvel aperçu et un nouvel accord explicite après une expiration, une éviction ou un redémarrage, ainsi que pour réessayer après une erreur de suppression.
+L’aperçu expire après 10 minutes. Au-delà de 256 confirmations en attente, le plus ancien aperçu est évincé. Sans stockage facultatif, il reste en mémoire dans le processus qui l’a créé et disparaît au redémarrage. Demandez un nouvel aperçu et un nouvel accord explicite après une expiration ou une éviction, ainsi que pour réessayer après une erreur de suppression.
 
 Les arguments inconnus ou invalides déclenchent une erreur de validation MCP. Une confirmation absente, invalide, expirée ou déjà utilisée donne `isError` et `code: "INVALID_CONFIRMATION"`. Les erreurs Refract donnent aussi `isError`, avec leur `code` et, lorsqu’ils sont disponibles, `request_id` et `retry_after_seconds`. Les cas courants incluent `401 INVALID_TOKEN`, `403 INSUFFICIENT_SCOPE`, `404 NOT_FOUND`, `409 CONFLICT`, `422 WRITE_REFUSED` et `429 RATE_LIMITED`. Une réponse de succès hors contrat produit `INVALID_RESPONSE` et un problème de connexion produit `NETWORK_ERROR`. [Erreurs Refract](https://getrefract.app/developers/errors)
 

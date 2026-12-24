@@ -15,7 +15,7 @@ export async function exerciseUpdateListApproval(client, token) {
     const { method, params } = response.inputRequests[key];
     assert.equal(method, 'elicitation/create');
     assert.equal(params.mode, 'form');
-    assert.deepEqual(params.requestedSchema.required, ['confirm']);
+    assert.ok(!params.requestedSchema.required?.includes("confirm"));
     assert.equal(params.requestedSchema.properties.confirm.default, undefined);
     assert.ok(!JSON.stringify(response).includes(token));
     return { state: response.requestState, message: params.message };

@@ -417,6 +417,12 @@ function setWatchlist(url, options, headers) {
   ]);
   const item = libraryItem({ ids: { refract: id, tmdb: null, imdb: null, tvdb: null }, status: "planned" });
 
+  if (scenario === "set-watchlist-persistent") {
+    assert.equal(watchlistFetchCalls, 1);
+    assert.deepEqual([options.method, id], ["DELETE", "m_watchlist"]);
+    return new Response(null, { status: 204 });
+  }
+
   if (scenario === "set-watchlist-validation") {
     // The boundary writes also check that the invalid calls and previews made no fetch.
     assert.equal(options.method, "PUT");
@@ -513,6 +519,9 @@ const removalExpected = {
     removalRead(), removalRead(), removalCheckpoint, removalRead(), removalWrite(), removalCheckpoint,
   ],
   "remove-from-library-legacy-http": [removalCheckpoint],
+  "remove-from-library-persistent-preview": [removalRead()],
+  "remove-from-library-persistent-resume": [removalRead(), removalWrite()],
+  "remove-from-library-persistent-stale": [removalRead('m_remove', 'changed_status')],
 }[scenario];
 let removalFetches = 0;
 let removalFixtureError;

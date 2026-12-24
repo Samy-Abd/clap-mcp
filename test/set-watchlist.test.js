@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { connect, token } from "./fixtures/stdio-client.js";
 
 const id = "m_watchlist";
@@ -18,7 +21,7 @@ function assertForm(params, target = id) {
   assert.match(params.message, /enlève l’entrée de statut planned de la bibliothèque/);
   assert.match(params.message, /statut est différent de planned.*note, une critique ou un visionnage/);
   assert.match(params.message, /Confirmez-vous/);
-  assert.deepEqual(params.requestedSchema.required, ["confirm"]);
+  assert.ok(!params.requestedSchema.required?.includes("confirm"));
   assert.equal(params.requestedSchema.properties.confirm.type, "boolean");
   assert.equal(params.requestedSchema.properties.confirm.default, undefined);
 }
@@ -197,3 +200,35 @@ test("set_watchlist checks modern stdio approvals before any DELETE and accepts 
     // Checks the strict fixture expected exactly the two PUT checkpoints and one DELETE.
     readResult(await setWatchlist(client, { ...add, id: "A" }));
   });
+
+test("optional approval storage survives a real restart, isolates credentials and consumes once", { timeout: 15000 }, async t => {
+  const dir = await mkdtemp(join(tmpdir(), "refract-approvals-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const options = { versionNegotiation: { mode: { pin: "2026-07-28" } }, capabilities, inputRequired: { autoFulfill: false } };
+  const env = { MCP_APPROVAL_STATE_DIR: dir };
+  const first = await connect(t, "set-watchlist-persistent", { options, env });
+  const preview = await setWatchlist(first, remove, undefined, { allowInputRequired: true });
+  assert.equal(preview.resultType, "input_required");
+  const state = preview.requestState;
+  await first.close();
+  const files = await readdir(dir);
+  assert.equal(files.length, 1);
+  const disk = await readFile(join(dir, files[0]), "utf8");
+  assert.ok(!disk.includes(token));
+  assert.ok(!disk.includes(id));
+  const resume = client => setWatchlist(client, remove, { requestState: state, inputResponses: { confirm_watchlist_removal: { action: "accept", content: { confirm: true } } } });
+  const other = await connect(t, "set-watchlist-persistent", { options, env: { ...env, REFRACT_TOKEN: "another-account-token" } });
+  assert.equal(readResult(await resume(other), true).code, "INVALID_CONFIRMATION");
+  await other.close();
+  const restarted = await connect(t, "set-watchlist-persistent", { options, env });
+  assert.deepEqual(readResult(await resume(restarted)), { data: { ...remove, on_watchlist: false } });
+  assert.equal(readResult(await resume(restarted), true).code, "INVALID_CONFIRMATION");
+  const secondPreview = await setWatchlist(restarted, remove, undefined, { allowInputRequired: true });
+  await restarted.close();
+  const third = await connect(t, "set-watchlist-persistent", { options, env });
+  const peer = await connect(t, "set-watchlist-persistent", { options, env });
+  const retry = { requestState: secondPreview.requestState, inputResponses: { confirm_watchlist_removal: { action: "accept", content: { confirm: true } } } };
+  const outcomes = await Promise.all([setWatchlist(third, remove, retry), setWatchlist(peer, remove, retry)]);
+  assert.equal(outcomes.filter(result => !result.isError).length, 1);
+  assert.equal(outcomes.filter(result => result.isError).length, 1);
+});

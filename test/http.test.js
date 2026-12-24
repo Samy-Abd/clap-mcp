@@ -566,7 +566,7 @@ test("set_watchlist confirms through separate authenticated modern HTTP requests
     prompts++;
     assert.equal(params.mode, "form");
     assert.match(params.message, /m_watchlist.*planned.*note, une critique ou un visionnage/);
-    assert.deepEqual(params.requestedSchema.required, ["confirm"]);
+    assert.ok(!params.requestedSchema.required?.includes("confirm"));
     if (prompts === 1) return { action: "decline" };
     return { action: "accept", content: { confirm: true } };
   });
@@ -733,7 +733,7 @@ test("create_list approves public and followers metadata across modern HTTP requ
     const { method, params } = response.inputRequests[key];
     assert.equal(method, "elicitation/create");
     assert.equal(params.mode, "form");
-    assert.deepEqual(params.requestedSchema.required, ["confirm"]);
+    assert.ok(!params.requestedSchema.required?.includes("confirm"));
     assert.match(params.message, /créée vide/);
     assert.match(params.message, arguments_.visibility === "public" ? /visible par tous/ : /visible par vos abonnés/);
     assert.ok(params.message.includes(arguments_.name));
@@ -807,7 +807,7 @@ test("modify_list_items confirms shared additions and removals across modern HTT
   const prompts = [];
   client.setRequestHandler("elicitation/create", ({ params }) => {
     assert.equal(params.mode, "form");
-    assert.deepEqual(params.requestedSchema.required, ["confirm"]);
+    assert.ok(!params.requestedSchema.required?.includes("confirm"));
     prompts.push(params.message);
     return prompts.length === 1 ? { action: "decline" } : { action: "accept", content: { confirm: true } };
   });
@@ -909,7 +909,7 @@ test('remove_watch confirms across separate authenticated modern HTTP requests a
     const { method, params } = preview.inputRequests[key];
     assert.equal(method, 'elicitation/create');
     assert.equal(params.mode, 'form');
-    assert.deepEqual(params.requestedSchema.required, ['confirm']);
+    assert.ok(!params.requestedSchema.required?.includes("confirm"));
     assert.match(params.message, arguments_.type === 'movie_play'
       ? /play_absent.*film revient à la liste à voir/
       : /épisode 2 de la saison 0 \(numérotation TMDB\).*s_a.*marqué non vu/);

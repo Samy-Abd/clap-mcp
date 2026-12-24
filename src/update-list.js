@@ -31,8 +31,9 @@ function approvalPrompt({ id, name, description, visibility }) {
   };
 }
 
-export function createUpdateListRegistration(client) {
+export function createUpdateListRegistration(client, approvalStorage) {
   const approval = createToolApproval({
+    storage: approvalStorage,
     key: 'confirm_list_update',
     invalidMessage: 'Cette modification exige une approbation explicite valide. Relancez l’appel pour demander une nouvelle approbation.',
     unavailableMessage: 'Cette modification exige un client MCP compatible avec les formulaires. Utilisez MCP 2026-07-28 sur HTTP ou un client compatible sur stdio.',

@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import * as z from 'zod/v4';
 import { findOwnedList } from './find-owned-list.js';
 import { listItemPageSchema } from './get-list-items.js';
@@ -44,11 +44,13 @@ async function checkItems(client, id, ids, signal) {
   throw new RefractError('Trop de pages pour vérifier la liste.', { code: 'LIST_PAGE_LIMIT' });
 }
 
-export function createReorderListRegistration(client) {
+export function createReorderListRegistration(client, approvalStorage) {
+  const processGeneration = randomUUID();
   const conflicts = new Map();
   let saturated = false;
   let generation = 0;
   const approval = createToolApproval({
+    storage: approvalStorage,
     key: 'confirm_list_reorder',
     invalidMessage: 'Cette réorganisation exige une approbation explicite valide pour cette liste et cet ordre. Relancez l’appel.',
     unavailableMessage: 'Cette réorganisation exige un client MCP compatible avec les formulaires. Utilisez MCP 2026-07-28 sur HTTP ou un client compatible sur stdio.',
@@ -69,7 +71,7 @@ export function createReorderListRegistration(client) {
       if (needsCheck && !isApprovalContinuation(mcpReq)) await checkItems(client, id, ids, signal);
       if (!privateList || needsCheck) {
         const audience = visibility === 'private' ? 'privée' : visibility === 'public' ? 'publique' : visibility === 'followers' ? 'visible des abonnés' : 'de visibilité indéterminée';
-        const result = approval.require(mcpReq, context, createHash('sha256').update(JSON.stringify([id, ids, currentGeneration, listGeneration])).digest('hex'), {
+        const result = approval.require(mcpReq, context, createHash('sha256').update(JSON.stringify([id, ids, processGeneration, currentGeneration, listGeneration])).digest('hex'), {
           message: `Réorganisation de la liste ${id}, ${audience} lors de la vérification : ${ids.length} titres dans l’ordre fourni. Selon sa visibilité à l’écriture, cet ordre peut être visible du public ou des abonnés. Les titres non exposés conservent leur ordre relatif après les autres. Confirmez-vous ?`,
           description: 'Je confirme cet ordre et ses effets pour cette liste.',
         });

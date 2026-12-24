@@ -28,7 +28,7 @@ function assertForm(params, id) {
   assert.equal(params.mode, 'form');
   assert.ok(params.message.startsWith(`Liste Refract ID ${id}. `));
   assert.match(params.message, /toutes ses entrées seront supprimées.*Confirmez-vous/);
-  assert.deepEqual(params.requestedSchema.required, ['confirm']);
+  assert.ok(!params.requestedSchema.required?.includes("confirm"));
   assert.equal(params.requestedSchema.properties.confirm.type, 'boolean');
   assert.equal(params.requestedSchema.properties.confirm.default, undefined);
   assert.ok(!JSON.stringify(params).includes(token));

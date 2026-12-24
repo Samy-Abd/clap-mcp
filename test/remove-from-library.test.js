@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { connect, token } from './fixtures/stdio-client.js';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const id = 'm_remove';
 const key = 'confirm_library_removal';
@@ -31,7 +34,7 @@ function assertForm(params, workId) {
   assert.ok(params.message.startsWith(`Retrait de l’œuvre Refract ID ${workId}`), params.message);
   assert.match(params.message, /irréversible.*statut.*visionnages.*épisodes.*séances.*note.*critique.*Confirmez-vous/);
   assert.doesNotMatch(params.message, /[\p{Cc}\p{Cf}]/u);
-  assert.deepEqual(params.requestedSchema.required, ['confirm']);
+  assert.ok(!params.requestedSchema.required?.includes("confirm"));
   assert.equal(params.requestedSchema.properties.confirm.type, 'boolean');
   assert.equal(params.requestedSchema.properties.confirm.default, undefined);
   assert.ok(!JSON.stringify(params).includes(token));
@@ -56,6 +59,26 @@ async function verifyFetches(client) {
   // The stats fixture answers only if all previous fetches matched the scenario.
   readResult(await client.callTool({ name: 'get_stats', arguments: {} }));
 }
+
+test('remove_from_library conserve et revalide son observation après redémarrage', { timeout: 15000 }, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'refract-library-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const env = { MCP_APPROVAL_STATE_DIR: dir };
+  for (const [scenario, expected] of [['resume', undefined], ['stale', 'STALE_LIBRARY_ENTRY']]) {
+    const first = await connect(t, 'remove-from-library-persistent-preview', { options: modern, env });
+    const state = await preview(first);
+    await first.close();
+    const files = await readdir(dir);
+    const disk = await readFile(join(dir, files.find(name => name.endsWith('.json'))), 'utf8');
+    assert.ok(!disk.includes('Le Film'));
+    assert.ok(!disk.includes(token));
+    const restarted = await connect(t, `remove-from-library-persistent-${scenario}`, { options: modern, env });
+    const result = readResult(await resume(restarted, id, state), Boolean(expected));
+    if (expected) assert.equal(result.code, expected);
+    else assert.deepEqual(result, { data: { id, in_library: false } });
+    await restarted.close();
+  }
+});
 
 test('remove_from_library validates its id-only schema and requires an elicitation-capable stdio client', { timeout }, async (t) => {
   const client = await connect(t, 'remove-from-library-validation');

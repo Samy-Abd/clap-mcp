@@ -28,7 +28,7 @@ export async function exerciseStatusApproval(client, token) {
     assert.equal(params.mode, 'form');
     assert.ok(params.message.includes(`ID ${args.id}`));
     assert.match(params.message, /statut completed.*premier visionnage.*Confirmez-vous/);
-    assert.deepEqual(params.requestedSchema.required, ['confirm']);
+    assert.ok(!params.requestedSchema.required?.includes("confirm"));
     assert.equal(params.requestedSchema.properties.confirm.type, 'boolean');
     assert.equal(params.requestedSchema.properties.confirm.default, undefined);
     assert.ok(!JSON.stringify(result).includes(token));

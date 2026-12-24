@@ -2,7 +2,7 @@ import { acceptedContent, CLIENT_CAPABILITIES_META_KEY, inputRequired } from '@m
 import * as z from 'zod/v4';
 import { createPendingConfirmations } from './pending-confirmations.js';
 
-const confirmationSchema = z.strictObject({ confirm: z.boolean() });
+const confirmationSchema = z.strictObject({ confirm: z.boolean().optional() });
 
 function confirmationError(code, message) {
   const output = { code, message };
@@ -19,8 +19,8 @@ export function isApprovalContinuation(mcpReq) {
   return mcpReq.requestState() !== undefined || mcpReq.inputResponses !== undefined;
 }
 
-export function createToolApproval({ key, invalidMessage, unavailableMessage }) {
-  const pending = createPendingConfirmations();
+export function createToolApproval({ key, invalidMessage, unavailableMessage, storage }) {
+  const pending = createPendingConfirmations(storage && { ...storage, key });
   const invalid = () => confirmationError('INVALID_CONFIRMATION', invalidMessage);
 
   return {
@@ -31,13 +31,13 @@ export function createToolApproval({ key, invalidMessage, unavailableMessage }) 
         return confirmationError('CONFIRMATION_UNAVAILABLE', unavailableMessage);
       }
 
-      const approvalTarget = `${era}:${target}`;
+      const approvalTarget = `${era}:${requestInfo ? 'http' : 'stdio'}:${target}`;
       if (!isApprovalContinuation(mcpReq)) {
         return inputRequired({
           inputRequests: {
             [key]: inputRequired.elicit({
               message,
-              requestedSchema: z.object({ confirm: z.boolean().describe(description) }),
+              requestedSchema: z.object({ confirm: z.boolean().optional().describe(description) }),
             }),
           },
           requestState: pending.issue(approvalTarget, snapshot),

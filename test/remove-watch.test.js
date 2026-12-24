@@ -32,7 +32,7 @@ function assertForm(params, target) {
     assert.ok(params.message.includes(`L’épisode ${target.number} de la saison ${target.season} (numérotation TMDB) de la série Refract ${target.show_id}`));
     assert.match(params.message, /marqué non vu/);
   }
-  assert.deepEqual(params.requestedSchema.required, ['confirm']);
+  assert.ok(!params.requestedSchema.required?.includes("confirm"));
   assert.equal(params.requestedSchema.properties.confirm.type, 'boolean');
   assert.equal(params.requestedSchema.properties.confirm.default, undefined);
   assert.ok(!JSON.stringify(params).includes(token));

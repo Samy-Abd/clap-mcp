@@ -31,6 +31,7 @@ import { createRequestBudgets } from './request-budgets.js';
 import { createOutputPolicy } from './output-policy.js';
 import { auditEnabled, createAuditLogger } from './audit-log.js';
 import { performance } from 'node:perf_hooks';
+import { createHash } from 'node:crypto';
 
 export function createServerFactory(token, env = process.env) {
   const policy = createAccessPolicy(env);
@@ -38,17 +39,18 @@ export function createServerFactory(token, env = process.env) {
   const outputs = createOutputPolicy([token, env.MCP_HTTP_TOKEN]);
   const audit = createAuditLogger({ enabled: auditEnabled(env), tokens: [token, env.MCP_HTTP_TOKEN] });
   const client = createRefractClient({ token, budgets });
-  const registerReorderList = createReorderListRegistration(client);
-  const registerCreateList = createCreateListRegistration(client);
-  const registerUpdateList = createUpdateListRegistration(client);
-  const registerDeleteList = createDeleteListRegistration(client);
-  const registerRemoveRating = createRemoveRatingRegistration(client);
-  const registerRemoveWatch = createRemoveWatchRegistration(client);
-  const registerModifyListItems = createModifyListItemsRegistration(client);
-  const registerRemoveFromLibrary = createRemoveFromLibraryRegistration(client);
-  const registerSetRating = createSetRatingRegistration(client);
-  const registerSetWatchlist = createSetWatchlistRegistration(client);
-  const registerSetStatus = createSetStatusRegistration(client);
+  const approvalStorage = env.MCP_APPROVAL_STATE_DIR ? { dir: env.MCP_APPROVAL_STATE_DIR, secret: createHash('sha256').update(JSON.stringify([token, env.MCP_HTTP_TOKEN ?? null, 'https://getrefract.app/v1'])).digest() } : undefined;
+  const registerReorderList = createReorderListRegistration(client, approvalStorage);
+  const registerCreateList = createCreateListRegistration(client, approvalStorage);
+  const registerUpdateList = createUpdateListRegistration(client, approvalStorage);
+  const registerDeleteList = createDeleteListRegistration(client, approvalStorage);
+  const registerRemoveRating = createRemoveRatingRegistration(client, approvalStorage);
+  const registerRemoveWatch = createRemoveWatchRegistration(client, approvalStorage);
+  const registerModifyListItems = createModifyListItemsRegistration(client, approvalStorage);
+  const registerRemoveFromLibrary = createRemoveFromLibraryRegistration(client, approvalStorage);
+  const registerSetRating = createSetRatingRegistration(client, approvalStorage);
+  const registerSetWatchlist = createSetWatchlistRegistration(client, approvalStorage);
+  const registerSetStatus = createSetStatusRegistration(client, approvalStorage);
 
   return function createServer(context) {
     const mcpServer = new McpServer({ name: 'refract-mcp', version: '0.1.0' });

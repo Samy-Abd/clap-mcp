@@ -27,8 +27,9 @@ function approvalPrompt({ name, description, visibility }) {
   };
 }
 
-export function createCreateListRegistration(client) {
+export function createCreateListRegistration(client, approvalStorage) {
   const approval = createToolApproval({
+    storage: approvalStorage,
     key: 'confirm_list_creation_sharing',
     invalidMessage: 'Le partage exige une approbation explicite valide pour cette création. Relancez l’appel pour demander une nouvelle approbation.',
     unavailableMessage: 'Le partage exige un client MCP compatible avec les formulaires. Utilisez MCP 2026-07-28 sur HTTP ou un client compatible sur stdio.',
