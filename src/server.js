@@ -53,7 +53,7 @@ export function createServerFactory(token, env = process.env) {
   const registerSetStatus = createSetStatusRegistration(client, approvalStorage);
 
   return function createServer(context) {
-    const mcpServer = new McpServer({ name: 'refract-mcp', version: '0.1.0' }, { instructions: 'Utilisez ids.refract pour une œuvre, et les identifiants propres aux listes ou aux séances pour ces ressources. Respectez les demandes d’approbation explicite. Pour paginer, conservez les filtres et suivez next_cursor, même si une page est vide.' });
+    const mcpServer = new McpServer({ name: 'clap-mcp', version: '0.1.0' }, { instructions: 'Utilisez ids.refract pour une œuvre, et les identifiants propres aux listes ou aux séances pour ces ressources. Respectez les demandes d’approbation explicite. Pour paginer, conservez les filtres et suivez next_cursor, même si une page est vide.' });
     mcpServer.server.use('tools/call', async (request, context, next) => {
       const name = request.params?.name;
       const unknown = !policy.isKnown(name);

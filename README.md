@@ -1,6 +1,8 @@
-# Refract MCP
+# Clap
 
-Serveur MCP pour rechercher et consulter les films, séries et animes de votre bibliothèque Refract, modifier leur statut, consulter leur historique, enregistrer vos visionnages, attribuer des notes, gérer votre liste à voir et retirer une œuvre de votre bibliothèque. Il fonctionne en local via stdio ou à distance via Streamable HTTP.
+Serveur MCP compatible avec Refract pour rechercher et consulter les films, séries et animes de votre bibliothèque Refract, modifier leur statut, consulter leur historique, enregistrer vos visionnages, attribuer des notes, gérer votre liste à voir et retirer une œuvre de votre bibliothèque. Il fonctionne en local via stdio ou à distance via Streamable HTTP.
+
+Projet indépendant, non affilié à Refract ni approuvé par Refract.
 
 ## Installation
 
@@ -61,7 +63,7 @@ Les 26 outils publient un schéma de sortie MCP pour leurs succès. Les champs R
 
 ### Stdio
 
-Utilisez `npm start` pour un lancement manuel. Si votre client MCP lance le serveur, configurez `node` comme commande et le chemin absolu de `src/index.js` comme argument, par exemple `node /chemin/vers/RefractMCP/src/index.js`. Fournissez `REFRACT_TOKEN` à l’environnement du processus lancé par le client.
+Utilisez `npm start` pour un lancement manuel. Si votre client MCP lance le serveur, configurez `node` comme commande et le chemin absolu de `src/index.js` comme argument, par exemple `node /chemin/vers/clap-mcp/src/index.js`. Fournissez `REFRACT_TOKEN` à l’environnement du processus lancé par le client.
 
 ### Streamable HTTP
 
@@ -94,7 +96,7 @@ Créez deux secrets dans Secret Manager et accordez au compte de service d’ex�
 Exécutez cette commande depuis la racine du dépôt. Le buildpack démarre `src/http.js` et Cloud Run injecte `PORT`. [Point d’entrée du buildpack Node.js](https://docs.cloud.google.com/run/docs/troubleshooting#errors-when-deploying-your-nodejs-source-code-to-cloud-run) · [Contrat d’exécution Cloud Run](https://docs.cloud.google.com/run/docs/container-contract) · [Référence de `gcloud run deploy`](https://docs.cloud.google.com/sdk/gcloud/reference/run/deploy)
 
 ```sh
-gcloud run deploy refract-mcp --source . --region europe-west1 --set-build-env-vars "GOOGLE_ENTRYPOINT=node src/http.js" --update-env-vars "MCP_HTTP_HOST=0.0.0.0" --update-secrets "REFRACT_TOKEN=refract-token:1,MCP_HTTP_TOKEN=mcp-http-token:1"
+gcloud run deploy clap-mcp --source . --region europe-west1 --set-build-env-vars "GOOGLE_ENTRYPOINT=node src/http.js" --update-env-vars "MCP_HTTP_HOST=0.0.0.0" --update-secrets "REFRACT_TOKEN=refract-token:1,MCP_HTTP_TOKEN=mcp-http-token:1"
 ```
 
 Ajoutez `/mcp` à l’URL HTTPS affichée après le déploiement. Si le service conserve le contrôle IAM, le client doit avoir le droit d’invoquer le service et envoyer deux en-têtes. Placez le jeton d’identité Google dans `X-Serverless-Authorization: Bearer <ID_TOKEN>` et le jeton MCP dans `Authorization: Bearer <MCP_HTTP_TOKEN>`. [Authentification Cloud Run](https://docs.cloud.google.com/run/docs/authenticating/service-to-service)
@@ -975,3 +977,7 @@ Le profil `read-only` autorise `search_library` avec `query`, mais refuse le mod
 Les 26 outils exposent un titre et un schéma de sortie JSON Schema avec des références locales. Les annotations `destructiveHint` signalent notamment les modifications susceptibles de remplacer des données ; elles ne remplacent pas les confirmations décrites pour chaque outil. Les instructions MCP rappellent les identifiants, les approbations et la pagination.
 
 Sur `503`, une lecture GET ordinaire est rejouée une seule fois après `Retry-After` (secondes ou date HTTP), dans la limite de 60 secondes et des budgets de temps et de requêtes. Sans en-tête, le délai est de 200 ms ; un en-tête invalide ou un délai incompatible empêche la reprise. La résolution d’identifiant externe peut créer une entrée de catalogue et n’est donc pas rejouée sur `503`, pas plus que les écritures. En l’absence de reprise, le code et le `request_id` reçus sont conservés. Le traitement de `429` reste distinct. [Erreurs Refract](https://getrefract.app/developers/errors)
+
+## Licence
+
+Le code est distribué sous [licence MIT](LICENSE). Cette licence ne couvre ni la marque, ni l’API, ni les données de Refract. L’usage de l’API reste soumis aux [conditions de l’API Refract](https://getrefract.app/developers/terms).

@@ -214,7 +214,7 @@ async function connectServer(t, scenario, clientOptions, extraEnv = {}) {
     stdio: ["ignore", "ignore", "pipe"],
   });
   const closed = once(child, "close");
-  const client = new Client({ name: "refract-mcp-http-tests", version: "1.0.0" }, clientOptions);
+  const client = new Client({ name: "clap-mcp-http-tests", version: "1.0.0" }, clientOptions);
   t.after(async () => {
     try {
       await client.close();
@@ -228,7 +228,7 @@ async function connectServer(t, scenario, clientOptions, extraEnv = {}) {
   const listening = new Promise((resolve) => {
     child.stderr.setEncoding("utf8").on("data", (chunk) => {
       diagnostics += chunk;
-      const match = /Refract MCP HTTP listening on http:\/\/127\.0\.0\.1:(\d+)\/mcp\r?\n/.exec(diagnostics);
+      const match = /Clap MCP HTTP listening on http:\/\/127\.0\.0\.1:(\d+)\/mcp\r?\n/.exec(diagnostics);
       if (match) resolve(new URL(`http://127.0.0.1:${match[1]}/mcp`));
     });
   });
@@ -294,7 +294,7 @@ test("serves Refract tools over authenticated Streamable HTTP", { timeout: 10000
       params: {
         protocolVersion: "2025-03-26",
         capabilities: {},
-        clientInfo: { name: "refract-mcp-legacy-tests", version: "1.0.0" },
+        clientInfo: { name: "clap-mcp-legacy-tests", version: "1.0.0" },
       },
     }),
     signal: t.signal,

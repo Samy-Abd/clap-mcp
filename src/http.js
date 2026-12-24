@@ -94,7 +94,7 @@ function startHttpServer(env) {
   });
   server.listen(port, host, () => {
     const address = isIP(host) === 6 ? `[${host}]` : host;
-    console.error(`Refract MCP HTTP listening on http://${address}:${server.address().port}/mcp`);
+    console.error(`Clap MCP HTTP listening on http://${address}:${server.address().port}/mcp`);
   });
 }
 
