@@ -2,12 +2,15 @@ import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { performance } from 'node:perf_hooks';
+import { assertLanguage, t } from '../src/language.js';
 
 // Vérification manuelle sur un vrai compte : lecture seule uniquement.
 // Ce script n'affiche jamais de titre, note, date, identifiant, contenu personnel ni jeton.
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const defaultServerArgs = ['src/index.js'];
+const SKIPPED = t('SKIPPED', 'IGNORÉ');
+const FAILED = t('FAILED', 'ÉCHEC');
 
 const scopeByTool = Object.freeze({
   get_library: 'library:read', get_library_entry: 'library:read', search_library: 'library:read',
@@ -15,7 +18,7 @@ const scopeByTool = Object.freeze({
   get_history: 'history:read', get_up_next: 'history:read', get_stats: 'history:read', get_analytics: 'history:read',
   get_ratings: 'ratings:read',
   get_lists: 'lists:read', get_list_items: 'lists:read',
-  get_changes: 'library:read, history:read et ratings:read selon les données',
+  get_changes: t('library:read, history:read and ratings:read depending on the data', 'library:read, history:read et ratings:read selon les données'),
 });
 const scopeByDataset = Object.freeze({ library: 'library:read', lists: 'lists:read' });
 
@@ -36,9 +39,15 @@ export async function runLiveCheck({
   serverArgs = defaultServerArgs,
   write = (line) => process.stdout.write(`${line}\n`),
 } = {}) {
+  try {
+    assertLanguage(env);
+  } catch (error) {
+    write(error.message);
+    return 1;
+  }
   const token = env.REFRACT_TOKEN;
   if (typeof token !== 'string' || token.trim() === '') {
-    write('REFRACT_TOKEN est absent de l’environnement. Définissez-le avant de lancer ce script (voir docs/fr/essai-reel.md).');
+    write(t('REFRACT_TOKEN is missing from the environment. Set it before running this script (see docs/live-check.md).', 'REFRACT_TOKEN est absent de l’environnement. Définissez-le avant de lancer ce script (voir docs/fr/essai-reel.md).'));
     return 1;
   }
 
@@ -52,13 +61,13 @@ export async function runLiveCheck({
   });
 
   const started = performance.now();
-  const counts = { OK: 0, 'IGNORÉ': 0, 'ÉCHEC': 0 };
+  const counts = { OK: 0, [SKIPPED]: 0, [FAILED]: 0 };
   let availableTools;
   try {
     await client.connect(transport);
     availableTools = new Set((await client.listTools()).tools.map((tool) => tool.name));
   } catch {
-    write('Impossible de démarrer le serveur MCP local.');
+    write(t('Cannot start the local MCP server.', 'Impossible de démarrer le serveur MCP local.'));
     await client.close().catch(() => {});
     return 1;
   }
@@ -71,7 +80,7 @@ export async function runLiveCheck({
   async function invoke(name, args) {
     const begin = performance.now();
     if (!availableTools.has(name)) {
-      return { failed: true, code: 'OUTIL_ABSENT', ms: 0 };
+      return { failed: true, code: 'TOOL_MISSING', ms: 0 };
     }
     try {
       const result = await client.callTool({ name, arguments: args });
@@ -82,7 +91,7 @@ export async function runLiveCheck({
       }
       return { failed: false, data: result.structuredContent, ms };
     } catch {
-      return { failed: true, code: 'ERREUR_CLIENT', ms: Math.round(performance.now() - begin) };
+      return { failed: true, code: 'CLIENT_ERROR', ms: Math.round(performance.now() - begin) };
     }
   }
 
@@ -90,20 +99,20 @@ export async function runLiveCheck({
   async function step(name, args, { skip, count = countOf, label = name } = {}) {
     const reason = skip?.();
     if (reason) {
-      report('IGNORÉ', label, reason);
+      report(SKIPPED, label, reason);
       return undefined;
     }
     const outcome = await invoke(name, args);
     if (outcome.failed) {
       const scope = outcome.code === 'INSUFFICIENT_SCOPE'
-        ? `scope à ajouter : ${scopeByTool[name] ?? scopeByDataset[args?.dataset] ?? 'inconnu'}`
+        ? `${t('scope to add:', 'scope à ajouter :')} ${scopeByTool[name] ?? scopeByDataset[args?.dataset] ?? t('unknown', 'inconnu')}`
         : '';
       const request = outcome.requestId ? `request_id ${outcome.requestId}` : '';
-      report('ÉCHEC', label, [outcome.code, request, scope].filter(Boolean).join(' – '));
+      report(FAILED, label, [outcome.code, request, scope].filter(Boolean).join(' – '));
       return undefined;
     }
     const total = count(outcome.data);
-    const summary = total === null ? '' : `${total} élément(s), `;
+    const summary = total === null ? '' : `${total} ${t('item(s)', 'élément(s)')}, `;
     report('OK', label, `${summary}${outcome.ms} ms`);
     return outcome.data;
   }
@@ -111,13 +120,13 @@ export async function runLiveCheck({
   try {
     const library = await step('get_library', { limit: 5 });
     const firstEntry = library?.data?.[0];
-    const libraryReason = () => (library === undefined ? 'get_library a échoué, rien à lire' : 'bibliothèque vide, rien à lire');
+    const libraryReason = () => (library === undefined ? t('get_library failed, nothing to read', 'get_library a échoué, rien à lire') : t('empty library, nothing to read', 'bibliothèque vide, rien à lire'));
     await step('get_library_entry', { id: firstEntry?.ids?.refract }, {
       skip: () => (firstEntry?.ids?.refract ? undefined : libraryReason()),
     });
     const word = library?.data?.map((item) => firstWord(item.title)).find(Boolean);
     await step('search_library', { query: word }, {
-      skip: () => (word ? undefined : (firstEntry ? 'aucun titre exploitable' : libraryReason())),
+      skip: () => (word ? undefined : (firstEntry ? t('no usable title', 'aucun titre exploitable') : libraryReason())),
     });
     await step('get_history', { limit: 5 });
     await step('get_ratings', { limit: 5 });
@@ -130,13 +139,13 @@ export async function runLiveCheck({
     const lists = await step('get_lists', { limit: 5 });
     const list = lists?.data?.find((entry) => entry.is_smart === false);
     await step('get_list_items', { id: list?.id, limit: 5 }, {
-      skip: () => (list?.id ? undefined : 'aucune liste ordinaire (listes intelligentes exclues)'),
+      skip: () => (list?.id ? undefined : t('no regular list (smart lists excluded)', 'aucune liste ordinaire (listes intelligentes exclues)')),
     });
 
-    const head = await step('get_changes', {}, { label: 'get_changes (tête)', count: () => null });
+    const head = await step('get_changes', {}, { label: t('get_changes (head)', 'get_changes (tête)'), count: () => null });
     await step('get_changes', { cursor: head?.cursor, limit: 5 }, {
       label: 'get_changes (page)',
-      skip: () => (head?.cursor ? undefined : 'pas de curseur reçu'),
+      skip: () => (head?.cursor ? undefined : t('no cursor received', 'pas de curseur reçu')),
     });
 
     await step('export_data', { dataset: 'library', format: 'json', limit: 5 }, { count: (data) => data?.data?.count ?? null });
@@ -145,8 +154,8 @@ export async function runLiveCheck({
   }
 
   const seconds = ((performance.now() - started) / 1000).toFixed(1);
-  write(`Total : ${counts.OK} OK, ${counts['IGNORÉ']} IGNORÉ, ${counts['ÉCHEC']} ÉCHEC (${seconds} s).`);
-  return counts['ÉCHEC'] > 0 ? 1 : 0;
+  write(`${t('Total:', 'Total :')} ${counts.OK} OK, ${counts[SKIPPED]} ${SKIPPED}, ${counts[FAILED]} ${FAILED} (${seconds} s).`);
+  return counts[FAILED] > 0 ? 1 : 0;
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {

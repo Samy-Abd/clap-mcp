@@ -19,9 +19,9 @@ function setWatchlist(client, args, retry, options) {
 function assertForm(params, target = id) {
   assert.equal(params.mode, "form");
   assert.ok(params.message.includes(target));
-  assert.match(params.message, /enlève l’entrée de statut planned de la bibliothèque/);
-  assert.match(params.message, /statut est différent de planned.*note, une critique ou un visionnage/);
-  assert.match(params.message, /Confirmez-vous/);
+  assert.match(params.message, /deletes the library item with planned status/);
+  assert.match(params.message, /status is not planned.*rating, a review or a watch/);
+  assert.match(params.message, /Do you confirm/);
   assert.ok(!params.requestedSchema.required?.includes("confirm"));
   assert.equal(params.requestedSchema.properties.confirm.type, "boolean");
   assert.equal(params.requestedSchema.properties.confirm.default, undefined);
@@ -48,7 +48,7 @@ test("set_watchlist publishes its strict input schema and rejects invalid argume
     const tool = tools.find(({ name }) => name === "set_watchlist");
     assert.ok(tool);
     assert.match(tool.description, /library:write/);
-    assert.match(tool.description, /aperçu.*accord explicite/);
+    assert.match(tool.description, /preview.*explicit approval/);
     assert.deepEqual(tool.annotations, {
       readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true,
     });

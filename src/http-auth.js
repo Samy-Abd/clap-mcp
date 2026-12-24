@@ -5,6 +5,7 @@ import { buildOAuthProtectedResourceMetadata, getOAuthProtectedResourceMetadataU
 import { createRemoteJWKSet, customFetch, jwtVerify } from 'jose';
 import * as z from 'zod/v4';
 import { datasets, profiles } from './access-policy.js';
+import { t } from './language.js';
 
 const TOKEN_PATTERN = '[A-Za-z0-9._~+/-]+=*';
 const BEARER_TOKEN = new RegExp(`^${TOKEN_PATTERN}$`);
@@ -46,7 +47,7 @@ function logEvent(event) {
 }
 
 function createClientsFile(path, env, credentials, staticHash) {
-  if (!isAbsolute(path)) throw new Error('MCP_HTTP_CLIENTS_FILE doit être un chemin absolu.');
+  if (!isAbsolute(path)) throw new Error(t('MCP_HTTP_CLIENTS_FILE must be an absolute path.', 'MCP_HTTP_CLIENTS_FILE doit être un chemin absolu.'));
   let cachedText;
   let cached = [];
   let valid = true;
@@ -89,16 +90,16 @@ function createClientsFile(path, env, credentials, staticHash) {
   }
 
   load();
-  if (!valid) throw new Error('MCP_HTTP_CLIENTS_FILE est absent, illisible ou invalide.');
+  if (!valid) throw new Error(t('MCP_HTTP_CLIENTS_FILE is missing, unreadable or invalid.', 'MCP_HTTP_CLIENTS_FILE est absent, illisible ou invalide.'));
   return load;
 }
 
 function secureUrl(value, name) {
   let url;
-  try { url = new URL(value); } catch { throw new Error(`${name} doit être une URL https.`); }
+  try { url = new URL(value); } catch { throw new Error(t(`${name} must be an https URL.`, `${name} doit être une URL https.`)); }
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
   if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) || url.username || url.password || url.search || url.hash) {
-    throw new Error(`${name} doit être une URL https sans identifiants, paramètres ni fragment (http accepté pour localhost).`);
+    throw new Error(t(`${name} must be an https URL without credentials, query or fragment (http is accepted for localhost).`, `${name} doit être une URL https sans identifiants, paramètres ni fragment (http accepté pour localhost).`));
   }
   return url;
 }
@@ -110,7 +111,7 @@ async function boundedFetch(url, options = {}) {
   let size = 0;
   for await (const chunk of response.body ?? []) {
     size += chunk.length;
-    if (size > MAX_ISSUER_DOCUMENT_BYTES) throw new Error('Document de l’émetteur trop volumineux.');
+    if (size > MAX_ISSUER_DOCUMENT_BYTES) throw new Error('Issuer document too large.');
     chunks.push(chunk);
   }
   return new Response(response.status === 200 ? Buffer.concat(chunks) : null, { status: response.status });
@@ -120,15 +121,15 @@ function createOAuthVerifier(env, { jwksCooldownMs = 30_000, discoveryRetryMs = 
   const { MCP_OAUTH_ISSUER: issuer, MCP_OAUTH_RESOURCE: resource, MCP_OAUTH_ALLOWED_SUBJECTS: allowed } = env;
   if (issuer === undefined && resource === undefined && allowed === undefined) return undefined;
   if (!issuer || !resource || !allowed) {
-    throw new Error('OAuth exige MCP_OAUTH_ISSUER, MCP_OAUTH_RESOURCE et MCP_OAUTH_ALLOWED_SUBJECTS.');
+    throw new Error(t('OAuth requires MCP_OAUTH_ISSUER, MCP_OAUTH_RESOURCE and MCP_OAUTH_ALLOWED_SUBJECTS.', 'OAuth exige MCP_OAUTH_ISSUER, MCP_OAUTH_RESOURCE et MCP_OAUTH_ALLOWED_SUBJECTS.'));
   }
   const issuerUrl = secureUrl(issuer, 'MCP_OAUTH_ISSUER');
   const resourceUrl = secureUrl(resource, 'MCP_OAUTH_RESOURCE');
   if (resourceUrl.href !== resource || !resourceUrl.pathname.endsWith('/mcp')) {
-    throw new Error('MCP_OAUTH_RESOURCE doit être l’URL publique exacte du point d’entrée, terminée par /mcp.');
+    throw new Error(t('MCP_OAUTH_RESOURCE must be the exact public URL of the endpoint, ending with /mcp.', 'MCP_OAUTH_RESOURCE doit être l’URL publique exacte du point d’entrée, terminée par /mcp.'));
   }
   const subjects = new Set(allowed.split(',').map(value => value.trim()).filter(Boolean));
-  if (subjects.size === 0) throw new Error('MCP_OAUTH_ALLOWED_SUBJECTS doit contenir au moins un identifiant sub.');
+  if (subjects.size === 0) throw new Error(t('MCP_OAUTH_ALLOWED_SUBJECTS must hold at least one sub identifier.', 'MCP_OAUTH_ALLOWED_SUBJECTS doit contenir au moins un identifiant sub.'));
 
   const issuerPath = issuerUrl.pathname.replace(/\/$/, '');
   const discoveryUrls = [
@@ -145,14 +146,14 @@ function createOAuthVerifier(env, { jwksCooldownMs = 30_000, discoveryRetryMs = 
         timeoutDuration: ISSUER_TIMEOUT_MS, cooldownDuration: jwksCooldownMs, [customFetch]: boundedFetch,
       });
     }
-    throw new Error('Découverte de l’émetteur impossible.');
+    throw new Error('Issuer discovery failed.');
   }
 
   let keys;
   let retryAt = 0;
   function loadKeys() {
     if (!keys) {
-      if (Date.now() < retryAt) return Promise.reject(new Error('Émetteur indisponible.'));
+      if (Date.now() < retryAt) return Promise.reject(new Error('Issuer unavailable.'));
       keys = discover().catch(error => {
         keys = undefined;
         retryAt = Date.now() + discoveryRetryMs;
@@ -199,13 +200,13 @@ export function createAuthenticator(env, credentials, options) {
   let staticEntry;
   if (httpToken !== undefined) {
     if (!BEARER_TOKEN.test(httpToken) || httpToken.length < 32) {
-      throw new Error('MCP_HTTP_TOKEN doit être un jeton Bearer valide d’au moins 32 caractères.');
+      throw new Error(t('MCP_HTTP_TOKEN must be a valid Bearer token of at least 32 characters.', 'MCP_HTTP_TOKEN doit être un jeton Bearer valide d’au moins 32 caractères.'));
     }
     if (credentials.secrets().includes(httpToken)) {
-      throw new Error('MCP_HTTP_TOKEN doit être distinct de REFRACT_TOKEN et des secrets Refract OAuth.');
+      throw new Error(t('MCP_HTTP_TOKEN must differ from REFRACT_TOKEN and the Refract OAuth secrets.', 'MCP_HTTP_TOKEN doit être distinct de REFRACT_TOKEN et des secrets Refract OAuth.'));
     }
     if (tokenExpiry !== undefined && !dateTime.safeParse(tokenExpiry).success) {
-      throw new Error('MCP_HTTP_TOKEN_EXPIRES_AT doit être une date RFC 3339 avec fuseau.');
+      throw new Error(t('MCP_HTTP_TOKEN_EXPIRES_AT must be an RFC 3339 date with a time zone.', 'MCP_HTTP_TOKEN_EXPIRES_AT doit être une date RFC 3339 avec fuseau.'));
     }
     staticEntry = {
       hash: sha256(httpToken),
@@ -213,12 +214,12 @@ export function createAuthenticator(env, credentials, options) {
       principal: { binding: 'static', label: 'default', profile: env.MCP_TOOL_PROFILE, exportDatasets: env.MCP_EXPORT_DATASETS },
     };
   } else if (tokenExpiry !== undefined) {
-    throw new Error('MCP_HTTP_TOKEN_EXPIRES_AT exige MCP_HTTP_TOKEN.');
+    throw new Error(t('MCP_HTTP_TOKEN_EXPIRES_AT requires MCP_HTTP_TOKEN.', 'MCP_HTTP_TOKEN_EXPIRES_AT exige MCP_HTTP_TOKEN.'));
   }
   const loadClients = clientsPath === undefined ? undefined : createClientsFile(clientsPath, env, credentials, staticEntry?.hash);
   const oauth = createOAuthVerifier(env, options);
   if (!staticEntry && !loadClients && !oauth) {
-    throw new Error('Configurez MCP_HTTP_TOKEN, MCP_HTTP_CLIENTS_FILE ou MCP_OAUTH_ISSUER pour authentifier les clients.');
+    throw new Error(t('Set MCP_HTTP_TOKEN, MCP_HTTP_CLIENTS_FILE or MCP_OAUTH_ISSUER to authenticate clients.', 'Configurez MCP_HTTP_TOKEN, MCP_HTTP_CLIENTS_FILE ou MCP_OAUTH_ISSUER pour authentifier les clients.'));
   }
 
   function findByToken(token) {

@@ -11,13 +11,13 @@ Use this guide to check the tools against your own Refract account. It has two p
 
 ### What the command does
 
-It starts the server over stdio in `read-only` mode (with `library` and `lists` export allowed) and calls each read tool with small limits. It prints one line per call. The labels are in French:
+It starts the server over stdio in `read-only` mode (with `library` and `lists` export allowed) and calls each read tool with small limits. It prints one line per call, in English or in French with `MCP_LANGUAGE=fr`:
 
 - `OK`: the tool answered. The number of items and the duration are shown.
-- `IGNORÉ` (skipped): nothing to read, with the reason (for example, empty library).
-- `ÉCHEC` (failed): the error code and `request_id`. For `INSUFFICIENT_SCOPE`, the scope to add is shown.
+- `SKIPPED`: nothing to read, with the reason (for example, empty library).
+- `FAILED`: the error code and `request_id`. For `INSUFFICIENT_SCOPE`, the scope to add is shown.
 
-The last line is `Total : … OK, … IGNORÉ, … ÉCHEC (… s).`. The command shows no title, rating, date, ID or token. It only reads. The exit code is `0` if nothing fails, `1` otherwise. It needs `REFRACT_TOKEN`; OAuth variables must not be set.
+The last line is `Total: … OK, … SKIPPED, … FAILED (… s).`. The command shows no title, rating, date, ID or token. It only reads. The exit code is `0` if nothing fails, `1` otherwise. It needs `REFRACT_TOKEN`; OAuth variables must not be set.
 
 ### Step 1: create a short-lived key
 
@@ -57,8 +57,8 @@ npm run check:live
 ### Step 4: read the result
 
 - All `OK`: the read tools work with your account.
-- `IGNORÉ`: there is nothing to read for that tool. It is not an error.
-- `ÉCHEC`: note the code and `request_id`. For `INSUFFICIENT_SCOPE`, add the scope to the key and run again.
+- `SKIPPED`: there is nothing to read for that tool. It is not an error.
+- `FAILED`: note the code and `request_id`. For `INSUFFICIENT_SCOPE`, add the scope to the key and run again.
 
 ### Limits of the check
 

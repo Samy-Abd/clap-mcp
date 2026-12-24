@@ -25,14 +25,14 @@ function read(result, error = false) {
 function assertForm(params, { target, id, season, number }) {
   assert.equal(params.mode, 'form');
   if (target === 'episode') {
-    assert.ok(params.message.includes(`l’épisode ${number} de la saison ${season} (numérotation TMDB) de cette série`));
+    assert.ok(params.message.includes(`episode ${number} of season ${season} (TMDB numbering) of this show`));
   } else {
-    assert.ok(params.message.includes(`La note ${target === 'movie' ? 'de ce film' : 'de cette série'}`));
-    assert.match(params.message, /La critique éventuelle est conservée/);
+    assert.ok(params.message.includes(`The rating of this ${target === 'movie' ? 'movie' : 'show'}`));
+    assert.match(params.message, /Any review is kept/);
   }
   assert.ok(params.message.includes(`ID ${id}. `), params.message);
-  assert.match(params.message, id === 'absent' ? /^Titre non vérifié \(œuvre absente/ : /^Titre Refract : "Le Film"/);
-  assert.match(params.message, /sera supprimée.*Confirmez-vous/);
+  assert.match(params.message, id === 'absent' ? /^Title not verified \(title not in/ : /^Refract title: "Le Film"/);
+  assert.match(params.message, /will be deleted.*Do you confirm/);
   assert.ok(!params.requestedSchema.required?.includes("confirm"));
   assert.equal(params.requestedSchema.properties.confirm.type, 'boolean');
   assert.equal(params.requestedSchema.properties.confirm.default, undefined);
@@ -46,7 +46,7 @@ async function checkpoint(client) {
 test('remove_rating validates the exact target and requires an elicitation-capable stdio client', { timeout }, async (t) => {
   const client = await connect(t, 'remove-rating-validation');
   const tool = (await client.listTools()).tools.find(({ name }) => name === 'remove_rating');
-  assert.match(tool.description, /ratings:write.*formulaire MCP/);
+  assert.match(tool.description, /ratings:write.*MCP form/);
   assert.equal(tool.annotations.destructiveHint, true);
   assert.equal(tool.inputSchema.additionalProperties, false);
   assert.deepEqual(Object.keys(tool.inputSchema.properties).sort(), ['id', 'number', 'season', 'target']);

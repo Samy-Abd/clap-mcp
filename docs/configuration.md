@@ -112,6 +112,12 @@ Details: [OAuth to Refract](access-security.md#oauth-to-refract).
 | `MCP_AUDIT_LOG` | `true` | `true` or `false`. See [audit log](access-security.md#audit-log). |
 | `MCP_APPROVAL_STATE_DIR` | none (memory) | Absolute path. See [keeping approvals](tools/common.md#keeping-approvals). |
 
+## Language
+
+| Variable | Default | Values |
+| --- | --- | --- |
+| `MCP_LANGUAGE` | `en` | `en` or `fr`. Language of tool descriptions, forms, messages and command-line help, for the whole process and all its clients. |
+
 ## Execution limits
 
 Integers from 1 to the maximum. They apply to stdio and HTTP. Rate and concurrency are counted per process. Time, requests and bytes are counted per call, pages and retries included.

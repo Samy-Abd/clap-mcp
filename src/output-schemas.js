@@ -64,7 +64,7 @@ export const ratingSchema = z.object({
     number: nullableInteger, episode_tmdb_id: nullableInteger,
   }).nullable().optional(),
   completed_on: calendarFactSchema.nullable().optional(), rated_at: nullableText, updated_at: nullableText,
-}).refine(value => value.work == null || value.target === value.work.type, 'La cible de la note doit correspondre à l’œuvre.');
+}).refine(value => value.work == null || value.target === value.work.type, 'The rating target must match the title.');
 export const upNextEpisodeSchema = episodeRefSchema.extend({
   episode_tmdb_id: nullableInteger, name: nullableText,
   aired: z.boolean().optional(), is_season_premiere: z.boolean().optional(),
@@ -122,7 +122,7 @@ const changeSchema = z.union([
 const mutationResult = z.object({ id: z.string(), item_id: z.string(), in_list: z.literal(false) });
 const pagedOrComplete = (item) => z.object({ data: z.array(item), next_cursor: z.string().nullable().optional(), has_more: z.boolean().optional() })
   .refine(value => (value.next_cursor === undefined && value.has_more === undefined)
-    || (value.next_cursor !== undefined && value.has_more !== undefined), 'La pagination doit fournir ses deux champs.');
+    || (value.next_cursor !== undefined && value.has_more !== undefined), 'Paging must provide both fields.');
 // Success schemas only: the MCP SDK explicitly exempts isError and
 // InputRequiredResult from outputSchema validation in both protocol eras.
 export const outputSchemas = {
@@ -133,7 +133,7 @@ export const outputSchemas = {
   get_library: z.object({
     data: z.array(libraryItemSchema), next_cursor: z.string().nullable().optional(), has_more: z.boolean().optional(),
   }).refine(value => (value.next_cursor === undefined && value.has_more === undefined)
-    || (value.next_cursor !== undefined && value.has_more !== undefined), 'La pagination doit fournir ses deux champs.'),
+    || (value.next_cursor !== undefined && value.has_more !== undefined), 'Paging must provide both fields.'),
   get_library_entry: z.object({ data: libraryItemSchema.extend({ rating: z.number().int().min(1).max(10).nullable() }) }),
   get_history: pagedOrComplete(historyItemSchema),
   get_ratings: pagedOrComplete(ratingSchema),

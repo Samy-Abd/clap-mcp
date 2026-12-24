@@ -1,3 +1,5 @@
+import { t } from './language.js';
+
 // Cloud Run coupe l'instance 10 s après SIGTERM : la grâce reste en dessous.
 const DEFAULT_GRACE_MS = 8000;
 const MAX_GRACE_MS = 9000;
@@ -6,7 +8,7 @@ export function shutdownGraceMs(env = process.env) {
   const raw = env.MCP_SHUTDOWN_GRACE_MS;
   if (raw === undefined) return DEFAULT_GRACE_MS;
   if (!/^\d+$/.test(raw) || Number(raw) > MAX_GRACE_MS) {
-    throw new Error(`MCP_SHUTDOWN_GRACE_MS doit être un entier de 0 à ${MAX_GRACE_MS}.`);
+    throw new Error(t(`MCP_SHUTDOWN_GRACE_MS must be an integer from 0 to ${MAX_GRACE_MS}.`, `MCP_SHUTDOWN_GRACE_MS doit être un entier de 0 à ${MAX_GRACE_MS}.`));
   }
   return Number(raw);
 }

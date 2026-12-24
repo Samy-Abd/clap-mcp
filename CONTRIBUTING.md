@@ -29,6 +29,7 @@ You need Node.js 20 or later. You do not need a Refract account: tests replace t
 - Change a test only when the intended behavior changes. Test new behavior and its failures.
 - In tests, wait for a condition with a time limit. Do not rely on a short fixed delay.
 - Update the English and French pages together. English is the main version.
+- Write every text shown to people as `t('English', 'Français')` from `src/language.js`. `test/language.test.js` checks this.
 - Add a line to the [changelog](CHANGELOG.md) for any change users can notice.
 
 [Architecture](docs/architecture.md) explains the code and how to add a tool.

@@ -27,6 +27,7 @@ import { registerSearchLibrary } from './search-library.js';
 import { createSetRatingRegistration } from './set-rating.js';
 import { createSetStatusRegistration } from './set-status.js';
 import { createSetWatchlistRegistration } from './set-watchlist.js';
+import { assertLanguage, t } from './language.js';
 import { createAccessPolicy, createPolicyRegistrar } from './access-policy.js';
 import { createCallTracker } from './shutdown.js';
 import { createRequestBudgets } from './request-budgets.js';
@@ -35,8 +36,14 @@ import { auditEnabled, createAuditLogger } from './audit-log.js';
 import { performance } from 'node:perf_hooks';
 import { createHash } from 'node:crypto';
 
+const instructions = t(
+  'Use ids.refract for a title, and the own IDs of lists or plays for those resources. Respect requests for explicit approval. To page, keep the same filters and follow next_cursor, even when a page is empty.',
+  'Utilisez ids.refract pour une œuvre, et les identifiants propres aux listes ou aux séances pour ces ressources. Respectez les demandes d’approbation explicite. Pour paginer, conservez les filtres et suivez next_cursor, même si une page est vide.',
+);
+
 // `token` is a static bearer token or the object returned by loadRefractCredentials.
 export function createServerFactory(token, env = process.env) {
+  assertLanguage(env);
   const credentials = typeof token === 'string' ? staticCredentials(token) : token;
   const secrets = () => [...credentials.secrets(), env.MCP_HTTP_TOKEN];
   const policy = createAccessPolicy(env);
@@ -73,13 +80,13 @@ export function createServerFactory(token, env = process.env) {
 
   function createServer(context) {
     const { policy, audit } = clientAccess(context?.authInfo?.extra?.principal);
-    const mcpServer = new McpServer({ name: 'clap-mcp', version: '0.1.0' }, { instructions: 'Utilisez ids.refract pour une œuvre, et les identifiants propres aux listes ou aux séances pour ces ressources. Respectez les demandes d’approbation explicite. Pour paginer, conservez les filtres et suivez next_cursor, même si une page est vide.' });
+    const mcpServer = new McpServer({ name: 'clap-mcp', version: '0.1.0' }, { instructions });
     mcpServer.server.use('tools/call', async (request, context, next) => {
       const name = request.params?.name;
       const unknown = !policy.isKnown(name);
       const hidden = !unknown && !policy.isVisible(name);
       if (draining) {
-        const output = { code: 'MCP_SHUTTING_DOWN', message: 'Le serveur MCP s’arrête et n’accepte plus de nouvel appel.' };
+        const output = { code: 'MCP_SHUTTING_DOWN', message: t('The MCP server is stopping and accepts no new calls.', 'Le serveur MCP s’arrête et n’accepte plus de nouvel appel.') };
         audit({ tool: name, knownTool: !unknown, decision: 'deny', outcome: 'denied', durationMs: 0, error: output });
         return { isError: true, structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };
       }
@@ -131,7 +138,7 @@ export function createServerFactory(token, env = process.env) {
     return mcpServer;
   }
 
-  createServer.profileNotice = `Profil MCP actif : ${policy.profile} (variable MCP_TOOL_PROFILE : read-only, read-write ou full).`;
+  createServer.profileNotice = t(`Active MCP profile: ${policy.profile} (variable MCP_TOOL_PROFILE: read-only, read-write or full).`, `Profil MCP actif : ${policy.profile} (variable MCP_TOOL_PROFILE : read-only, read-write ou full).`);
   // Arrêt stdio : refuse les nouveaux appels et attend ceux en cours.
   createServer.drain = async graceMs => {
     draining = true;

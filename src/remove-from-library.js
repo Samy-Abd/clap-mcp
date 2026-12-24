@@ -1,13 +1,14 @@
 import * as z from 'zod/v4';
 import { createHash } from 'node:crypto';
 import { describeWork, displayText, unverifiedWork } from './approval-preview.js';
+import { t } from './language.js';
 import { REFRACT_ID_FORMAT, RefractError } from './refract-client.js';
 import { createToolApproval, isApprovalContinuation } from './tool-approval.js';
 import { refractErrorResponse } from './tool-response.js';
 
 const inputSchema = z.strictObject({
   id: z.string().min(1).max(64).regex(REFRACT_ID_FORMAT)
-    .describe('Identifiant ids.refract du film, de la série ou de l’anime'),
+    .describe(t('ids.refract ID of the movie, show or anime', 'Identifiant ids.refract du film, de la série ou de l’anime')),
 });
 
 const timestamp = z.iso.datetime().max(48);
@@ -65,14 +66,15 @@ async function observeLibraryEntry(client, id, signal) {
 
 function preview(id, { item, snapshot }) {
   const work = snapshot === null
-    ? unverifiedWork(id, 'œuvre actuellement absente de la bibliothèque Refract')
+    ? unverifiedWork(id, t('title not currently in the Refract library', 'œuvre actuellement absente de la bibliothèque Refract'))
     : describeWork(id, item);
   return {
     snapshot,
-    message: `${work} Retrait de la bibliothèque : `
-      + 'ce retrait efface de façon irréversible son statut, les visionnages (y compris les épisodes et séances), la note et la critique associée. '
-      + 'Confirmez-vous ce retrait ?',
-    description: 'Je confirme le retrait de cette œuvre de ma bibliothèque et l’effacement des données associées.',
+    message: `${work} `
+      + t('Removal from the library: ', 'Retrait de la bibliothèque : ')
+      + t('this removal irreversibly erases its status, watches (including episodes and plays), rating and associated review. ', 'ce retrait efface de façon irréversible son statut, les visionnages (y compris les épisodes et séances), la note et la critique associée. ')
+      + t('Do you confirm this removal?', 'Confirmez-vous ce retrait ?'),
+    description: t('I confirm the removal of this title from my library and the erasure of its associated data.', 'Je confirme le retrait de cette œuvre de ma bibliothèque et l’effacement des données associées.'),
   };
 }
 
@@ -84,15 +86,15 @@ export function createRemoveFromLibraryRegistration(client, approvalStorage) {
   const approval = createToolApproval({
     storage: approvalStorage,
     key: 'confirm_library_removal',
-    invalidMessage: 'Le retrait exige une approbation explicite valide pour cette œuvre. Relancez le retrait pour demander une nouvelle approbation.',
-    unavailableMessage: 'Le retrait exige un client MCP compatible avec les formulaires. Utilisez MCP 2026-07-28 sur HTTP ou un client compatible sur stdio.',
+    invalidMessage: t('Removal requires a valid explicit approval for this title. Call the tool again to request a new approval.', 'Le retrait exige une approbation explicite valide pour cette œuvre. Relancez le retrait pour demander une nouvelle approbation.'),
+    unavailableMessage: t('Removal requires an MCP client that supports forms. Use MCP 2026-07-28 over HTTP or a compatible client over stdio.', 'Le retrait exige un client MCP compatible avec les formulaires. Utilisez MCP 2026-07-28 sur HTTP ou un client compatible sur stdio.'),
   });
 
   return function registerRemoveFromLibrary(server, context) {
     server.registerTool('remove_from_library', {
-      description: 'Retire définitivement une œuvre de la bibliothèque Refract et efface les données enregistrées à son sujet '
-        + '(scopes library:write, history:write et ratings:write). '
-        + 'Le serveur présente la cible et les effets dans un formulaire MCP et exige l’accord explicite de l’utilisateur.',
+      description: t('Permanently removes a title from the Refract library and erases the data saved about it ', 'Retire définitivement une œuvre de la bibliothèque Refract et efface les données enregistrées à son sujet ')
+        + t('(scopes library:write, history:write and ratings:write). ', '(scopes library:write, history:write et ratings:write). ')
+        + t('The server shows the target and the effects in an MCP form and requires the user’s explicit approval.', 'Le serveur présente la cible et les effets dans un formulaire MCP et exige l’accord explicite de l’utilisateur.'),
       inputSchema,
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     }, async ({ id }, { mcpReq }) => {
@@ -123,7 +125,7 @@ export function createRemoveFromLibraryRegistration(client, approvalStorage) {
         if (error instanceof RefractError && error.code === STALE_LIBRARY_ENTRY && error.status === undefined) {
           return { isError: true, ...toolResult({
             code: STALE_LIBRARY_ENTRY,
-            message: 'L’état observé de cette œuvre a changé. Relancez le retrait pour examiner le nouvel aperçu et demander une nouvelle approbation.',
+            message: t('The observed state of this title has changed. Call the tool again to review the new preview and request a new approval.', 'L’état observé de cette œuvre a changé. Relancez le retrait pour examiner le nouvel aperçu et demander une nouvelle approbation.'),
           }) };
         }
         return refractErrorResponse(error);

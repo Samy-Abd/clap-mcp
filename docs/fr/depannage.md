@@ -2,7 +2,7 @@
 
 [English version](../troubleshooting.md)
 
-Les messages sont cités tels que le serveur les affiche. Fiez-vous au champ `code`.
+Les messages sont cités en français, tels que le serveur les affiche avec `MCP_LANGUAGE=fr`. Sans ce réglage, ils sont en anglais : voyez la page anglaise. Fiez-vous au champ `code`, identique dans les deux langues.
 
 Chaque erreur d’outil donne `code` et `message`. Gardez le `request_id` quand il est présent. Si `uncertain` vaut `true`, **vérifiez l’état dans Refract avant de relancer une écriture**.
 
@@ -13,7 +13,7 @@ Le serveur écrit un message sur stderr et s’arrête. Regardez les journaux du
 | Message | Cause | Solution |
 | --- | --- | --- |
 | REFRACT_TOKEN doit être défini dans l’environnement (…) | Aucun accès à Refract n’est configuré. | Réglez `REFRACT_TOKEN` ou les variables OAuth, dans l’environnement du serveur. |
-| A valid Refract bearer token is required. | `REFRACT_TOKEN` contient une espace ou un caractère non ASCII. Ce message est en anglais. | Recollez la clé, sans espaces ni guillemets. |
+| REFRACT_TOKEN contient un espace, un retour à la ligne ou un caractère non ASCII. (…) | La clé a été copiée avec des caractères en trop. | Copiez de nouveau la clé, sans guillemets. |
 | Configuration ambiguë : REFRACT_TOKEN et … sont définis. (…) | Les deux modes d’authentification sont définis. | Gardez un seul mode. |
 | REFRACT_OAUTH_CLIENT_ID est requis (…)<br>REFRACT_OAUTH_REFRESH_TOKEN est requis (…)<br>REFRACT_OAUTH_CLIENT_SECRET doit contenir des caractères ASCII visibles. | Une valeur OAuth manque ou est invalide. | Corrigez la variable nommée. |
 | REFRACT_OAUTH_STATE_DIR est requis et doit être un chemin absolu. | Dossier d’état absent ou chemin relatif. | Donnez un chemin absolu. |
@@ -24,7 +24,8 @@ Le serveur écrit un message sur stderr et s’arrête. Regardez les journaux du
 | MCP_CONFIRM_LOG_WATCH doit valoir true ou false.<br>MCP_AUDIT_LOG doit valoir true ou false. | Booléen invalide. | Écrivez `true` ou `false`, en minuscules. |
 | MCP_… doit être un entier entre 1 et …. | Une limite est hors bornes ou non entière. | Voir les [limites d’exécution](configuration.md#limites-dexécution). |
 | MCP_SHUTDOWN_GRACE_MS doit être un entier de 0 à 9000. | Délai d’arrêt hors bornes. | Utilisez 0 à 9000. |
-| MCP_APPROVAL_STATE_DIR doit être un chemin absolu privé. | Chemin relatif. | Donnez un chemin absolu. |
+| MCP_APPROVAL_STATE_DIR doit être un chemin absolu privé.<br>MCP_APPROVAL_STATE_DIR (…) ne peut pas être créé. | Chemin relatif, ou emplacement où le serveur ne peut pas écrire. | Donnez un chemin absolu dans un emplacement modifiable. |
+| MCP_LANGUAGE must be en or fr. | Langue inconnue. Ce message est toujours en anglais. | Utilisez `en` ou `fr`. |
 | PORT doit être un entier de 0 à 65535. | Port invalide. | Corrigez `PORT`. |
 | MCP_HTTP_HOST doit être une adresse IP ou localhost. | Un nom d’hôte a été donné. | Utilisez une adresse IP ou `localhost`. |
 | Configurez MCP_HTTP_TOKEN, MCP_HTTP_CLIENTS_FILE ou MCP_OAUTH_ISSUER pour authentifier les clients. | HTTP n’a aucune authentification des clients. | Configurez une [méthode](securite-des-acces.md#accès-des-clients-http). |
@@ -34,7 +35,7 @@ Le serveur écrit un message sur stderr et s’arrête. Regardez les journaux du
 | MCP_HTTP_CLIENTS_FILE doit être un chemin absolu.<br>MCP_HTTP_CLIENTS_FILE est absent, illisible ou invalide. | Le fichier de clients est inutilisable. | Vérifiez le chemin, le JSON et les [règles des champs](securite-des-acces.md#fichier-de-clients). |
 | OAuth exige MCP_OAUTH_ISSUER, MCP_OAUTH_RESOURCE et MCP_OAUTH_ALLOWED_SUBJECTS.<br>MCP_OAUTH_ALLOWED_SUBJECTS doit contenir au moins un identifiant sub. | Configuration OAuth incomplète. | Réglez les trois variables. |
 | MCP_OAUTH_… doit être une URL https (…)<br>MCP_OAUTH_RESOURCE doit être l’URL publique exacte du point d’entrée, terminée par /mcp. | URL invalide. | Utilisez `https` sans paramètres ni fragment ; la ressource finit par `/mcp`. |
-| Erreur du serveur HTTP MCP. | Le serveur ne peut pas écouter, souvent parce que le port est occupé. | Changez `PORT` ou `MCP_HTTP_HOST`. |
+| … est déjà utilisé. (…)<br>Le système interdit d’écouter sur …. (…)<br>… n’est pas une adresse de cette machine. (…)<br>Erreur du serveur HTTP MCP (…). | Le serveur ne peut pas écouter à cette adresse et sur ce port. | Suivez le message : arrêtez l’autre programme, ou changez `PORT` ou `MCP_HTTP_HOST`. |
 | Argument inconnu : … | Argument de ligne de commande inconnu. | Lancez `node bin/clap-mcp.js --help`. |
 
 `Profil MCP actif : …` et `Clap MCP HTTP listening on …` ne sont pas des erreurs.
@@ -72,7 +73,7 @@ Fonctionnement : [approbations](outils/commun.md#approbations).
 | Aucun formulaire et l’écriture échoue. | Le client ne gère pas les formulaires MCP. | Utilisez un client qui les gère. |
 | `INVALID_CONFIRMATION` | Accord refusé, expiré (10 min), déjà utilisé ou pour d’autres arguments. | Relancez l’appel. |
 | Échec seulement en hébergement. | La reprise a atteint un autre processus, ou le serveur a redémarré. | Gardez une instance ; réglez `MCP_APPROVAL_STATE_DIR`. |
-| `REFRACT_ERROR` à chaque accord d’un outil. | Verrou resté dans `MCP_APPROVAL_STATE_DIR` ou fichier corrompu possible. | Voir [conservation des approbations](outils/commun.md#conservation-des-approbations). |
+| `APPROVAL_STORAGE_UNAVAILABLE` | Verrou resté dans `MCP_APPROVAL_STATE_DIR`, fichier abîmé ou dossier sans droit d’écriture. | Voir [conservation des approbations](outils/commun.md#conservation-des-approbations). |
 
 ## Refract
 

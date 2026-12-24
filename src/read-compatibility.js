@@ -10,12 +10,12 @@ export const rewatchScopes = ['episode', 'season', 'show'];
 const changeTypes = ['library_item', 'episode_watch', 'movie_play', 'show_rewatch', 'rating'];
 
 function known(object, key, values, optional = false) {
-  if (!object || typeof object !== 'object' || Array.isArray(object)) throw new RefractError('Réponse Refract invalide.', { code: 'INVALID_RESPONSE' });
+  if (!object || typeof object !== 'object' || Array.isArray(object)) throw new RefractError('Invalid Refract response.', { code: 'INVALID_RESPONSE' });
   const value = object[key];
   if (value === undefined && optional) return true;
   // Leave malformed values to the normal schema validator; do not silently
   // discard them as if they were future enum members.
-  if (typeof value !== 'string') throw new RefractError('Réponse Refract invalide.', { code: 'INVALID_RESPONSE' });
+  if (typeof value !== 'string') throw new RefractError('Invalid Refract response.', { code: 'INVALID_RESPONSE' });
   return values.includes(value);
 }
 
@@ -26,7 +26,7 @@ function rating(value) {
 }
 function expectedWork(value, type) {
   if (!work(value)) return false;
-  if (value.type !== type) throw new RefractError('Réponse Refract invalide.', { code: 'INVALID_RESPONSE' });
+  if (value.type !== type) throw new RefractError('Invalid Refract response.', { code: 'INVALID_RESPONSE' });
   return true;
 }
 function movie(value) {

@@ -11,7 +11,7 @@ Ce guide sert à vérifier les outils sur votre compte Refract. Il y a deux part
 
 ### Ce que fait la commande
 
-Elle lance le serveur en stdio en mode `read-only` (export `library` et `lists` autorisé) et appelle chaque outil de lecture avec de petites limites. Elle affiche une ligne par appel :
+Elle lance le serveur en stdio en mode `read-only` (export `library` et `lists` autorisé) et appelle chaque outil de lecture avec de petites limites. Elle affiche une ligne par appel, en anglais (`SKIPPED`, `FAILED`) ou, avec `MCP_LANGUAGE=fr`, en français :
 
 - `OK` : l’outil a répondu. Le nombre d’éléments et la durée sont affichés.
 - `IGNORÉ` : rien à lire, avec la raison (par exemple, bibliothèque vide).

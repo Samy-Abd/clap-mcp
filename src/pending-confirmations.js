@@ -1,9 +1,19 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
+import { t } from './language.js';
+import { RefractError } from './refract-client.js';
 
 const CONFIRMATION_TTL_MS = 10 * 60 * 1000;
 const MAX_PENDING_CONFIRMATIONS = 256;
+
+function stored(action) {
+  try {
+    return action();
+  } catch {
+    throw new RefractError('Approval storage unavailable.', { code: 'APPROVAL_STORAGE_UNAVAILABLE' });
+  }
+}
 
 export function createPendingConfirmations(storage) {
   if (storage) return createFileConfirmations(storage);
@@ -29,20 +39,26 @@ export function createPendingConfirmations(storage) {
 // The lock is deliberately fail-closed, including after a crash. An administrator
 // can remove a stranded lock after ensuring no server still uses the directory.
 function createFileTransaction({ dir, secret, key }, initial, validate) {
-  if (!isAbsolute(dir) || !secret) throw new Error('MCP_APPROVAL_STATE_DIR doit être un chemin absolu privé.');
+  if (!isAbsolute(dir) || !secret) throw new Error(t('MCP_APPROVAL_STATE_DIR must be a private absolute path.', 'MCP_APPROVAL_STATE_DIR doit être un chemin absolu privé.'));
   const mac = value => createHmac('sha256', secret).update(value).digest('hex');
   const namespace = mac(`refract-mcp-approvals-v1:${key}`);
   const file = join(dir, `${namespace}.json`);
   const lock = join(dir, `${namespace}.lock`);
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  try {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+  } catch {
+    throw new Error(t(`MCP_APPROVAL_STATE_DIR (${dir}) cannot be created.`, `MCP_APPROVAL_STATE_DIR (${dir}) ne peut pas être créé.`));
+  }
   function transact(fn) {
-    try { mkdirSync(lock, { mode: 0o700 }); } catch { throw new Error('Stockage des approbations indisponible.'); }
+    stored(() => mkdirSync(lock, { mode: 0o700 }));
     let temp;
     try {
       // Only this namespace's lock holder may create these temporary files.
-      for (const name of readdirSync(dir)) {
-        if (new RegExp(`^${namespace}\\.[0-9a-f-]{36}\\.tmp$`).test(name)) rmSync(join(dir, name), { force: true });
-      }
+      stored(() => {
+        for (const name of readdirSync(dir)) {
+          if (new RegExp(`^${namespace}\\.[0-9a-f-]{36}\\.tmp$`).test(name)) rmSync(join(dir, name), { force: true });
+        }
+      });
       let state = initial();
       let exists = false;
       try {
@@ -54,15 +70,17 @@ function createFileTransaction({ dir, secret, key }, initial, validate) {
         if (!validate(state)) throw new Error();
         exists = true;
       } catch (error) {
-        if (error.code !== 'ENOENT') throw new Error('Stockage des approbations invalide.');
+        if (error.code !== 'ENOENT') stored(() => { throw error; });
       }
       const before = JSON.stringify(state);
       const result = fn(state);
       const payload = JSON.stringify(state);
       if (exists && payload === before) return result;
       temp = join(dir, `${namespace}.${randomUUID()}.tmp`);
-      writeFileSync(temp, JSON.stringify({ payload, mac: mac(payload) }), { flag: 'wx', mode: 0o600, flush: true });
-      renameSync(temp, file);
+      stored(() => {
+        writeFileSync(temp, JSON.stringify({ payload, mac: mac(payload) }), { flag: 'wx', mode: 0o600, flush: true });
+        renameSync(temp, file);
+      });
       return result;
     } finally {
       if (temp) rmSync(temp, { force: true });

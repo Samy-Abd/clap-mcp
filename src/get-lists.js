@@ -1,4 +1,5 @@
 import * as z from 'zod/v4';
+import { t } from './language.js';
 import { CURSOR_FORMAT, PAGE_LIMIT, REFRACT_ID_FORMAT, RefractError } from './refract-client.js';
 import { refractErrorResponse } from './tool-response.js';
 import { knownReadEntry } from './read-compatibility.js';
@@ -6,8 +7,11 @@ import { knownReadEntry } from './read-compatibility.js';
 const cursorSchema = z.string().min(1).max(512).regex(CURSOR_FORMAT);
 
 const inputSchema = z.strictObject({
-  limit: z.int().min(1).max(10000).optional().describe('Taille de page, 50 par défaut et ramenée à 200 au maximum'),
-  cursor: cursorSchema.optional().describe('Curseur opaque next_cursor de la page précédente, à transmettre tel quel'),
+  limit: z.int().min(1).max(10000).optional().describe(t('Page size, 50 by default and capped at 200', 'Taille de page, 50 par défaut et ramenée à 200 au maximum')),
+  cursor: cursorSchema.optional().describe(t(
+    'Opaque next_cursor from the previous page, to pass unchanged',
+    'Curseur opaque next_cursor de la page précédente, à transmettre tel quel',
+  )),
 });
 
 const timestampSchema = z.iso.datetime().regex(/T\d{2}:\d{2}:\d{2}/);
@@ -34,7 +38,10 @@ export function registerGetLists(server, client) {
   server.registerTool(
     'get_lists',
     {
-      description: 'Consulte une page des listes Refract du membre, dont les listes intelligentes (scope lists:read). Renvoie les métadonnées des listes.',
+      description: t(
+        'Reads one page of the member’s Refract lists, including smart lists (lists:read scope). Returns the list metadata.',
+        'Consulte une page des listes Refract du membre, dont les listes intelligentes (scope lists:read). Renvoie les métadonnées des listes.',
+      ),
       inputSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },

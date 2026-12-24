@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { t } from './language.js';
 import { RefractError } from './refract-client.js';
 import { createQuotaLimiter } from './refract-quota.js';
 import { markUncertain, refractErrorResponse } from './tool-response.js';
@@ -17,7 +18,7 @@ const configuration = Object.freeze({
 });
 
 function failure(code) {
-  return new RefractError('La limite de ressources MCP a été atteinte.', { code });
+  return new RefractError('MCP resource limit reached.', { code });
 }
 
 // One instance per server factory: HTTP creates several MCP server objects but
@@ -28,7 +29,7 @@ export function createRequestBudgets(env = process.env) {
     const raw = env[name];
     if (raw !== undefined && (typeof raw !== 'string' || !/^[1-9]\d*$/.test(raw)
       || !Number.isSafeInteger(Number(raw)) || Number(raw) > maximum)) {
-      throw new Error(`${name} doit être un entier entre 1 et ${maximum}.`);
+      throw new Error(t(`${name} must be an integer between 1 and ${maximum}.`, `${name} doit être un entier entre 1 et ${maximum}.`));
     }
     limits[name] = raw === undefined ? defaultValue : Number(raw);
   }

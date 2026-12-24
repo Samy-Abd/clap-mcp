@@ -120,7 +120,7 @@ test('fichier de clients : profils, expiration, révocation à chaud et échec f
     assert.ok(![aliceToken, hash(aliceToken), refractToken, file.dir].some(value => line.includes(value)));
   }
   assert.throws(() => createAuthenticator({ MCP_HTTP_CLIENTS_FILE: file.path }, credentials), /MCP_HTTP_CLIENTS_FILE/);
-  assert.throws(() => createAuthenticator({ MCP_HTTP_CLIENTS_FILE: 'clients.json' }, credentials), /chemin absolu/);
+  assert.throws(() => createAuthenticator({ MCP_HTTP_CLIENTS_FILE: 'clients.json' }, credentials), /absolute path/);
 });
 
 async function createIssuer(t) {

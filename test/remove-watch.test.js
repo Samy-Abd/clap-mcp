@@ -23,19 +23,19 @@ function read(result, error = false) {
 
 function assertForm(params, target) {
   assert.equal(params.mode, 'form');
-  assert.match(params.message, /Confirmez-vous/);
+  assert.match(params.message, /Do you confirm/);
   if (target.type === 'movie_play') {
     assert.ok(params.message.includes(target.play_id));
     assert.match(params.message, target.play_id === 'play_retry'
-      ? /^Titre Refract : "Le Film" \(film, 2022\), ID m_a\. Séance du 2026-10-25, revisionnage/
-      : /^Titre et date de séance non vérifiés \(séance introuvable/);
-    assert.match(params.message, /premier visionnage est conservé/);
-    assert.match(params.message, /imports non datés à retirer dans l’application/);
-    assert.match(params.message, /film revient à la liste à voir/);
+      ? /^Refract title: "Le Film" \(movie, 2022\), ID m_a\. Play on 2026-10-25, rewatch/
+      : /^Title and play date not verified \(play not found/);
+    assert.match(params.message, /first watch is kept/);
+    assert.match(params.message, /undated imports that must be removed in the app/);
+    assert.match(params.message, /movie returns to the watchlist/);
   } else {
-    assert.ok(params.message.startsWith(`Titre Refract : "Une Série" (série, 2020), ID ${target.show_id}. `), params.message);
-    assert.ok(params.message.includes(`L’épisode ${target.number} de la saison ${target.season} (numérotation TMDB) de cette série`));
-    assert.match(params.message, /marqué non vu/);
+    assert.ok(params.message.startsWith(`Refract title: "Une Série" (show, 2020), ID ${target.show_id}. `), params.message);
+    assert.ok(params.message.includes(`Episode ${target.number} of season ${target.season} (TMDB numbering) of this show`));
+    assert.match(params.message, /marked as unwatched/);
   }
   assert.ok(!params.requestedSchema.required?.includes("confirm"));
   assert.equal(params.requestedSchema.properties.confirm.type, 'boolean');
@@ -50,7 +50,7 @@ async function checkpoint(client) {
 test('remove_watch expects only the exact target and refuses legacy stdio without elicitation', { timeout }, async (t) => {
   const client = await connect(t, 'remove-watch-validation');
   const tool = (await client.listTools()).tools.find(({ name }) => name === 'remove_watch');
-  assert.match(tool.description, /history:write.*formulaire MCP/);
+  assert.match(tool.description, /history:write.*MCP form/);
   assert.equal(tool.annotations.destructiveHint, true);
   assert.equal(tool.inputSchema.additionalProperties, false);
   assert.deepEqual(Object.keys(tool.inputSchema.properties).sort(), ['number', 'play_id', 'season', 'show_id', 'type']);

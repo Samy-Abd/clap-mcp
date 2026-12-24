@@ -1,15 +1,19 @@
 import * as z from 'zod/v4';
+import { t } from './language.js';
 import { CURSOR_FORMAT } from './refract-client.js';
 import { refractErrorResponse } from './tool-response.js';
 import { knownReadEntry } from './read-compatibility.js';
 
-const inputSchema = z.strictObject({ limit: z.number().int().min(1).max(50).optional().describe('Active une page ; taille de 1 à 50, 20 par défaut'), cursor: z.string().regex(CURSOR_FORMAT).optional().describe('Active une page ; curseur de la page précédente, mêmes filtres') });
+const inputSchema = z.strictObject({
+  limit: z.number().int().min(1).max(50).optional().describe(t('Turns on paging; page size from 1 to 50, 20 by default', 'Active une page ; taille de 1 à 50, 20 par défaut')),
+  cursor: z.string().regex(CURSOR_FORMAT).optional().describe(t('Turns on paging; cursor from the previous page, same filters', 'Active une page ; curseur de la page précédente, mêmes filtres')),
+});
 
 export function registerGetUpNext(server, client) {
   server.registerTool(
     'get_up_next',
     {
-      description: 'Consulte les prochains épisodes des séries et animes dans Refract. Gros volumes : limit et cursor (scope history:read).',
+      description: t('Reads the next episodes of shows and anime in Refract. Large volumes: limit and cursor (scope history:read).', 'Consulte les prochains épisodes des séries et animes dans Refract. Gros volumes : limit et cursor (scope history:read).'),
       inputSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },

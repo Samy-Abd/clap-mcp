@@ -4,7 +4,7 @@
 
 These rules apply to all 26 tools. Each tool page links here and lists only what is specific to the tool.
 
-The server speaks French: tool descriptions, error messages, approval forms and CLI help. This documentation gives their meaning in English.
+The server answers in English by default. Set [`MCP_LANGUAGE=fr`](../configuration.md#language) for French tool descriptions, forms, error messages and command-line help. Codes and field names never change.
 
 Tool pages: [browse](./browse.md) · [library](./library.md) · [watches and ratings](./watches-and-ratings.md) · [lists](./lists.md) · [sync and export](./sync-and-export.md)
 
@@ -76,7 +76,7 @@ Anyone who holds the MCP token can answer these forms. They protect against an u
 
 By default, pending requests live in memory and are lost on restart. With more than one HTTP process, the answer must reach the process that asked. `MCP_APPROVAL_STATE_DIR` keeps them: give the absolute path of a durable, private, local directory reserved for the server and outside the repository. It holds approval identifiers and fingerprints, not tokens. The server creates it with mode `0700` and files with `0600` where the system allows. Set ACLs too on Windows. Share it only between trusted processes that use the same tokens, on a file system with atomic operations. Changing the Refract token (with OAuth, the initial refresh token) or `MCP_HTTP_TOKEN` invalidates earlier requests.
 
-The store takes one lock per tool and uses up the approval before the write. Two processes that use the same tool at the same moment can get a temporary error. An abrupt stop during a transaction can leave a `.lock` directory: stop **all** servers that use the directory, remove only that empty lock directory, then restart. A broken or corrupted store blocks the affected operations. Recovery after a power failure or volume loss is not guaranteed.
+The store takes one lock per tool and uses up the approval before the write. Two processes that use the same tool at the same moment can get a temporary error. An abrupt stop during a transaction can leave a `.lock` directory: stop **all** servers that use the directory, remove only that empty lock directory, then restart. A locked, damaged or read-only store blocks the affected operations with `APPROVAL_STORAGE_UNAVAILABLE`; restart the server once it is repaired. Recovery after a power failure or volume loss is not guaranteed.
 
 `reorder_list` also keeps its conflict record there. If that file is lost, earlier approvals become invalid and past conflicts are forgotten. Without a directory, the record disappears on restart. Refract reads and writes are not atomic with this record: use a single instance for this tool.
 
@@ -101,7 +101,7 @@ This applies to `create_list` and to `log_watch` for a movie. The server sends a
 
 ## Errors
 
-A failure returns `isError: true` with `code`, a `message` in French and, when relevant, `request_id`, `retry_after_seconds`, `detail` or `uncertain`. Text sent by Refract is not copied into `message`. `uncertain: true` means a write may have been applied: check before you retry.
+A failure returns `isError: true` with `code`, a `message` and, when relevant, `request_id`, `retry_after_seconds`, `detail` or `uncertain`. Text sent by Refract is not copied into `message`. `uncertain: true` means a write may have been applied: check before you retry.
 
 Invalid or unknown arguments give an MCP validation error before any Refract call. A token without the needed scope gives `INSUFFICIENT_SCOPE`; a `:write` scope includes the matching `:read`. A tool or argument forbidden by the [profile](../access-security.md) gives `MCP_ACCESS_DENIED`. The server also applies per-call [limits](../configuration.md): `MCP_…` codes.
 

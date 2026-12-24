@@ -1,12 +1,16 @@
 import * as z from 'zod/v4';
 import { daySchema } from './history-dates.js';
+import { t } from './language.js';
 import { RefractError } from './refract-client.js';
 import { refractErrorResponse } from './tool-response.js';
 import { knownReadEntry } from './read-compatibility.js';
 
 const inputSchema = z.strictObject({
-  start: daySchema.optional().describe('Premier jour (YYYY-MM-DD), aujourd’hui dans le fuseau du membre par défaut'),
-  days: z.int().min(1).max(31).optional().describe('Nombre de jours couverts, 7 par défaut'),
+  start: daySchema.optional().describe(t(
+    'First day (YYYY-MM-DD), today in the member’s time zone by default',
+    'Premier jour (YYYY-MM-DD), aujourd’hui dans le fuseau du membre par défaut',
+  )),
+  days: z.int().min(1).max(31).optional().describe(t('Number of days covered, 7 by default', 'Nombre de jours couverts, 7 par défaut')),
 });
 
 const showSchema = z.object({
@@ -55,7 +59,10 @@ export function registerGetCalendar(server, client) {
   server.registerTool(
     'get_calendar',
     {
-      description: 'Consulte le calendrier des épisodes de séries et animes dans Refract (scope library:read).',
+      description: t(
+        'Reads the episode calendar for shows and anime in Refract (library:read scope).',
+        'Consulte le calendrier des épisodes de séries et animes dans Refract (scope library:read).',
+      ),
       inputSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },

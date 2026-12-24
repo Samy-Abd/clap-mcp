@@ -11,6 +11,7 @@
 - `export_data` est paginé : `limit` (500 par défaut), `cursor`, `has_more`, `next_cursor`. Un client doit assembler les pages.
 - `MCP_MAX_RESULT_BYTES` passe de 4 Mio à 1 Mio.
 - Les requêtes vers Refract sont limitées à 110 par minute (`MCP_REFRACT_REQUESTS_PER_MINUTE`).
+- Le serveur répond en anglais par défaut. `MCP_LANGUAGE=fr` rétablit le français.
 
 ### Ajouts
 
@@ -20,7 +21,8 @@
 - Accès HTTP : expiration de `MCP_HTTP_TOKEN`, fichier de clients avec révocation à chaud, OAuth entrant, profil et audit par client.
 - `/health` sans authentification, arrêt propre (`MCP_SHUTDOWN_GRACE_MS`).
 - Titres et noms de listes dans les formulaires de confirmation.
-- Messages d’erreur en français selon le code.
+- Messages d’erreur selon le code.
 - `Dockerfile`, ESLint, couverture de tests, audit des dépendances et construction de l’image en CI, Dependabot.
 - `npm run check:live` : essai en lecture seule sur un vrai compte, sans afficher de données personnelles.
+- Messages clairs pour un port occupé, un `REFRACT_TOKEN` mal copié et un stockage d’approbations inutilisable (`APPROVAL_STORAGE_UNAVAILABLE`).
 - Documentation en anglais, avec une version française dans `docs/fr/`. Nouveaux guides : démarrage, architecture et contribution.

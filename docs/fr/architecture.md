@@ -41,6 +41,7 @@ MCP client
 | `src/approval-preview.js` | Titres et noms de listes des formulaires, nettoyés et bornés. |
 | `src/output-schemas.js`, `src/output-policy.js` | Schémas de sortie publiés et projection. |
 | `src/tool-response.js` | Messages d’erreur par code. |
+| `src/language.js` | Langue choisie avec `MCP_LANGUAGE` ; `t(anglais, français)` pour chaque texte affiché. |
 | `src/http-server.js`, `src/http-auth.js` | Routes HTTP, jetons clients, fichier de clients, OAuth. |
 | `src/audit-log.js`, `src/shutdown.js` | Lignes d’audit JSON, arrêt propre. |
 

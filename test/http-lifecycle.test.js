@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { connect } from 'node:net';
+import { connect, createServer } from 'node:net';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -171,3 +171,16 @@ for (const signal of ['SIGTERM', 'SIGINT']) {
     });
   }
 }
+
+test('un port occupé est nommé avec la variable à changer', { timeout: 30_000 }, async t => {
+  const occupied = createServer();
+  t.after(() => new Promise(resolve => occupied.close(resolve)));
+  await new Promise(resolve => occupied.listen(0, '127.0.0.1', resolve));
+  const { port } = occupied.address();
+  const messages = t.mock.method(console, 'error', () => {});
+  const app = startHttpServer({ REFRACT_TOKEN: refractToken, MCP_HTTP_TOKEN: httpToken, PORT: String(port) });
+  t.after(() => { process.exitCode = undefined; return app.stop(); });
+  await once(app.server, 'error');
+  assert.deepEqual(messages.mock.calls.map(call => call.arguments[0]),
+    [`127.0.0.1:${port} is already in use. Stop the other program or change PORT.`]);
+});

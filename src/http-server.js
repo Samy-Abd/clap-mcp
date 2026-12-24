@@ -3,6 +3,7 @@ import { isIP } from 'node:net';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { createAuthenticator } from './http-auth.js';
+import { t } from './language.js';
 import { loadRefractCredentials } from './refract-credentials.js';
 import { createServerFactory } from './server.js';
 import { createCallTracker, shutdownGraceMs } from './shutdown.js';
@@ -18,16 +19,24 @@ function sendJson(request, response, status, body) {
   response.end(request.method === 'HEAD' ? undefined : JSON.stringify(body));
 }
 
+function listenError({ code }, host, port) {
+  const address = `${isIP(host) === 6 ? `[${host}]` : host}:${port}`;
+  if (code === 'EADDRINUSE') return t(`${address} is already in use. Stop the other program or change PORT.`, `${address} est déjà utilisé. Arrêtez l’autre programme ou changez PORT.`);
+  if (code === 'EACCES') return t(`The system does not allow listening on ${address}. Change PORT.`, `Le système interdit d’écouter sur ${address}. Changez PORT.`);
+  if (code === 'EADDRNOTAVAIL') return t(`${host} is not an address of this computer. Change MCP_HTTP_HOST.`, `${host} n’est pas une adresse de cette machine. Changez MCP_HTTP_HOST.`);
+  return t(`MCP HTTP server error (${code ?? 'unknown'}).`, `Erreur du serveur HTTP MCP (${code ?? 'inconnue'}).`);
+}
+
 export function startHttpServer(env, authOptions) {
   const { PORT: portEnv, MCP_HTTP_HOST: host = '127.0.0.1' } = env;
   const credentials = loadRefractCredentials(env);
   const authenticator = createAuthenticator(env, credentials, authOptions);
   const port = portEnv === undefined ? 8080 : Number(portEnv);
   if (portEnv !== undefined && (!/^\d+$/.test(portEnv) || port > 65535)) {
-    throw new Error('PORT doit être un entier de 0 à 65535.');
+    throw new Error(t('PORT must be an integer from 0 to 65535.', 'PORT doit être un entier de 0 à 65535.'));
   }
   if (host !== 'localhost' && !isIP(host)) {
-    throw new Error('MCP_HTTP_HOST doit être une adresse IP ou localhost.');
+    throw new Error(t('MCP_HTTP_HOST must be an IP address or localhost.', 'MCP_HTTP_HOST doit être une adresse IP ou localhost.'));
   }
   const graceMs = shutdownGraceMs(env);
   const factory = createServerFactory(credentials, env);
@@ -122,8 +131,8 @@ export function startHttpServer(env, authOptions) {
   server.requestTimeout = REQUEST_TIMEOUT_MS;
   server.maxConnections = MAX_CONNECTIONS;
 
-  server.on('error', () => {
-    console.error('Erreur du serveur HTTP MCP.');
+  server.on('error', error => {
+    console.error(listenError(error, host, port));
     process.exitCode = 1;
   });
   server.listen(port, host, () => {

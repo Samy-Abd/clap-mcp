@@ -35,11 +35,11 @@ export async function exerciseUpdateListApproval(client, token) {
     await invalid(resume(state));
   }
   const { state, message } = await preview();
-  assert.ok(message.startsWith('Liste : "Week-end" (2 entrée(s)), ID list_weekend.'), message);
+  assert.ok(message.startsWith('List: "Week-end" (2 item(s)), ID list_weekend.'), message);
   assert.match(message, /Partagée/);
-  assert.match(message, /Nouvelle description `""`/);
-  assert.match(message, /visible par tous/);
-  assert.match(message, /contenu existant/);
+  assert.match(message, /New description `""`/);
+  assert.match(message, /visible to everyone/);
+  assert.match(message, /existing contents/);
   for (const changed of [
     { ...args, id: 'list_other' }, { ...args, name: 'Autre' },
     { id: args.id, description: '', visibility: 'public' },
@@ -66,8 +66,8 @@ export async function exerciseUpdateListApproval(client, token) {
   await invalid(Promise.resolve(responses.find(response => response.isError)));
   await invalid(resume(state));
   for (const [arguments_, pattern] of [
-    [{ id: args.id, description: null }, /Description effacée \(null\).*Visibilité inchangée/s],
-    [{ id: args.id, visibility: 'followers' }, /Nom inchangé.*Description inchangée.*visible par vos abonnés/s],
+    [{ id: args.id, description: null }, /Description cleared \(null\).*Visibility unchanged/s],
+    [{ id: args.id, visibility: 'followers' }, /Name unchanged.*Description unchanged.*visible to your followers/s],
   ]) {
     const approved = await preview(arguments_);
     assert.match(approved.message, pattern);

@@ -1,5 +1,6 @@
 import { performance } from 'node:perf_hooks';
 import { auditMetadata } from './audit-metadata.js';
+import { t } from './language.js';
 
 // This deployment policy restricts the single configured Refract principal.
 // It neither grants Refract scopes nor replaces the tools' approval forms.
@@ -14,40 +15,53 @@ const toolKinds = Object.freeze({
   export_data: 'export',
 });
 const titles = Object.freeze({
-  search_library: 'Rechercher dans la bibliothèque', get_library: 'Consulter la bibliothèque',
-  get_library_entry: 'Consulter une œuvre', get_history: 'Consulter les visionnages',
-  get_ratings: 'Consulter les notes', get_up_next: 'Voir les prochains épisodes',
-  get_watchlist: 'Consulter la liste à voir', log_watch: 'Enregistrer un visionnage',
-  set_rating: 'Définir une note', set_status: 'Modifier le statut',
-  set_watchlist: 'Modifier la liste à voir', remove_from_library: 'Retirer de la bibliothèque',
-  remove_watch: 'Supprimer un visionnage', remove_rating: 'Supprimer une note',
-  get_stats: 'Consulter les statistiques', get_analytics: 'Analyser les visionnages',
-  get_calendar: 'Consulter le calendrier', get_lists: 'Consulter les listes',
-  create_list: 'Créer une liste', update_list: 'Modifier une liste',
-  reorder_list: 'Réordonner une liste', delete_list: 'Supprimer une liste',
-  get_list_items: 'Consulter les éléments d’une liste', modify_list_items: 'Modifier les éléments d’une liste',
-  get_changes: 'Synchroniser les changements', export_data: 'Exporter les données',
+  search_library: t('Search the library', 'Rechercher dans la bibliothèque'),
+  get_library: t('View the library', 'Consulter la bibliothèque'),
+  get_library_entry: t('View a title', 'Consulter une œuvre'),
+  get_history: t('View watch history', 'Consulter les visionnages'),
+  get_ratings: t('View ratings', 'Consulter les notes'),
+  get_up_next: t('View upcoming episodes', 'Voir les prochains épisodes'),
+  get_watchlist: t('View the watchlist', 'Consulter la liste à voir'),
+  log_watch: t('Log a watch', 'Enregistrer un visionnage'),
+  set_rating: t('Set a rating', 'Définir une note'),
+  set_status: t('Change the status', 'Modifier le statut'),
+  set_watchlist: t('Change the watchlist', 'Modifier la liste à voir'),
+  remove_from_library: t('Remove from the library', 'Retirer de la bibliothèque'),
+  remove_watch: t('Remove a watch', 'Supprimer un visionnage'),
+  remove_rating: t('Remove a rating', 'Supprimer une note'),
+  get_stats: t('View statistics', 'Consulter les statistiques'),
+  get_analytics: t('Analyze watches', 'Analyser les visionnages'),
+  get_calendar: t('View the calendar', 'Consulter le calendrier'),
+  get_lists: t('View lists', 'Consulter les listes'),
+  create_list: t('Create a list', 'Créer une liste'),
+  update_list: t('Edit a list', 'Modifier une liste'),
+  reorder_list: t('Reorder a list', 'Réordonner une liste'),
+  delete_list: t('Delete a list', 'Supprimer une liste'),
+  get_list_items: t('View list items', 'Consulter les éléments d’une liste'),
+  modify_list_items: t('Change list items', 'Modifier les éléments d’une liste'),
+  get_changes: t('Synchronize changes', 'Synchroniser les changements'),
+  export_data: t('Export data', 'Exporter les données'),
 });
 export const profiles = Object.freeze(['full', 'read-only', 'read-write']);
 export const datasets = Object.freeze(['library', 'watchlist', 'history', 'ratings', 'lists', 'list_items']);
 
 function denied() {
-  const output = { code: 'MCP_ACCESS_DENIED', message: 'Cette opération est interdite par la configuration MCP.' };
+  const output = { code: 'MCP_ACCESS_DENIED', message: t('The MCP configuration forbids this operation.', 'Cette opération est interdite par la configuration MCP.') };
   return { isError: true, structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };
 }
 
 export function createAccessPolicy(env = process.env) {
   const profile = env.MCP_TOOL_PROFILE ?? 'read-only';
   if (!profiles.includes(profile)) {
-    throw new Error('MCP_TOOL_PROFILE doit valoir full, read-only ou read-write.');
+    throw new Error(t('MCP_TOOL_PROFILE must be full, read-only or read-write.', 'MCP_TOOL_PROFILE doit valoir full, read-only ou read-write.'));
   }
   const configured = env.MCP_EXPORT_DATASETS;
   let allowedDatasets = profile === 'full' ? datasets : [];
   if (configured !== undefined) {
-    if (typeof configured !== 'string') throw new Error('MCP_EXPORT_DATASETS doit contenir des jeux de données valides séparés par des virgules.');
+    if (typeof configured !== 'string') throw new Error(t('MCP_EXPORT_DATASETS must hold valid datasets separated by commas.', 'MCP_EXPORT_DATASETS doit contenir des jeux de données valides séparés par des virgules.'));
     allowedDatasets = configured.trim() === '' ? [] : configured.split(',').map(value => value.trim());
     if (allowedDatasets.some(value => !datasets.includes(value))) {
-      throw new Error('MCP_EXPORT_DATASETS accepte uniquement library, watchlist, history, ratings, lists et list_items.');
+      throw new Error(t('MCP_EXPORT_DATASETS only accepts library, watchlist, history, ratings, lists and list_items.', 'MCP_EXPORT_DATASETS accepte uniquement library, watchlist, history, ratings, lists et list_items.'));
     }
   }
   // Keep the parsed configuration private and stable across HTTP requests.
@@ -83,7 +97,7 @@ export function createAccessPolicy(env = process.env) {
 export function createPolicyRegistrar(server, policy, budgets, outputs, audit = () => {}) {
   return Object.freeze({
     registerTool(name, config, handler) {
-      if (!Object.hasOwn(toolKinds, name)) throw new Error('Outil MCP sans politique d’accès explicite.');
+      if (!Object.hasOwn(toolKinds, name)) throw new Error('MCP tool without an explicit access policy.');
       const schema = outputs.schema(name);
       const registration = server.registerTool(name, { ...config, title: titles[name], ...(schema ? { outputSchema: schema } : {}) }, async (args, context) => {
         const started = performance.now();

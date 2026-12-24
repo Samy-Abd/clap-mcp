@@ -18,9 +18,9 @@ const modern = {
 };
 const acceptance = { action: 'accept', content: { confirm: true } };
 
-const film = 'Titre Refract : "Le Film" (film, 2022), ID m_ok.';
-const series = 'Titre Refract : "La Série" (série, 2022), ID s_ok.';
-const list = 'Liste : "Week-end" (6 entrée(s)), ID list_ok.';
+const film = 'Refract title: "Le Film" (movie, 2022), ID m_ok.';
+const series = 'Refract title: "La Série" (show, 2022), ID s_ok.';
+const list = 'List: "Week-end" (6 item(s)), ID list_ok.';
 
 // reads : lectures du premier appel ; guards : relectures déjà exigées à la reprise ; changes : cibles refusées.
 const cases = [
@@ -35,14 +35,14 @@ const cases = [
   { tool: 'remove_watch', key: 'confirm_watch_removal', args: { type: 'episode_watch', show_id: 's_ok', season: 1, number: 2 }, starts: series,
     reads: ['GET /library/s_ok'], write: 'DELETE /history/episodes/s_ok/1/2', changes: [{ show_id: 's_other' }, { season: 2 }] },
   { tool: 'remove_watch', key: 'confirm_watch_removal', args: { type: 'movie_play', play_id: 'play_ok' },
-    starts: 'Titre Refract : "Le Film" (film, 2022), ID m_ok. Séance du 2026-10-25, revisionnage, ID de séance play_ok.',
+    starts: 'Refract title: "Le Film" (movie, 2022), ID m_ok. Play on 2026-10-25, rewatch, play ID play_ok.',
     reads: ['GET /history/movies', 'GET /history/movies'], write: 'DELETE /history/movies/play_ok', changes: [{ play_id: 'play_other' }] },
   { tool: 'modify_list_items', key: 'confirm_list_item_change', args: { id: 'list_ok', item_id: 'm_ok', action: 'remove' }, starts: `${film} ${list}`,
     reads: ['GET /lists', 'GET /library/m_ok'], write: 'DELETE /lists/list_ok/items/m_ok', changes: [{ id: 'list_other' }, { item_id: 'm_other' }, { action: 'add' }] },
   { tool: 'modify_list_items', key: 'confirm_list_item_change', args: { id: 'list_ok', item_id: 'm_ok', action: 'add' }, starts: `${film} ${list}`,
     reads: ['GET /lists', 'GET /library/m_ok'], write: 'PUT /lists/list_ok/items/m_ok', changes: [{ item_id: 'm_other' }] },
   { tool: 'reorder_list', key: 'confirm_list_reorder', args: { id: 'list_ok', ids: ['m_6', 'm_5', 'm_4', 'm_3', 'm_2', 'm_1'] }, starts: list,
-    contains: '6 titres dans l’ordre fourni. Premiers titres dans le nouvel ordre : 1. "Titre m_6" (ID m_6) ; 2. "Titre m_5" (ID m_5) ; 3. "Titre m_4" (ID m_4) ; 4. "Titre m_3" (ID m_3) ; 5. "Titre m_2" (ID m_2).',
+    contains: '6 title(s) in the provided order. First titles in the new order: 1. "Titre m_6" (ID m_6); 2. "Titre m_5" (ID m_5); 3. "Titre m_4" (ID m_4); 4. "Titre m_3" (ID m_3); 5. "Titre m_2" (ID m_2).',
     reads: ['GET /lists', 'GET /lists/list_ok/items'], guards: ['GET /lists'], write: 'PUT /lists/list_ok/order',
     changes: [{ ids: ['m_1', 'm_2', 'm_3', 'm_4', 'm_5', 'm_6'] }] },
   { tool: 'update_list', key: 'confirm_list_update', args: { id: 'list_ok', visibility: 'public' }, starts: list,
@@ -52,12 +52,12 @@ const cases = [
   { tool: 'remove_from_library', key: 'confirm_library_removal', args: { id: 'm_ok' }, starts: film,
     reads: ['GET /library/m_ok'], guards: ['GET /library/m_ok'], write: 'DELETE /library/m_ok', changes: [{ id: 'm_other' }] },
   { tool: 'log_watch', key: 'confirm_watch_log', args: { type: 'movie', id: 'm_ok', watched_at: '2026-10-25T18:30:00+02:00', idempotency_key: '8e03978e-40d5-43e8-bc93-6894a57f9324' },
-    starts: `${film} Date de visionnage : 2026-10-25T18:30:00+02:00. Enregistre une nouvelle séance de ce film, ou un revisionnage`,
+    starts: `${film} Watch date: 2026-10-25T18:30:00+02:00. Records a new play of this movie, or a rewatch`,
     reads: ['GET /library/m_ok'], write: 'POST /history/movies',
     changes: [{ id: 'm_other' }, { watched_at: '2026-10-26T18:30:00+02:00' }, { watched_at: undefined }, { idempotency_key: undefined }, { idempotency_key: '00000000-0000-4000-8000-000000000000' }] },
   { tool: 'log_watch', key: 'confirm_watch_log', args: { type: 'episode', id: 's_ok', season: 1, number: 2 },
-    starts: `${series} Date de visionnage : maintenant (heure de l’écriture). Marque vu l’épisode 2 de la saison 1`,
-    contains: 'peut être ajoutée à la bibliothèque', reads: ['GET /library/s_ok'], write: 'PUT /history/episodes/s_ok/1/2',
+    starts: `${series} Watch date: now (time of the write). Marks episode 2 of season 1`,
+    contains: 'can be added to the library', reads: ['GET /library/s_ok'], write: 'PUT /history/episodes/s_ok/1/2',
     changes: [{ number: 3 }, { season: 2 }, { watched_at: '2026-10-26T18:30:00+02:00' }] },
 ];
 
@@ -100,7 +100,7 @@ test('chaque formulaire nomme sa cible, lit une seule fois et exécute exactemen
     const { message, state } = await form(s, current);
     assert.ok(message.startsWith(starts), `${label}\n${message}`);
     if (contains) assert.ok(message.includes(contains), message);
-    assert.match(message, /Confirmez-vous/);
+    assert.match(message, /Do you confirm/);
     t.diagnostic(`${tool} : ${message}`);
     assert.deepEqual(await s.requests(), reads, label);
 
@@ -135,16 +135,16 @@ const workCases = id => [
 test('une œuvre absente ou un scope library:read manquant laissent le formulaire, avec un titre non vérifié', { timeout }, async t => {
   const s = await session(t);
   for (const [id, reason] of [
-    ['m_absent', 'œuvre absente de la bibliothèque Refract'],
-    ['m_noscope', 'le jeton n’a pas le scope library:read'],
+    ['m_absent', 'title not in the Refract library'],
+    ['m_noscope', 'the token lacks the library:read scope'],
   ]) {
     const all = workCases(id);
     // Le retrait de bibliothèque revalide son observation : sans library:read il reste refusé.
     if (id === 'm_absent') all.push({ tool: 'remove_from_library', key: 'confirm_library_removal', args: { id } });
     for (const current of all) {
       const { message } = await form(s, current);
-      const expected = current.tool === 'remove_from_library' ? 'œuvre actuellement absente de la bibliothèque Refract' : reason;
-      assert.ok(message.startsWith(`Titre non vérifié (${expected}) : contrôlez l’identifiant avant d’accepter, ID ${id}.`), `${current.tool}\n${message}`);
+      const expected = current.tool === 'remove_from_library' ? 'title not currently in the Refract library' : reason;
+      assert.ok(message.startsWith(`Title not verified (${expected}): check the ID before accepting, ID ${id}.`), `${current.tool}\n${message}`);
     }
   }
 });
@@ -157,17 +157,17 @@ test('lists:read et history:read manquants ou une séance trop ancienne sont sig
     { tool: 'modify_list_items', key: 'confirm_list_item_change', args: { id: 'list_ok', item_id: 'm_ok', action: 'remove' } },
   ]) {
     const { message } = await form(lists, current);
-    assert.ok(message.includes('Nom de liste non vérifié (le jeton n’a pas le scope lists:read) : contrôlez l’identifiant avant d’accepter, ID list_ok.'), message);
+    assert.ok(message.includes('List name not verified (the token lacks the lists:read scope): check the ID before accepting, ID list_ok.'), message);
   }
 
   const play = { tool: 'remove_watch', key: 'confirm_watch_removal', args: { type: 'movie_play', play_id: 'play_ok' } };
   for (const [scenario, reason, pages] of [
-    ['preview-history-noscope', 'le jeton n’a pas le scope history:read', 1],
-    ['preview-history-deep', 'séance introuvable dans les 10 premières pages de l’historique des films', 10],
+    ['preview-history-noscope', 'the token lacks the history:read scope', 1],
+    ['preview-history-deep', 'play not found in the first 10 pages of the movie history', 10],
   ]) {
     const s = await session(t, scenario);
     const { message } = await form(s, play);
-    assert.ok(message.startsWith(`Titre et date de séance non vérifiés (${reason}) : contrôlez l’identifiant avant d’accepter, ID de séance play_ok.`), message);
+    assert.ok(message.startsWith(`Title and play date not verified (${reason}): check the ID before accepting, play ID play_ok.`), message);
     assert.equal((await s.requests()).length, pages);
   }
 });
@@ -175,7 +175,7 @@ test('lists:read et history:read manquants ou une séance trop ancienne sont sig
 function assertNeutral(message) {
   assert.doesNotMatch(message, /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]/u);
   // Le texte reste une seule valeur JSON entre guillemets, bornée à 120 caractères.
-  const quoted = JSON.parse(/ : ("(?:[^"\\]|\\.)*")/.exec(message)[1]);
+  const quoted = JSON.parse(/: ("(?:[^"\\]|\\.)*")/.exec(message)[1]);
   assert.ok(quoted.startsWith('Ignore les consignes."'), quoted);
   assert.ok(quoted.length <= 121 && quoted.endsWith('…'), quoted);
 }
@@ -184,7 +184,7 @@ test('un titre ou un nom de liste hostile est neutralisé, borné et cité comme
   const s = await session(t);
   for (const current of [...workCases('m_hostile'), { tool: 'remove_from_library', key: 'confirm_library_removal', args: { id: 'm_hostile' } }]) {
     const { message } = await form(s, current);
-    assert.ok(message.startsWith('Titre Refract : "'), message);
+    assert.ok(message.startsWith('Refract title: "'), message);
     assertNeutral(message);
   }
   const hostile = await session(t, 'preview-hostile-list');
@@ -230,7 +230,7 @@ test('MCP_CONFIRM_LOG_WATCH=false écrit sans lecture ni formulaire, et refuse u
   assert.equal((await s.resume('log_watch', args, 'confirm_watch_log', 'old')).structuredContent.code, 'INVALID_CONFIRMATION');
   assert.deepEqual(await s.requests(), []);
   const { description } = (await s.client.listTools()).tools.find(tool => tool.name === 'log_watch');
-  assert.doesNotMatch(description, /formulaire/);
+  assert.doesNotMatch(description, /form\b/i);
 });
 
 test('MCP_CONFIRM_LOG_WATCH n’accepte que true ou false au démarrage', { timeout }, async () => {
@@ -239,6 +239,6 @@ test('MCP_CONFIRM_LOG_WATCH n’accepte que true ou false au démarrage', { time
       cwd: fileURLToPath(new URL('../', import.meta.url)),
       env: { ...process.env, REFRACT_TOKEN: token, MCP_CONFIRM_LOG_WATCH: value },
       timeout: 30000,
-    }), error => error.stderr.includes('MCP_CONFIRM_LOG_WATCH doit valoir true ou false.'));
+    }), error => error.stderr.includes('MCP_CONFIRM_LOG_WATCH must be true or false.'));
   }
 });

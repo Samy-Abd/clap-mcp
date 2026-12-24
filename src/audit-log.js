@@ -1,3 +1,5 @@
+import { t } from './language.js';
+
 const fallbackName = 'unknown_tool';
 const errorCodePattern = /^[A-Z][A-Z0-9_]{0,63}$/;
 const requestIdPattern = /^[A-Za-z0-9._:/-]{1,128}$/;
@@ -5,7 +7,7 @@ const requestIdPattern = /^[A-Za-z0-9._:/-]{1,128}$/;
 export function auditEnabled(env = process.env) {
   const value = env.MCP_AUDIT_LOG;
   if (value !== undefined && value !== 'true' && value !== 'false') {
-    throw new Error('MCP_AUDIT_LOG doit valoir true ou false.');
+    throw new Error(t('MCP_AUDIT_LOG must be true or false.', 'MCP_AUDIT_LOG doit valoir true ou false.'));
   }
   return value !== 'false';
 }

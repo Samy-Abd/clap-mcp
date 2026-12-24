@@ -43,7 +43,7 @@ const resume = (client, state, value = args) => call(client, value, { requestSta
 async function preview(client, value = args) {
   const result = await call(client, value, undefined, { allowInputRequired: true });
   assert.equal(result.resultType, 'input_required', JSON.stringify(result));
-  assert.match(result.inputRequests[key].params.message, /list_weekend.*2 titres.*ordre relatif/s);
+  assert.match(result.inputRequests[key].params.message, /list_weekend.*2 title\(s\).*relative order/s);
   return result.requestState;
 }
 for (const visibility of ['public', 'followers', 'unknown']) test(`reorder_list demande un accord pour ${visibility}`, { timeout: 30000 }, async t => {
