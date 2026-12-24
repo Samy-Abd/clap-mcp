@@ -1,4 +1,5 @@
 import * as z from 'zod/v4';
+import { t } from './language.js';
 
 export function quoteListMetadata(value) {
   // Display the full JSON value without allowing markup, bidi or control characters.
@@ -12,7 +13,10 @@ export function textSchema(minLength, maxLength) {
   return z.string().refine((value) => {
     const length = [...value].length;
     return length >= minLength && length <= maxLength;
-  }, `La longueur doit être comprise entre ${minLength} et ${maxLength} caractères.`)
+  }, t(
+    `The length must be between ${minLength} and ${maxLength} characters.`,
+    `La longueur doit être comprise entre ${minLength} et ${maxLength} caractères.`,
+  ))
     .meta({ minLength, maxLength });
 }
 

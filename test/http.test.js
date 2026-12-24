@@ -87,7 +87,7 @@ test('set_rating requires separate modern HTTP approval for a public rating and 
     assert.equal(method, 'elicitation/create');
     assert.equal(params.mode, 'form');
     assert.match(params.message, message);
-    assert.match(params.message, /valeur et sa visibilité seront remplacées/);
+    assert.match(params.message, /value and visibility will be replaced/);
     return result.requestState;
   }
 
@@ -101,8 +101,8 @@ test('set_rating requires separate modern HTTP approval for a public rating and 
     assert.equal(result.structuredContent.code, 'INVALID_CONFIRMATION');
   }
 
-  const publicMessage = /"Le Film".*ID s_a\. Pour l’épisode 2 de la saison 0 \(numérotation TMDB\) de cette série.*8\/10.*visible par tous/;
-  const followersMessage = /"Le Film".*ID s_a\. Pour cette série ou cet anime.*9\/10.*visible par vos abonnés/;
+  const publicMessage = /"Le Film".*ID s_a\. For episode 2 of season 0 \(TMDB numbering\) of this show.*8\/10.*visible to everyone/;
+  const followersMessage = /"Le Film".*ID s_a\. For this show or anime.*9\/10.*visible to your followers/;
   const declined = await preview(publicCall, publicMessage);
   await assertInvalid(resume(publicCall, declined, { action: 'decline' }));
   await assertInvalid(resume(publicCall, declined));
@@ -183,7 +183,7 @@ test('remove_rating confirms across authenticated modern HTTP requests and rejec
   const { method, params } = preview.inputRequests[key];
   assert.equal(method, 'elicitation/create');
   assert.equal(params.mode, 'form');
-  assert.match(params.message, /"Le Film".*ID show\. La note de l’épisode 2 de la saison 0 \(numérotation TMDB\) de cette série sera supprimée/);
+  assert.match(params.message, /"Le Film".*ID show\. The rating of episode 2 of season 0 \(TMDB numbering\) of this show will be deleted/);
   const before = await client.callTool({ name: 'get_stats', arguments: {} });
   assert.ok(!before.isError, before.content[0]?.text);
 
@@ -569,7 +569,7 @@ test("set_watchlist confirms through separate authenticated modern HTTP requests
   client.setRequestHandler("elicitation/create", ({ params }) => {
     prompts++;
     assert.equal(params.mode, "form");
-    assert.match(params.message, /m_watchlist.*planned.*note, une critique ou un visionnage/);
+    assert.match(params.message, /m_watchlist.*planned.*rating, a review or a watch/);
     assert.ok(!params.requestedSchema.required?.includes("confirm"));
     if (prompts === 1) return { action: "decline" };
     return { action: "accept", content: { confirm: true } };
@@ -641,7 +641,7 @@ test("confirms remove_from_library across separate authenticated modern HTTP req
     const { method, params } = preview.inputRequests[key];
     assert.equal(method, "elicitation/create");
     assert.equal(params.mode, "form");
-    assert.match(params.message, /m_remove.*irréversible.*statut.*visionnages.*note.*critique/);
+    assert.match(params.message, /m_remove.*irreversibly.*status.*watches.*rating.*review/);
     assert.ok(!JSON.stringify(preview).includes(refractToken));
     assert.ok(!JSON.stringify(preview).includes(httpToken));
 
@@ -738,8 +738,8 @@ test("create_list approves public and followers metadata across modern HTTP requ
     assert.equal(method, "elicitation/create");
     assert.equal(params.mode, "form");
     assert.ok(!params.requestedSchema.required?.includes("confirm"));
-    assert.match(params.message, /créée vide/);
-    assert.match(params.message, arguments_.visibility === "public" ? /visible par tous/ : /visible par vos abonnés/);
+    assert.match(params.message, /created empty/);
+    assert.match(params.message, arguments_.visibility === "public" ? /visible to everyone/ : /visible to your followers/);
     assert.ok(params.message.includes(arguments_.name));
     assert.ok(!JSON.stringify(response).includes(refractToken));
     assert.ok(!JSON.stringify(response).includes(httpToken));
@@ -836,7 +836,7 @@ test("modify_list_items confirms shared additions and removals across modern HTT
   assert.ok(!removed.isError, removed.content[0]?.text);
   assert.deepEqual(removed.structuredContent, { data: { ...target, in_list: false } });
   assert.equal(prompts.length, 3);
-  assert.match(prompts[0], /m_a.*list_weekend.*liste est publique/);
+  assert.match(prompts[0], /m_a.*list_weekend.*list is public/);
   assert.equal(prompts[1], prompts[0]);
   assert.match(prompts[2], /"Le Film".*m_a.*list_weekend.*position/);
   const after = await client.callTool({ name: "get_stats", arguments: {} });
@@ -915,8 +915,8 @@ test('remove_watch confirms across separate authenticated modern HTTP requests a
     assert.equal(params.mode, 'form');
     assert.ok(!params.requestedSchema.required?.includes("confirm"));
     assert.match(params.message, arguments_.type === 'movie_play'
-      ? /play_absent.*film revient à la liste à voir/
-      : /"Une Série".*s_a.*épisode 2 de la saison 0 \(numérotation TMDB\).*marqué non vu/);
+      ? /play_absent.*movie returns to the watchlist/
+      : /"Une Série".*s_a.*[Ee]pisode 2 of season 0 \(TMDB numbering\).*marked as unwatched/);
     calls.push({ ...call, requestState: preview.requestState, inputResponses: { [key]: acceptance } });
   }
   const before = await client.callTool({ name: 'get_stats', arguments: {} });
@@ -989,7 +989,7 @@ test('delete_list approves exactly one deletion across authenticated modern HTTP
   const { method, params } = preview.inputRequests[key];
   assert.equal(method, 'elicitation/create');
   assert.equal(params.mode, 'form');
-  assert.match(params.message, /^Liste : "Week-end" \(3 entrée\(s\)\), ID list_weekend\. .*toutes ses entrées seront supprimées/);
+  assert.match(params.message, /^List: "Week-end" \(3 item\(s\)\), ID list_weekend\. .*all its items will be deleted/);
   assert.ok(!JSON.stringify(preview).includes(refractToken));
   assert.ok(!JSON.stringify(preview).includes(httpToken));
 
@@ -1049,7 +1049,7 @@ test('HTTP limits repeated invalid authentication but still accepts a valid toke
 test('HTTP rejects short tokens at startup', async () => {
   await assert.rejects(execFileAsync(process.execPath, ['src/http.js'], {
     cwd: root, env: { ...process.env, REFRACT_TOKEN: refractToken, MCP_HTTP_TOKEN: 'short-synthetic-secret', PORT: '0' }, timeout: 30000,
-  }), error => { assert.match(error.stderr, /32 caractères/); return true; });
+  }), error => { assert.match(error.stderr, /32 characters/); return true; });
 });
 
 test('log_watch exige un formulaire sur HTTP moderne et refuse HTTP legacy avant toute lecture', { timeout: 30000 }, async t => {
@@ -1073,7 +1073,7 @@ test('log_watch exige un formulaire sur HTTP moderne et refuse HTTP legacy avant
   }, { REFRACT_TEST_LOG: log });
   await modern.client.connect(transport(modern.endpoint));
   const preview = await modern.client.callTool(call, { allowInputRequired: true });
-  assert.match(preview.inputRequests.confirm_watch_log.params.message, /^Titre Refract : "Le Film" \(film, 2022\), ID m_ok\./);
+  assert.match(preview.inputRequests.confirm_watch_log.params.message, /^Refract title: "Le Film" \(movie, 2022\), ID m_ok\./);
   const result = await modern.client.callTool({
     ...call, requestState: preview.requestState,
     inputResponses: { confirm_watch_log: { action: 'accept', content: { confirm: true } } },

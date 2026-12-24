@@ -112,6 +112,12 @@ Détails : [OAuth vers Refract](securite-des-acces.md#oauth-vers-refract).
 | `MCP_AUDIT_LOG` | `true` | `true` ou `false`. Voir le [journal d’audit](securite-des-acces.md#journal-daudit). |
 | `MCP_APPROVAL_STATE_DIR` | aucun (mémoire) | Chemin absolu. Voir [Conservation des approbations](outils/commun.md#conservation-des-approbations). |
 
+## Langue
+
+| Variable | Défaut | Valeurs |
+| --- | --- | --- |
+| `MCP_LANGUAGE` | `en` | `en` ou `fr`. Langue des descriptions d’outils, formulaires, messages et aide en ligne de commande, pour tout le processus et tous ses clients. |
+
 ## Limites d’exécution
 
 Valeurs entières de 1 au maximum. Elles valent en stdio et en HTTP. Débit et concurrence sont comptés par processus. Temps, requêtes et octets sont comptés par appel, pages et reprises comprises.

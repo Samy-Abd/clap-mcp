@@ -11,6 +11,7 @@
 - `export_data` is paginated: `limit` (500 by default), `cursor`, `has_more`, `next_cursor`. Clients must assemble the pages.
 - `MCP_MAX_RESULT_BYTES` drops from 4 MiB to 1 MiB.
 - Requests to Refract are limited to 110 per minute (`MCP_REFRACT_REQUESTS_PER_MINUTE`).
+- The server answers in English by default. `MCP_LANGUAGE=fr` restores French.
 
 ### Added
 
@@ -20,7 +21,8 @@
 - HTTP access: `MCP_HTTP_TOKEN` expiry, a clients file with live revocation, incoming OAuth, a profile and audit label per client.
 - Unauthenticated `/health` and graceful shutdown (`MCP_SHUTDOWN_GRACE_MS`).
 - Titles and list names in approval forms.
-- French error messages for each code.
+- Error messages for each code.
 - `Dockerfile`, ESLint, test coverage, dependency audit, image build in CI and Dependabot.
 - `npm run check:live`: read-only check on a real account that prints no personal data.
+- Clear messages for a port in use, a badly copied `REFRACT_TOKEN` and unusable approval storage (`APPROVAL_STORAGE_UNAVAILABLE`).
 - Documentation in English, with a French version in `docs/fr/`. New guides: getting started, architecture and contributing.

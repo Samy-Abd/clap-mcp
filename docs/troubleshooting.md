@@ -2,7 +2,7 @@
 
 [Version française](fr/depannage.md)
 
-The server speaks French: error messages, approval forms, command-line help and tool descriptions. This page quotes messages as printed and gives their meaning in English. Rely on the `code` field, which does not change with the language.
+Messages are quoted in English, the default language. With `MCP_LANGUAGE=fr`, see the French page. Rely on the `code` field, which does not change with the language.
 
 Every tool error gives `code` and `message`. Keep the `request_id` when present. If `uncertain` is `true`, **check the state in Refract before running a write again**.
 
@@ -12,32 +12,33 @@ The server writes one message on stderr and exits. Look in the MCP client logs.
 
 | Message (as printed) | Meaning and cause | Fix |
 | --- | --- | --- |
-| REFRACT_TOKEN doit être défini dans l’environnement (…) | No Refract access is configured. | Set `REFRACT_TOKEN` or the OAuth variables, in the environment of the server. |
-| A valid Refract bearer token is required. | `REFRACT_TOKEN` holds a space or a non-ASCII character. This message is in English. | Paste the key again, without spaces or quotes. |
-| Configuration ambiguë : REFRACT_TOKEN et … sont définis. (…) | Both authentication modes are set. | Keep one mode. |
-| REFRACT_OAUTH_CLIENT_ID est requis (…)<br>REFRACT_OAUTH_REFRESH_TOKEN est requis (…)<br>REFRACT_OAUTH_CLIENT_SECRET doit contenir des caractères ASCII visibles. | An OAuth value is missing or invalid. | Fix the variable named. |
-| REFRACT_OAUTH_STATE_DIR est requis et doit être un chemin absolu. | No state directory, or a relative path. | Give an absolute path. |
-| REFRACT_OAUTH_STATE_DIR (…) doit être un dossier accessible à son seul propriétaire (0700). | The directory cannot be created, or others can access it. | Set its mode to `0700`, or point to a subdirectory the server creates. |
-| État OAuth illisible (…) | The saved state does not match the initial refresh token or client ID. | Restore those values, or delete the file after a new authorization. |
-| MCP_TOOL_PROFILE doit valoir full, read-only ou read-write. | Unknown profile. | Use one of the three values. |
-| MCP_EXPORT_DATASETS accepte uniquement library, watchlist, history, ratings, lists et list_items. | Unknown dataset. | Fix the list. |
-| MCP_CONFIRM_LOG_WATCH doit valoir true ou false.<br>MCP_AUDIT_LOG doit valoir true ou false. | Invalid boolean. | Write `true` or `false`, in lowercase. |
-| MCP_… doit être un entier entre 1 et …. | A limit is out of bounds or not an integer. | See [execution limits](configuration.md#execution-limits). |
-| MCP_SHUTDOWN_GRACE_MS doit être un entier de 0 à 9000. | Grace period out of bounds. | Use 0 to 9000. |
-| MCP_APPROVAL_STATE_DIR doit être un chemin absolu privé. | Relative path. | Give an absolute path. |
-| PORT doit être un entier de 0 à 65535. | Invalid port. | Fix `PORT`. |
-| MCP_HTTP_HOST doit être une adresse IP ou localhost. | A host name was given. | Use an IP address or `localhost`. |
-| Configurez MCP_HTTP_TOKEN, MCP_HTTP_CLIENTS_FILE ou MCP_OAUTH_ISSUER pour authentifier les clients. | HTTP has no client authentication. | Set one [method](access-security.md#http-client-access). |
-| MCP_HTTP_TOKEN doit être un jeton Bearer valide d’au moins 32 caractères. | Token too short or with forbidden characters. | Generate a new one. |
-| MCP_HTTP_TOKEN doit être distinct de REFRACT_TOKEN et des secrets Refract OAuth. | A Refract secret was reused. | Generate a separate token. |
-| MCP_HTTP_TOKEN_EXPIRES_AT doit être une date RFC 3339 avec fuseau.<br>MCP_HTTP_TOKEN_EXPIRES_AT exige MCP_HTTP_TOKEN. | Invalid date, or a date without a token. | Write a date such as `2027-06-30T23:59:59Z`, with `MCP_HTTP_TOKEN` set. |
-| MCP_HTTP_CLIENTS_FILE doit être un chemin absolu.<br>MCP_HTTP_CLIENTS_FILE est absent, illisible ou invalide. | The clients file cannot be used. | Check the path, the JSON and the [field rules](access-security.md#clients-file). |
-| OAuth exige MCP_OAUTH_ISSUER, MCP_OAUTH_RESOURCE et MCP_OAUTH_ALLOWED_SUBJECTS.<br>MCP_OAUTH_ALLOWED_SUBJECTS doit contenir au moins un identifiant sub. | Incomplete OAuth configuration. | Set all three variables. |
-| MCP_OAUTH_… doit être une URL https (…)<br>MCP_OAUTH_RESOURCE doit être l’URL publique exacte du point d’entrée, terminée par /mcp. | Invalid URL. | Use `https` without query or fragment; the resource ends with `/mcp`. |
-| Erreur du serveur HTTP MCP. | The server cannot listen, often because the port is in use. | Change `PORT` or `MCP_HTTP_HOST`. |
-| Argument inconnu : … | Unknown command-line argument. | Run `node bin/clap-mcp.js --help`. |
+| REFRACT_TOKEN must be set in the environment (…) | No Refract access is configured. | Set `REFRACT_TOKEN` or the OAuth variables, in the environment of the server. |
+| REFRACT_TOKEN holds a space, a line break or a non-ASCII character. (…) | The key was copied with extra characters. | Copy the key again, without quotes. |
+| Ambiguous configuration: REFRACT_TOKEN and … are set. (…) | Both authentication modes are set. | Keep one mode. |
+| REFRACT_OAUTH_CLIENT_ID is required (…)<br>REFRACT_OAUTH_REFRESH_TOKEN is required (…)<br>REFRACT_OAUTH_CLIENT_SECRET must hold visible ASCII characters. | An OAuth value is missing or invalid. | Fix the variable named. |
+| REFRACT_OAUTH_STATE_DIR is required and must be an absolute path. | No state directory, or a relative path. | Give an absolute path. |
+| REFRACT_OAUTH_STATE_DIR (…) must be a directory that only its owner can access (0700). | The directory cannot be created, or others can access it. | Set its mode to `0700`, or point to a subdirectory the server creates. |
+| Unreadable OAuth state (…) | The saved state does not match the initial refresh token or client ID. | Restore those values, or delete the file after a new authorization. |
+| MCP_TOOL_PROFILE must be full, read-only or read-write. | Unknown profile. | Use one of the three values. |
+| MCP_EXPORT_DATASETS only accepts library, watchlist, history, ratings, lists and list_items. | Unknown dataset. | Fix the list. |
+| MCP_CONFIRM_LOG_WATCH must be true or false.<br>MCP_AUDIT_LOG must be true or false. | Invalid boolean. | Write `true` or `false`, in lowercase. |
+| MCP_… must be an integer between 1 and …. | A limit is out of bounds or not an integer. | See [execution limits](configuration.md#execution-limits). |
+| MCP_SHUTDOWN_GRACE_MS must be an integer from 0 to 9000. | Grace period out of bounds. | Use 0 to 9000. |
+| MCP_APPROVAL_STATE_DIR must be a private absolute path.<br>MCP_APPROVAL_STATE_DIR (…) cannot be created. | Relative path, or a location the server cannot write to. | Give an absolute path in a writable location. |
+| MCP_LANGUAGE must be en or fr. | Unknown language. | Use `en` or `fr`. |
+| PORT must be an integer from 0 to 65535. | Invalid port. | Fix `PORT`. |
+| MCP_HTTP_HOST must be an IP address or localhost. | A host name was given. | Use an IP address or `localhost`. |
+| Set MCP_HTTP_TOKEN, MCP_HTTP_CLIENTS_FILE or MCP_OAUTH_ISSUER to authenticate clients. | HTTP has no client authentication. | Set one [method](access-security.md#http-client-access). |
+| MCP_HTTP_TOKEN must be a valid Bearer token of at least 32 characters. | Token too short or with forbidden characters. | Generate a new one. |
+| MCP_HTTP_TOKEN must differ from REFRACT_TOKEN and the Refract OAuth secrets. | A Refract secret was reused. | Generate a separate token. |
+| MCP_HTTP_TOKEN_EXPIRES_AT must be an RFC 3339 date with a time zone.<br>MCP_HTTP_TOKEN_EXPIRES_AT requires MCP_HTTP_TOKEN. | Invalid date, or a date without a token. | Write a date such as `2027-06-30T23:59:59Z`, with `MCP_HTTP_TOKEN` set. |
+| MCP_HTTP_CLIENTS_FILE must be an absolute path.<br>MCP_HTTP_CLIENTS_FILE is missing, unreadable or invalid. | The clients file cannot be used. | Check the path, the JSON and the [field rules](access-security.md#clients-file). |
+| OAuth requires MCP_OAUTH_ISSUER, MCP_OAUTH_RESOURCE and MCP_OAUTH_ALLOWED_SUBJECTS.<br>MCP_OAUTH_ALLOWED_SUBJECTS must hold at least one sub identifier. | Incomplete OAuth configuration. | Set all three variables. |
+| MCP_OAUTH_… must be an https URL (…)<br>MCP_OAUTH_RESOURCE must be the exact public URL of the endpoint, ending with /mcp. | Invalid URL. | Use `https` without query or fragment; the resource ends with `/mcp`. |
+| … is already in use. (…)<br>The system does not allow listening on …. (…)<br>… is not an address of this computer. (…)<br>MCP HTTP server error (…). | The server cannot listen on this address and port. | Follow the message: stop the other program, or change `PORT` or `MCP_HTTP_HOST`. |
+| Unknown argument: … | Unknown command-line argument. | Run `node bin/clap-mcp.js --help`. |
 
-`Profil MCP actif : …` (active profile) and `Clap MCP HTTP listening on …` are not errors.
+`Active MCP profile: …` and `Clap MCP HTTP listening on …` are not errors.
 
 ## Common symptoms
 
@@ -72,7 +73,7 @@ How approvals work: [approvals](tools/common.md#approvals).
 | No form is shown and the write fails. | The client does not support MCP forms. | Use a client that does. |
 | `INVALID_CONFIRMATION` | Approval declined, expired (10 min), already used or for other arguments. | Run the call again. |
 | It fails only when hosted. | The continuation reached another process, or the server restarted. | Keep one instance; set `MCP_APPROVAL_STATE_DIR`. |
-| `REFRACT_ERROR` on every approval of a tool. | Possible lock left in `MCP_APPROVAL_STATE_DIR` or corrupted file. | See [keeping approvals](tools/common.md#keeping-approvals). |
+| `APPROVAL_STORAGE_UNAVAILABLE` | Lock left in `MCP_APPROVAL_STATE_DIR`, damaged file or directory without write access. | See [keeping approvals](tools/common.md#keeping-approvals). |
 
 ## Refract
 

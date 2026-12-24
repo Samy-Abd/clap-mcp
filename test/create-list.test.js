@@ -30,7 +30,7 @@ test("create_list binds modern stdio approval to every argument and permits one 
     assert.equal(params.mode, "form");
     assert.ok(!params.requestedSchema.required?.includes("confirm"));
     assert.equal(params.requestedSchema.properties.confirm.default, undefined);
-    assert.match(params.message, /créée vide.*visible par tous/s);
+    assert.match(params.message, /created empty.*visible to everyone/s);
     assert.ok(!params.message.includes(token));
     return response.requestState;
   };
@@ -75,7 +75,7 @@ test("create_list shows complete escaped metadata and blocks credential or idemp
     const quoted = [...message.matchAll(/`([^`]*)`/g)].map(match => JSON.parse(match[1]));
     assert.deepEqual(quoted, [name, description]);
     assert.ok(!/[<>&\p{Cf}\p{Zl}\p{Zp}]/u.test(message));
-    assert.match(message, visibility === "public" ? /visible par tous/ : /visible par vos abonnés/);
+    assert.match(message, visibility === "public" ? /visible to everyone/ : /visible to your followers/);
   }
   const idempotency_key = "12345678-1234-4234-8234-123456789abc";
   for (const secret of [token, idempotency_key, idempotency_key.toUpperCase()]) {
@@ -95,7 +95,7 @@ test("create_list legacy stdio requests a form for sharing and accepts explicit 
     options: { capabilities },
     onElicit({ params }) {
       prompts++;
-      assert.match(params.message, /visible par vos abonnés/);
+      assert.match(params.message, /visible to your followers/);
       return { action: "decline" };
     },
   });

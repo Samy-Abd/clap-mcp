@@ -127,12 +127,12 @@ test("modify_list_items supports the legacy stdio elicitation form", { timeout: 
 });
 
 for (const [scenario, message] of [
-  ["public", /m_a.*list_weekend.*liste est publique.*abonnés ou du public/],
-  ["followers", /m_a.*list_weekend.*liste est visible des abonnés.*abonnés ou du public/],
-  ["unknown", /m_a.*list_weekend.*visibilité de la liste reste indéterminée/],
-  ["cycle", /m_a.*list_weekend.*visibilité de la liste reste indéterminée/],
-  ["bounded", /m_a.*list_weekend.*visibilité de la liste reste indéterminée/],
-  ["invalid-page", /m_a.*list_weekend.*visibilité de la liste reste indéterminée/],
+  ["public", /m_a.*list_weekend.*list is public.*followers or to the public/],
+  ["followers", /m_a.*list_weekend.*list is visible to followers.*followers or to the public/],
+  ["unknown", /m_a.*list_weekend.*visibility of the list is still unknown/],
+  ["cycle", /m_a.*list_weekend.*visibility of the list is still unknown/],
+  ["bounded", /m_a.*list_weekend.*visibility of the list is still unknown/],
+  ["invalid-page", /m_a.*list_weekend.*visibility of the list is still unknown/],
 ]) {
   test(`modify_list_items requires approval for an addition with ${scenario} visibility lookup`, { timeout: 30000 }, async (t) => {
     const client = await connect(t, `modify-items-${scenario}`, { options: manualApproval });
@@ -153,7 +153,7 @@ test("modify_list_items returns listing errors without attempting PUT", { timeou
 test("modify_list_items checks visibility again before retrying an unapproved private PUT", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "modify-items-visibility-changed", { options: manualApproval });
   assert.deepEqual(read(await call(client, add), true), failed({ code: "RATE_LIMITED", request_id: "modify/429", retry_after_seconds: 0 }));
-  const state = await preview(client, add, /liste est publique/);
+  const state = await preview(client, add, /list is public/);
   assert.equal(read(await resume(client, add, state)).data.ids.refract, target.item_id);
   await checkpoint(client);
 });

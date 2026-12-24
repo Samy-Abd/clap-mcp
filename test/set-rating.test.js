@@ -113,8 +113,8 @@ test("set_rating creates and updates film, anime and special episode ratings thr
     const updatedEpisode = readResult(await setRating(client, { ...episode, value: 10 })).data;
     assert.deepEqual(updatedEpisode, { ...createdEpisode, value: 10 });
     assert.equal(prompts.length, 2);
-    assert.match(prompts[0], /"Le Film".*ID m_a\. Pour ce film.*10\/10.*publique \(visible par tous\).*valeur et sa visibilité seront remplacées/);
-    assert.match(prompts[1], /"Le Film".*ID s_a\. Pour cette série ou cet anime.*9\/10.*visible par vos abonnés.*valeur et sa visibilité seront remplacées/);
+    assert.match(prompts[0], /"Le Film".*ID m_a\. For this movie.*10\/10.*public \(visible to everyone\).*value and visibility will be replaced/);
+    assert.match(prompts[1], /"Le Film".*ID s_a\. For this show or anime.*9\/10.*visible to your followers.*value and visibility will be replaced/);
   });
 
 test("set_rating forwards Refract problem codes, request IDs and retry delays and rejects inconsistent ratings",
@@ -168,7 +168,7 @@ test("set_rating binds a modern stdio approval to the complete rating and accept
       assert.equal(params.mode, "form");
       assert.ok(!params.requestedSchema.required?.includes("confirm"));
       assert.equal(params.requestedSchema.properties.confirm.default, undefined);
-      assert.match(params.message, /ID s_a\. Pour l’épisode 2 de la saison 0 \(numérotation TMDB\) de cette série.*8\/10.*visible par tous.*valeur et sa visibilité seront remplacées/);
+      assert.match(params.message, /ID s_a\. For episode 2 of season 0 \(TMDB numbering\) of this show.*8\/10.*visible to everyone.*value and visibility will be replaced/);
       assert.ok(!JSON.stringify(result).includes(token));
       return result.requestState;
     }

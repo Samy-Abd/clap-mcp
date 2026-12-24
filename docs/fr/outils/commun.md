@@ -4,7 +4,7 @@
 
 Ces règles valent pour les 26 outils. Chaque page d’outil y renvoie et ne donne que ce qui est propre à l’outil.
 
-Le serveur parle français : descriptions d’outils, messages d’erreur, formulaires d’approbation et aide en ligne de commande.
+Le serveur répond en anglais par défaut. Réglez [`MCP_LANGUAGE=fr`](../configuration.md#langue) pour avoir en français les descriptions d’outils, les formulaires, les messages d’erreur et l’aide en ligne de commande. Les codes et les noms de champs ne changent jamais.
 
 Pages des outils : [consultation](./consultation.md) · [bibliothèque](./bibliotheque.md) · [visionnages et notes](./visionnages-notes.md) · [listes](./listes.md) · [synchronisation et export](./synchronisation-export.md)
 
@@ -76,7 +76,7 @@ Un détenteur du jeton MCP peut répondre lui-même à ces formulaires. Ils prot
 
 Par défaut, les demandes en attente sont en mémoire et perdues au redémarrage. Avec plusieurs processus HTTP, la réponse doit atteindre le processus qui a demandé. `MCP_APPROVAL_STATE_DIR` permet de les garder : indiquez le chemin absolu d’un dossier local durable, privé, réservé au serveur et hors du dépôt. Il contient des identifiants d’approbation et des empreintes, pas les jetons. Le serveur le crée en `0700` et les fichiers en `0600` quand le système le permet. Réglez aussi les ACL sur Windows. Ne le partagez qu’entre processus de confiance, avec les mêmes jetons, sur un système de fichiers aux opérations atomiques. Un changement du jeton Refract (en OAuth, du jeton de rafraîchissement initial) ou de `MCP_HTTP_TOKEN` invalide les demandes antérieures.
 
-Le stockage pose un verrou par outil et consomme l’accord avant l’écriture. Deux processus qui utilisent le même outil au même moment peuvent produire une erreur temporaire. Un arrêt brutal pendant une transaction peut laisser un dossier `.lock` : arrêtez **tous** les serveurs qui utilisent le dossier, supprimez seulement ce dossier de verrou vide, puis redémarrez. Un stockage en panne ou corrompu bloque les opérations concernées. La reprise après une panne électrique ou la perte du volume n’est pas garantie.
+Le stockage pose un verrou par outil et consomme l’accord avant l’écriture. Deux processus qui utilisent le même outil au même moment peuvent produire une erreur temporaire. Un arrêt brutal pendant une transaction peut laisser un dossier `.lock` : arrêtez **tous** les serveurs qui utilisent le dossier, supprimez seulement ce dossier de verrou vide, puis redémarrez. Un stockage verrouillé, abîmé ou en lecture seule bloque les opérations concernées avec `APPROVAL_STORAGE_UNAVAILABLE` ; redémarrez le serveur après réparation. La reprise après une panne électrique ou la perte du volume n’est pas garantie.
 
 `reorder_list` garde aussi son registre de conflits dans ce dossier. Si ce fichier est perdu, les accords précédents deviennent invalides et les conflits passés sont oubliés. Sans dossier, le registre disparaît au redémarrage. Les lectures et écritures Refract ne sont pas atomiques avec ce registre : utilisez une seule instance pour cet outil.
 
@@ -101,7 +101,7 @@ Cela concerne `create_list` et `log_watch` pour un film. Le serveur envoie à Re
 
 ## Erreurs
 
-Un échec donne `isError: true` avec `code`, un `message` en français et, selon le cas, `request_id`, `retry_after_seconds`, `detail` ou `uncertain`. Le texte envoyé par Refract n’est pas recopié dans `message`. `uncertain: true` signifie qu’une écriture a peut-être été appliquée : vérifiez avant de relancer.
+Un échec donne `isError: true` avec `code`, un `message` et, selon le cas, `request_id`, `retry_after_seconds`, `detail` ou `uncertain`. Le texte envoyé par Refract n’est pas recopié dans `message`. `uncertain: true` signifie qu’une écriture a peut-être été appliquée : vérifiez avant de relancer.
 
 Des arguments invalides ou inconnus produisent une erreur de validation MCP avant tout appel à Refract. Un jeton sans le scope requis donne `INSUFFICIENT_SCOPE` ; un scope `:write` inclut le `:read` correspondant. Un outil ou un argument interdit par le [profil](../securite-des-acces.md) donne `MCP_ACCESS_DENIED`. Le serveur applique aussi des [limites](../configuration.md) par appel : codes `MCP_…`.
 

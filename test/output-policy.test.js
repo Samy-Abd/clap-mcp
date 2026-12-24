@@ -182,7 +182,7 @@ for (const transport of ['stdio', 'http']) {
         assert.ok(!result.isError, result.content[0]?.text);
         assert.equal(output.data.length, 200);
         assert.equal(output.truncated, scenario === 'search-limited' ? true : undefined);
-        if (output.truncated) assert.match(output.message, /Précisez le titre/);
+        if (output.truncated) assert.match(output.message, /more precise title/);
       }
     });
   }

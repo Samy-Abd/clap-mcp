@@ -29,7 +29,7 @@ export async function exerciseStatusApproval(client, token) {
     assert.equal(params.mode, 'form');
     assert.ok(params.message.includes(`ID ${args.id}`));
     message = params.message;
-    assert.match(params.message, /statut completed.*premier visionnage.*Confirmez-vous/);
+    assert.match(params.message, /status completed.*first watch.*Do you confirm/);
     assert.ok(!params.requestedSchema.required?.includes("confirm"));
     assert.equal(params.requestedSchema.properties.confirm.type, 'boolean');
     assert.equal(params.requestedSchema.properties.confirm.default, undefined);
@@ -68,7 +68,7 @@ export async function exerciseStatusApproval(client, token) {
   }
   // Sans library:read, le formulaire reste proposé et signale le titre non vérifié.
   await preview({ ...complete, id: 'denied' });
-  assert.match(message, /Titre non vérifié \(le jeton n’a pas le scope library:read\)/);
+  assert.match(message, /Title not verified \(the token lacks the library:read scope\)/);
   for (const [id, code] of [
     ['invalid_token', 'INVALID_TOKEN'],
     ['server', 'SERVER_ERROR'], ['other404', 'OTHER_NOT_FOUND'],

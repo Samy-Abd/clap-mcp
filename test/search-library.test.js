@@ -95,7 +95,7 @@ test('external no-match and Refract errors are returned through MCP', { timeout:
   const empty = await emptyClient.callTool({ name: 'search_library', arguments: { id_type: 'tvdb', id: '456', type: 'show' } });
   assert.ok(!empty.isError, empty.content[0]?.text);
   assert.deepEqual(empty.structuredContent.data, []);
-  assert.match(empty.structuredContent.message, /Aucun titre/);
+  assert.match(empty.structuredContent.message, /No title/);
 
   const errorClient = await connect(t, 'external-search-error');
   const error = await errorClient.callTool({ name: 'search_library', arguments: { id_type: 'tmdb', id: '123', type: 'movie' } });

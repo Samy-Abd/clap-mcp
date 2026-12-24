@@ -3,6 +3,7 @@ import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rm
 import { isAbsolute, join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
+import { t } from './language.js';
 import { RefractError } from './refract-client.js';
 
 const TOKEN_URL = 'https://getrefract.app/api/auth/oauth2/token';
@@ -28,11 +29,19 @@ export function loadRefractCredentials(env = process.env, options) {
   const token = env.REFRACT_TOKEN?.trim() ? env.REFRACT_TOKEN : undefined;
   const oauth = OAUTH_VARIABLES.filter(name => env[name]?.trim());
   if (token !== undefined && oauth.length) {
-    throw new Error(`Configuration ambiguë : REFRACT_TOKEN et ${oauth.join(', ')} sont définis. Choisissez un seul mode d’authentification.`);
+    throw new Error(t(`Ambiguous configuration: REFRACT_TOKEN and ${oauth.join(', ')} are set. Choose a single authentication mode.`, `Configuration ambiguë : REFRACT_TOKEN et ${oauth.join(', ')} sont définis. Choisissez un seul mode d’authentification.`));
   }
-  if (token !== undefined) return staticCredentials(token);
+  if (token !== undefined) {
+    if (!/^[\x21-\x7e]+$/.test(token)) {
+      throw new Error(t(
+        'REFRACT_TOKEN holds a space, a line break or a non-ASCII character. Copy the token again, without quotes.',
+        'REFRACT_TOKEN contient un espace, un retour à la ligne ou un caractère non ASCII. Copiez de nouveau le jeton, sans guillemets.',
+      ));
+    }
+    return staticCredentials(token);
+  }
   if (!oauth.length) {
-    throw new Error('REFRACT_TOKEN doit être défini dans l’environnement (ou les variables REFRACT_OAUTH_CLIENT_ID, REFRACT_OAUTH_REFRESH_TOKEN et REFRACT_OAUTH_STATE_DIR).');
+    throw new Error(t('REFRACT_TOKEN must be set in the environment (or the variables REFRACT_OAUTH_CLIENT_ID, REFRACT_OAUTH_REFRESH_TOKEN and REFRACT_OAUTH_STATE_DIR).', 'REFRACT_TOKEN doit être défini dans l’environnement (ou les variables REFRACT_OAUTH_CLIENT_ID, REFRACT_OAUTH_REFRESH_TOKEN et REFRACT_OAUTH_STATE_DIR).'));
   }
   return oauthCredentials(env, options);
 }
@@ -42,8 +51,8 @@ function failure(code, message) {
 }
 
 const stateError = message => failure('REFRACT_CREDENTIALS_STATE', message);
-const unavailable = () => failure('REFRACT_TOKEN_UNAVAILABLE', 'Le renouvellement du jeton Refract a échoué. Réessayez plus tard.');
-const reauthRequired = () => failure('REFRACT_REAUTH_REQUIRED', 'Refract refuse le jeton de rafraîchissement : autorisez de nouveau l’application.');
+const unavailable = () => failure('REFRACT_TOKEN_UNAVAILABLE', 'Renewing the Refract token failed.');
+const reauthRequired = () => failure('REFRACT_REAUTH_REQUIRED', 'Refract rejected the refresh token.');
 
 function createStateStore(dir, clientId, initialRefreshToken) {
   const file = join(dir, 'refract-oauth.json');
@@ -54,7 +63,7 @@ function createStateStore(dir, clientId, initialRefreshToken) {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     if (process.platform !== 'win32' && (statSync(dir).mode & 0o077) !== 0) throw new Error();
   } catch {
-    throw stateError(`REFRACT_OAUTH_STATE_DIR (${dir}) doit être un dossier accessible à son seul propriétaire (0700).`);
+    throw stateError(t(`REFRACT_OAUTH_STATE_DIR (${dir}) must be a directory that only its owner can access (0700).`, `REFRACT_OAUTH_STATE_DIR (${dir}) doit être un dossier accessible à son seul propriétaire (0700).`));
   }
 
   return {
@@ -70,7 +79,7 @@ function createStateStore(dir, clientId, initialRefreshToken) {
         return refreshToken;
       } catch (error) {
         if (error.code === 'ENOENT') return;
-        throw stateError(`État OAuth illisible (${file}). Il est chiffré avec la valeur initiale de REFRACT_OAUTH_REFRESH_TOKEN et lié à REFRACT_OAUTH_CLIENT_ID. Restaurez ces valeurs, ou supprimez ce fichier après une nouvelle autorisation.`);
+        throw stateError(t(`Unreadable OAuth state (${file}). It is encrypted with the initial value of REFRACT_OAUTH_REFRESH_TOKEN and bound to REFRACT_OAUTH_CLIENT_ID. Restore those values, or delete this file after a new authorization.`, `État OAuth illisible (${file}). Il est chiffré avec la valeur initiale de REFRACT_OAUTH_REFRESH_TOKEN et lié à REFRACT_OAUTH_CLIENT_ID. Restaurez ces valeurs, ou supprimez ce fichier après une nouvelle autorisation.`));
       }
     },
     write(refreshToken) {
@@ -95,7 +104,7 @@ function createStateStore(dir, clientId, initialRefreshToken) {
         }
       } catch {
         rmSync(temp, { force: true });
-        throw stateError(`Impossible d’enregistrer l’état OAuth dans ${dir}.`);
+        throw stateError(t(`Cannot save the OAuth state in ${dir}.`, `Impossible d’enregistrer l’état OAuth dans ${dir}.`));
       }
     },
     // Fail closed: a lock stranded by a crash must be removed by the operator.
@@ -108,7 +117,7 @@ function createStateStore(dir, clientId, initialRefreshToken) {
         } catch (error) {
           // Windows reports EPERM while another process is removing the directory.
           if (!['EEXIST', 'EPERM'].includes(error.code) || performance.now() >= deadline) {
-            throw stateError(`Verrou OAuth indisponible (${lock}). Supprimez ce dossier s’il ne reste aucun serveur qui l’utilise.`);
+            throw stateError(t(`OAuth lock unavailable (${lock}). Delete this directory if no server still uses it.`, `Verrou OAuth indisponible (${lock}). Supprimez ce dossier s’il ne reste aucun serveur qui l’utilise.`));
           }
           await delay(LOCK_POLL_MS);
         }
@@ -151,10 +160,10 @@ function oauthCredentials(env, { fetchImpl = (...args) => globalThis.fetch(...ar
     REFRACT_OAUTH_STATE_DIR: dir, MCP_HTTP_TOKEN: httpToken,
   } = env;
   const clientSecret = env.REFRACT_OAUTH_CLIENT_SECRET?.trim() ? env.REFRACT_OAUTH_CLIENT_SECRET : undefined;
-  if (!VISIBLE_ASCII.test(clientId ?? '')) throw new Error('REFRACT_OAUTH_CLIENT_ID est requis (caractères ASCII visibles).');
-  if (!VISIBLE_ASCII.test(initialRefreshToken ?? '')) throw new Error('REFRACT_OAUTH_REFRESH_TOKEN est requis (caractères ASCII visibles).');
-  if (clientSecret !== undefined && !VISIBLE_ASCII.test(clientSecret)) throw new Error('REFRACT_OAUTH_CLIENT_SECRET doit contenir des caractères ASCII visibles.');
-  if (!dir || !isAbsolute(dir)) throw new Error('REFRACT_OAUTH_STATE_DIR est requis et doit être un chemin absolu.');
+  if (!VISIBLE_ASCII.test(clientId ?? '')) throw new Error(t('REFRACT_OAUTH_CLIENT_ID is required (visible ASCII characters).', 'REFRACT_OAUTH_CLIENT_ID est requis (caractères ASCII visibles).'));
+  if (!VISIBLE_ASCII.test(initialRefreshToken ?? '')) throw new Error(t('REFRACT_OAUTH_REFRESH_TOKEN is required (visible ASCII characters).', 'REFRACT_OAUTH_REFRESH_TOKEN est requis (caractères ASCII visibles).'));
+  if (clientSecret !== undefined && !VISIBLE_ASCII.test(clientSecret)) throw new Error(t('REFRACT_OAUTH_CLIENT_SECRET must hold visible ASCII characters.', 'REFRACT_OAUTH_CLIENT_SECRET doit contenir des caractères ASCII visibles.'));
+  if (!dir || !isAbsolute(dir)) throw new Error(t('REFRACT_OAUTH_STATE_DIR is required and must be an absolute path.', 'REFRACT_OAUTH_STATE_DIR est requis et doit être un chemin absolu.'));
 
   const store = createStateStore(dir, clientId, initialRefreshToken);
   let refreshToken = store.read() ?? initialRefreshToken;

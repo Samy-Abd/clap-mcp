@@ -59,7 +59,7 @@ Redémarrez le client et demandez-lui d’afficher votre bibliothèque. Le [guid
 
 Les actions sensibles demandent votre accord dans un formulaire qui affiche l’œuvre ou la liste visée. Il faut un client MCP qui gère les formulaires. Voir [les approbations](outils/commun.md#approbations).
 
-Le serveur parle français : descriptions des outils, formulaires, messages d’erreur et aide en ligne de commande. Les codes et les noms de champs sont en anglais.
+Le serveur répond en anglais par défaut. Réglez [`MCP_LANGUAGE=fr`](configuration.md#langue) pour avoir en français les descriptions d’outils, les formulaires, les messages d’erreur et l’aide en ligne de commande. Les codes et les noms de champs ne changent jamais.
 
 ## Outils
 

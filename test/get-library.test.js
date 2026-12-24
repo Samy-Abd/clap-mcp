@@ -35,7 +35,7 @@ test("get_library validates its input and handles an empty library over stdio", 
   ]) {
     const result = await getLibrary(client, args);
     assert.equal(result.isError, true, JSON.stringify(args));
-    if (args.sort_order === "desc") assert.match(result.content[0].text, /sort_order requiert sort_by/);
+    if (args.sort_order === "desc") assert.match(result.content[0].text, /sort_order requires sort_by/);
   }
   assert.deepEqual(libraryData(await getLibrary(client)), []);
 });

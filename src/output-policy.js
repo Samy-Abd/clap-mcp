@@ -6,7 +6,7 @@ import { RefractError } from './refract-client.js';
 
 const fields = new Set(['data', 'id', 'ids', 'refract', 'type', 'title', 'status', 'value', 'target', 'movie', 'show', 'episode', 'season', 'number', 'watched_at', 'local', 'next_cursor', 'has_more', 'cursor', 'visibility', 'name', 'items']);
 function invalidResponse(field) {
-  return refractErrorResponse(new RefractError('Réponse MCP invalide.', { code: 'INVALID_RESPONSE', auditField: field }));
+  return refractErrorResponse(new RefractError('Invalid MCP response.', { code: 'INVALID_RESPONSE', auditField: field }));
 }
 function issueField(error) {
   const path = error?.issues?.[0]?.path;

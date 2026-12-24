@@ -1,4 +1,5 @@
 import * as z from 'zod/v4';
+import { t } from './language.js';
 import { RefractError } from './refract-client.js';
 import { refractErrorResponse } from './tool-response.js';
 
@@ -30,7 +31,7 @@ export function registerGetStats(server, client) {
   server.registerTool(
     'get_stats',
     {
-      description: 'Consulte les statistiques Refract du profil pour les films, séries et animes (scope history:read).',
+      description: t('Reads the profile’s Refract statistics for movies, shows and anime (scope history:read).', 'Consulte les statistiques Refract du profil pour les films, séries et animes (scope history:read).'),
       inputSchema: z.strictObject({}),
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },

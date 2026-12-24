@@ -40,7 +40,7 @@ test("set_status publishes a strict input schema and rejects invalid arguments b
     const tool = tools.find(({ name }) => name === "set_status");
     assert.ok(tool);
     assert.match(tool.description, /library:write/);
-    assert.match(tool.description, /completed.*premier visionnage/);
+    assert.match(tool.description, /completed.*first watch/);
     assert.deepEqual(tool.annotations, {
       readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true,
     });
@@ -76,8 +76,8 @@ test("set_status creates and updates library entries over stdio and retries a ra
     const client = await connect(t, "set-status", {
       options: { capabilities: { elicitation: { form: {} } } },
       onElicit({ params }) {
-        assert.match(params.message, /ID m_a.*statut completed/);
-        assert.match(params.message, /premier visionnage/);
+        assert.match(params.message, /ID m_a.*status completed/);
+        assert.match(params.message, /first watch/);
         return { action: 'accept', content: { confirm: true } };
       },
     });

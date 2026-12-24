@@ -42,9 +42,12 @@ function tokenServer(options = {}) {
 
 test('static and OAuth modes are exclusive and validated', t => {
   assert.equal(loadRefractCredentials({ REFRACT_TOKEN: 'rfk_synthetic' }).token, 'rfk_synthetic');
-  assert.throws(() => loadRefractCredentials({}), /REFRACT_TOKEN doit être défini/);
+  assert.throws(() => loadRefractCredentials({}), /REFRACT_TOKEN must be set/);
+  for (const token of ['faux jeton', '"faux"\n', 'fauxjetoné']) {
+    assert.throws(() => loadRefractCredentials({ REFRACT_TOKEN: token }), error => /REFRACT_TOKEN holds a space/.test(error.message) && !error.message.includes(token));
+  }
   assert.throws(() => loadRefractCredentials({ REFRACT_TOKEN: 'rfk_synthetic', REFRACT_OAUTH_CLIENT_ID: 'a' }),
-    error => /ambiguë/.test(error.message) && !error.message.includes('rfk_synthetic'));
+    error => /Ambiguous/.test(error.message) && !error.message.includes('rfk_synthetic'));
   const env = environment(t);
   for (const [name, value] of [['REFRACT_OAUTH_CLIENT_ID', ''], ['REFRACT_OAUTH_REFRESH_TOKEN', ''],
     ['REFRACT_OAUTH_STATE_DIR', 'relative/dir'], ['REFRACT_OAUTH_STATE_DIR', ''], ['REFRACT_OAUTH_CLIENT_SECRET', 'with space']]) {
@@ -95,10 +98,10 @@ test('unreadable state blocks instead of replaying the initial token', async t =
   await running.accessToken();
   const file = join(env.REFRACT_OAUTH_STATE_DIR, 'refract-oauth.json');
   for (const change of [{ REFRACT_OAUTH_REFRESH_TOKEN: 'another-initial-token' }, { REFRACT_OAUTH_CLIENT_ID: 'client-b' }]) {
-    assert.throws(() => loadRefractCredentials({ ...env, ...change }), /État OAuth illisible/);
+    assert.throws(() => loadRefractCredentials({ ...env, ...change }), /Unreadable OAuth state/);
   }
   writeFileSync(file, '{"iv":"broken"');
-  assert.throws(() => loadRefractCredentials(env), error => /État OAuth illisible/.test(error.message) && !error.message.includes(initial));
+  assert.throws(() => loadRefractCredentials(env), error => /Unreadable OAuth state/.test(error.message) && !error.message.includes(initial));
   await assert.rejects(running.accessToken(), { code: 'REFRACT_CREDENTIALS_STATE' });
 });
 
@@ -260,7 +263,7 @@ test('both entry points refuse an ambiguous configuration', async t => {
   const env = { ...process.env, ...environment(t), REFRACT_TOKEN: 'rfk_synthetic', MCP_HTTP_TOKEN: 'h'.repeat(40), PORT: '0' };
   for (const entry of ['src/index.js', 'src/http.js']) {
     await assert.rejects(promisify(execFile)(process.execPath, [entry], { cwd: root, env, timeout: 30000 }),
-      error => /ambiguë/.test(error.stderr) && !error.stderr.includes('rfk_synthetic') && !error.stderr.includes(initial));
+      error => /Ambiguous/.test(error.stderr) && !error.stderr.includes('rfk_synthetic') && !error.stderr.includes(initial));
   }
 });
 
@@ -269,7 +272,7 @@ test('http: MCP_HTTP_TOKEN must differ from every Refract secret', async t => {
   const env = { ...process.env, ...environment(t, { REFRACT_OAUTH_CLIENT_SECRET: secret }), MCP_HTTP_TOKEN: secret, PORT: '0' };
   delete env.REFRACT_TOKEN;
   await assert.rejects(promisify(execFile)(process.execPath, ['src/http.js'], { cwd: root, env, timeout: 30000 }),
-    error => /MCP_HTTP_TOKEN doit être distinct/.test(error.stderr) && !error.stderr.includes(secret));
+    error => /MCP_HTTP_TOKEN must differ/.test(error.stderr) && !error.stderr.includes(secret));
 });
 
 test('shutdown waits for the renewal in flight, even abandoned by its caller, and starts no other', async t => {

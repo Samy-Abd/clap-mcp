@@ -57,7 +57,7 @@ Restart the client and ask it to show your library. The [getting started guide](
 
 Sensitive actions ask for your approval in a form that shows the title or list concerned. This needs an MCP client that supports forms. See [approvals](docs/tools/common.md#approvals).
 
-The server speaks French: tool descriptions, forms, error messages and command-line help. Codes and field names are in English.
+The server answers in English by default. Set [`MCP_LANGUAGE=fr`](docs/configuration.md#language) for French tool descriptions, forms, error messages and command-line help. Codes and field names never change.
 
 ## Tools
 

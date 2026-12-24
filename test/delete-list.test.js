@@ -27,9 +27,9 @@ function read(result, error = false) {
 
 function assertForm(params, id) {
   assert.equal(params.mode, 'form');
-  assert.match(params.message, /^(Liste :|Nom de liste non vérifié)/);
+  assert.match(params.message, /^(List:|List name not verified)/);
   assert.ok(params.message.includes(`ID ${id}. `), params.message);
-  assert.match(params.message, /toutes ses entrées seront supprimées.*Confirmez-vous/);
+  assert.match(params.message, /all its items will be deleted.*Do you confirm/);
   assert.ok(!params.requestedSchema.required?.includes("confirm"));
   assert.equal(params.requestedSchema.properties.confirm.type, 'boolean');
   assert.equal(params.requestedSchema.properties.confirm.default, undefined);
@@ -58,7 +58,7 @@ async function checkpoint(client) {
 test('delete_list validates IDs and requires an elicitation-capable stdio client', { timeout }, async (t) => {
   const client = await connect(t, 'delete-list-validation');
   const tool = (await client.listTools()).tools.find(({ name }) => name === 'delete_list');
-  assert.match(tool.description, /lists:write.*formulaire MCP/);
+  assert.match(tool.description, /lists:write.*MCP form/);
   assert.equal(tool.annotations.destructiveHint, true);
   assert.equal(tool.inputSchema.additionalProperties, false);
   assert.deepEqual(Object.keys(tool.inputSchema.properties), ['id']);
@@ -79,8 +79,8 @@ test('delete_list validates IDs and requires an elicitation-capable stdio client
 
 test('delete_list requires explicit stdio consent, handles empty 204 and preserves Refract errors', { timeout }, async (t) => {
   const prompts = [
-    ['list_weekend', /^Liste : "Week-end" \(3 entrée\(s\)\)/, { action: 'decline' }],
-    ['retry', /^Liste : "À voir" \(0 entrée\(s\)\)/, acceptance],
+    ['list_weekend', /^List: "Week-end" \(3 item\(s\)\)/, { action: 'decline' }],
+    ['retry', /^List: "À voir" \(0 item\(s\)\)/, acceptance],
     ['absent', undefined, acceptance],
     ['scope', undefined, acceptance],
     ['wrong', undefined, acceptance],
@@ -91,7 +91,7 @@ test('delete_list requires explicit stdio consent, handles empty 204 and preserv
       const [id, metadata, response] = prompts.shift();
       assertForm(params, id);
       if (metadata) assert.match(params.message, metadata);
-      else assert.match(params.message, /^Nom de liste non vérifié/);
+      else assert.match(params.message, /^List name not verified/);
       return response;
     },
   });
@@ -133,12 +133,12 @@ test('delete_list binds approval to the exact list, consumes denials and permits
 test('delete_list previews only bounded, validated metadata for the exact ID', { timeout }, async (t) => {
   const client = await connect(t, 'delete-list-metadata', { options: modern });
   const named = await preview(client, 'list_weekend');
-  assert.ok(named.message.includes(`Liste : "Week-end Suite ${'a'.repeat(105)}…" (3 entrée(s))`), named.message);
+  assert.ok(named.message.includes(`List: "Week-end Suite ${'a'.repeat(105)}…" (3 item(s))`), named.message);
   assert.doesNotMatch(named.message, /[\p{Cc}\p{Cf}]|Autre/u);
 
   for (const id of ['five_pages', 'duplicate', 'malformed', 'cycle', 'unavailable', 'secret']) {
     const { message } = await preview(client, id);
-    assert.match(message, id === 'unavailable' ? /^Nom de liste non vérifié \(le jeton n’a pas le scope lists:read\)/ : /^Nom de liste non vérifié/);
+    assert.match(message, id === 'unavailable' ? /^List name not verified \(the token lacks the lists:read scope\)/ : /^List name not verified/);
   }
   await checkpoint(client);
 });

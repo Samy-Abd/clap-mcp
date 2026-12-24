@@ -29,6 +29,7 @@ Il faut Node.js 20 ou plus récent. Un compte Refract n’est pas nécessaire : 
 - Ne changez un test que si le comportement voulu change. Testez les nouveaux comportements et leurs échecs.
 - Dans un test, attendez une condition avec une durée limite. Ne comptez pas sur un court délai fixe.
 - Mettez à jour ensemble les pages anglaises et françaises. L’anglais est la version principale.
+- Écrivez chaque texte affiché sous la forme `t('English', 'Français')`, avec `src/language.js`. `test/language.test.js` le vérifie.
 - Ajoutez une ligne aux [changements](changements.md) pour tout ce qu’un utilisateur peut remarquer.
 
 L’[architecture](architecture.md) explique le code et la façon d’ajouter un outil.

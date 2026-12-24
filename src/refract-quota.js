@@ -24,7 +24,7 @@ export function createQuotaLimiter({ limit, windowMs = 60_000 }) {
 
   function assertFits(waitMs, remainingMs) {
     if (remainingMs && waitMs > remainingMs()) {
-      throw new RefractError('Le quota de requêtes Refract impose une attente trop longue.', {
+      throw new RefractError('The Refract request quota requires too long a wait.', {
         code: 'MCP_UPSTREAM_QUOTA', retryAfterSeconds: Math.ceil(waitMs / 1000),
       });
     }

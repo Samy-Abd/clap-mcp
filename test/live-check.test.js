@@ -36,9 +36,9 @@ test("live check reports every read tool as OK without printing personal data or
   for (const name of ["get_library", "get_library_entry", "search_library", "get_history", "get_ratings", "get_up_next", "get_watchlist", "get_stats", "get_analytics", "get_calendar", "get_lists", "get_list_items", "export_data"]) {
     assert.match(lineFor(lines, name), /^OK /, name);
   }
-  assert.match(lineFor(lines, "get_changes (tête)"), /^OK /);
+  assert.match(lineFor(lines, "get_changes (head)"), /^OK /);
   assert.match(lineFor(lines, "get_changes (page)"), /^OK /);
-  assert.match(lines.at(-1), /^Total : 15 OK, 0 IGNORÉ, 0 ÉCHEC \(\d+\.\d s\)\.$/);
+  assert.match(lines.at(-1), /^Total: 15 OK, 0 SKIPPED, 0 FAILED \(\d+\.\d s\)\.$/);
   for (const secret of secrets) assert.ok(!output.includes(secret), "la sortie contient une valeur sensible");
 
   assert.ok(requests.length > 0);
@@ -51,10 +51,10 @@ test("live check ignores entry tools when the library is empty and still exits 0
   const { code, lines } = await check(t, "live-empty");
 
   assert.equal(code, 0);
-  assert.equal(lineFor(lines, "get_library_entry"), "IGNORÉ  get_library_entry  bibliothèque vide, rien à lire");
-  assert.equal(lineFor(lines, "search_library"), "IGNORÉ  search_library     bibliothèque vide, rien à lire");
-  assert.match(lineFor(lines, "get_library"), /^OK .*0 élément\(s\)/);
-  assert.match(lines.at(-1), /^Total : 13 OK, 2 IGNORÉ, 0 ÉCHEC/);
+  assert.equal(lineFor(lines, "get_library_entry"), "SKIPPED get_library_entry  empty library, nothing to read");
+  assert.equal(lineFor(lines, "search_library"), "SKIPPED search_library     empty library, nothing to read");
+  assert.match(lineFor(lines, "get_library"), /^OK .*0 item\(s\)/);
+  assert.match(lines.at(-1), /^Total: 13 OK, 2 SKIPPED, 0 FAILED/);
 });
 
 test("live check reports a missing scope with its code, request id and the scope to add", { timeout: 60000 }, async (t) => {
@@ -62,12 +62,12 @@ test("live check reports a missing scope with its code, request id and the scope
 
   assert.equal(code, 1);
   const failure = lineFor(lines, "get_library");
-  assert.match(failure, /^ÉCHEC /);
+  assert.match(failure, /^FAILED /);
   assert.match(failure, /INSUFFICIENT_SCOPE/);
   assert.match(failure, /request_id fake\/scope-library/);
-  assert.match(failure, /scope à ajouter : library:read/);
-  assert.match(lineFor(lines, "get_library_entry"), /^IGNORÉ .*get_library a échoué, rien à lire$/);
-  assert.match(lines.at(-1), /^Total : 11 OK, 2 IGNORÉ, 2 ÉCHEC/);
+  assert.match(failure, /scope to add: library:read/);
+  assert.match(lineFor(lines, "get_library_entry"), /^SKIPPED .*get_library failed, nothing to read$/);
+  assert.match(lines.at(-1), /^Total: 11 OK, 2 SKIPPED, 2 FAILED/);
   assert.ok(!output.includes(token));
 });
 
@@ -76,6 +76,6 @@ test("live check stops before starting the server when REFRACT_TOKEN is missing"
 
   assert.equal(code, 1);
   assert.equal(lines.length, 1);
-  assert.match(lines[0], /REFRACT_TOKEN est absent/);
+  assert.match(lines[0], /REFRACT_TOKEN is missing/);
   assert.equal(requests.length, 0);
 });

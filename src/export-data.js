@@ -4,6 +4,7 @@ import { CURSOR_FORMAT, PAGE_LIMIT, REFRACT_ID_FORMAT, RefractError } from './re
 import { daySchema, watchedDay } from './history-dates.js';
 import { listPageSchema } from './get-lists.js';
 import { listItemPageSchema } from './get-list-items.js';
+import { t } from './language.js';
 import { refractErrorResponse } from './tool-response.js';
 import { exportRowSchemas } from './output-schemas.js';
 import { knownReadEntry } from './read-compatibility.js';
@@ -19,22 +20,28 @@ const MAX_UPSTREAM_PAGES = 20;
 
 const inputSchema = z.strictObject({
   dataset: z.enum(['library', 'watchlist', 'history', 'ratings', 'lists', 'list_items']).default('library')
-    .describe('Collection à exporter, library par défaut.'),
-  format: z.enum(['json', 'csv']).default('json').describe('Format de l’export, json par défaut.'),
+    .describe(t('Collection to export, library by default.', 'Collection à exporter, library par défaut.')),
+  format: z.enum(['json', 'csv']).default('json').describe(t('Export format, json by default.', 'Format de l’export, json par défaut.')),
   list_id: z.string().min(1).max(64).regex(REFRACT_ID_FORMAT).optional()
-    .describe('Identifiant de la liste, requis uniquement pour list_items.'),
+    .describe(t('List ID, required only for list_items.', 'Identifiant de la liste, requis uniquement pour list_items.')),
   limit: z.number().int().min(1).max(MAX_LIMIT).default(DEFAULT_LIMIT)
-    .describe('Nombre maximal de lignes par page, 500 par défaut, 2000 au plus. La page peut être plus courte.'),
+    .describe(t(
+      'Maximum number of rows per page, 500 by default, 2000 at most. The page may be shorter.',
+      'Nombre maximal de lignes par page, 500 par défaut, 2000 au plus. La page peut être plus courte.',
+    )),
   cursor: z.string().min(1).max(2048).optional()
-    .describe('next_cursor de la page précédente, avec les mêmes dataset, format, list_id, from et to.'),
-  from: daySchema.optional().describe('history uniquement : premier jour inclus, au format YYYY-MM-DD.'),
-  to: daySchema.optional().describe('history uniquement : dernier jour inclus, au format YYYY-MM-DD.'),
+    .describe(t(
+      'next_cursor from the previous page, with the same dataset, format, list_id, from, and to.',
+      'next_cursor de la page précédente, avec les mêmes dataset, format, list_id, from et to.',
+    )),
+  from: daySchema.optional().describe(t('history only: first day included, in YYYY-MM-DD format.', 'history uniquement : premier jour inclus, au format YYYY-MM-DD.')),
+  to: daySchema.optional().describe(t('history only: last day included, in YYYY-MM-DD format.', 'history uniquement : dernier jour inclus, au format YYYY-MM-DD.')),
 }).refine(({ dataset, list_id }) => (dataset === 'list_items') === (list_id !== undefined), {
-  path: ['list_id'], message: 'list_id est requis uniquement pour list_items.',
+  path: ['list_id'], message: t('list_id is required only for list_items.', 'list_id est requis uniquement pour list_items.'),
 }).refine(({ dataset, from, to }) => dataset === 'history' || (from === undefined && to === undefined), {
-  path: ['from'], message: 'from et to sont réservés à dataset=history.',
+  path: ['from'], message: t('from and to are reserved for dataset=history.', 'from et to sont réservés à dataset=history.'),
 }).refine(({ from, to }) => from === undefined || to === undefined || from <= to, {
-  path: ['to'], message: 'to doit être postérieur ou égal à from.',
+  path: ['to'], message: t('to must be on or after from.', 'to doit être postérieur ou égal à from.'),
 });
 
 const library = [
@@ -78,7 +85,7 @@ async function fetchPage(client, dataset, listId, collection, cursor, signal) {
   switch (dataset) {
     case 'library': {
       const page = await client.libraryPage(options);
-      if (client.containsCredential(JSON.stringify(page.data))) throw invalidResponse('Page Refract invalide.');
+      if (client.containsCredential(JSON.stringify(page.data))) throw invalidResponse('Invalid Refract page.');
       return page;
     }
     case 'watchlist': return client.watchlistPage(options);
@@ -94,7 +101,7 @@ async function fetchPage(client, dataset, listId, collection, cursor, signal) {
       const isLists = dataset === 'lists';
       const raw = isLists ? await client.lists(options) : await client.listItems(listId, options);
       const parsed = (isLists ? listPageSchema : listItemPageSchema).safeParse(raw);
-      if (!parsed.success) throw invalidResponse('Page de liste Refract invalide.');
+      if (!parsed.success) throw invalidResponse('Invalid Refract list page.');
       return parsed.data;
     }
   }
@@ -119,7 +126,7 @@ function encodeCursor({ collection, cursor, offset }, args) {
 }
 
 function decodeCursor(value, args) {
-  const invalid = () => new RefractError('Curseur d’export invalide.', { code: 'INVALID_CURSOR' });
+  const invalid = () => new RefractError('Invalid export cursor.', { code: 'INVALID_CURSOR' });
   const [body, check, extra] = value.split('.');
   if (extra !== undefined || !/^[A-Za-z0-9_-]+$/.test(body) || check !== fingerprint(body, args)) throw invalid();
   let decoded;
@@ -142,7 +149,7 @@ function includeEntry(dataset, entry) {
   if (dataset === 'ratings') {
     if (!['movie', 'show', 'episode'].includes(entry?.target)) return false;
     if (!Number.isInteger(entry.value) || entry.value < 1 || entry.value > 10) {
-      throw new RefractError('Valeur de note Refract invalide.', { code: 'INVALID_RESPONSE' });
+      throw new RefractError('Invalid Refract rating value.', { code: 'INVALID_RESPONSE' });
     }
   }
   return true;
@@ -174,7 +181,7 @@ async function readPage(client, args, signal, maxBytes) {
     const page = await fetchPage(client, dataset, list_id, collection, upstream, signal);
     const nextKey = `${collection}:${page.next_cursor}`;
     if (page.next_cursor !== null && (page.next_cursor === upstream || seen.has(nextKey))) {
-      throw invalidResponse('Curseur Refract répété.');
+      throw invalidResponse('Repeated Refract cursor.');
     }
     seen.add(nextKey);
     let following = null;
@@ -185,7 +192,7 @@ async function readPage(client, args, signal, maxBytes) {
       const entry = page.data[index];
       if (entry === null || !includeEntry(dataset, entry) || !inPeriod(entry, from, to)) continue;
       const parsed = exportRowSchemas[dataset].safeParse(entry);
-      if (!parsed.success) throw invalidResponse('Ligne Refract invalide.');
+      if (!parsed.success) throw invalidResponse('Invalid Refract row.');
       const row = format === 'json' ? JSON.stringify(parsed.data)
         : fields.map((field) => csvCell(parsed.data[field])).join(',');
       const size = 2 * escapedBytes(separator + row);
@@ -209,7 +216,10 @@ export function registerExportData(server, client, resultLimit = Infinity) {
   // Une marge de 10 % évite qu’une page atteigne MCP_MAX_RESULT_BYTES.
   const maxBytes = Math.min(MAX_RESULT_BYTES, resultLimit * 0.9);
   server.registerTool('export_data', {
-    description: 'Exporte les données Refract en JSON ou CSV, par pages : tant que has_more est vrai, rappeler avec cursor=next_cursor et les mêmes arguments, même si la page est vide (scopes library:read, history:read, ratings:read ou lists:read selon le jeu).',
+    description: t(
+      'Exports Refract data as JSON or CSV, in pages: while has_more is true, call again with cursor=next_cursor and the same arguments, even if the page is empty (library:read, history:read, ratings:read, or lists:read scopes depending on the dataset).',
+      'Exporte les données Refract en JSON ou CSV, par pages : tant que has_more est vrai, rappeler avec cursor=next_cursor et les mêmes arguments, même si la page est vide (scopes library:read, history:read, ratings:read ou lists:read selon le jeu).',
+    ),
     inputSchema, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   }, async (args, { signal }) => {
     const { dataset, format } = args;

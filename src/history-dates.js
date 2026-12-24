@@ -11,7 +11,7 @@ export function watchedDay(watchedAt) {
   if (watchedAt === null) return null;
   const parsed = calendarFactSchema.safeParse(watchedAt);
   if (!parsed.success) {
-    throw new RefractError('Date de visionnage Refract invalide.', { code: 'INVALID_RESPONSE' });
+    throw new RefractError('Refract returned an invalid watch date.', { code: 'INVALID_RESPONSE' });
   }
   return parsed.data.local.slice(0, 10);
 }

@@ -32,9 +32,9 @@ function readResult(result, isError = false) {
 
 function assertForm(params, workId) {
   assert.equal(params.mode, 'form');
-  assert.match(params.message, /^Titre (Refract :|non vérifié)/);
-  assert.ok(params.message.includes(`ID ${workId}. Retrait de la bibliothèque`), params.message);
-  assert.match(params.message, /irréversible.*statut.*visionnages.*épisodes.*séances.*note.*critique.*Confirmez-vous/);
+  assert.match(params.message, /^(Refract title:|Title not verified)/);
+  assert.ok(params.message.includes(`ID ${workId}. Removal from the library`), params.message);
+  assert.match(params.message, /irreversibly.*status.*watches.*episodes.*plays.*rating.*review.*Do you confirm/);
   assert.doesNotMatch(params.message, /[\p{Cc}\p{Cf}]/u);
   assert.ok(!params.requestedSchema.required?.includes("confirm"));
   assert.equal(params.requestedSchema.properties.confirm.type, 'boolean');
@@ -85,7 +85,7 @@ test('remove_from_library conserve et revalide son observation après redémarra
 test('remove_from_library validates its id-only schema and requires an elicitation-capable stdio client', { timeout }, async (t) => {
   const client = await connect(t, 'remove-from-library-validation');
   const tool = (await client.listTools()).tools.find(({ name }) => name === 'remove_from_library');
-  assert.match(tool.description, /library:write.*history:write.*ratings:write.*formulaire MCP/);
+  assert.match(tool.description, /library:write.*history:write.*ratings:write.*MCP form/);
   assert.deepEqual(tool.annotations, {
     readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true,
   });
@@ -120,8 +120,8 @@ test('remove_from_library previews bounded details, honors Retry-After and accep
     onElicit({ params }) {
       const [workId, answer] = prompts.shift();
       assertForm(params, workId);
-      if (workId === id) assert.ok(params.message.includes(`Titre Refract : "Le Film  ${'A'.repeat(111)}…" (film, 2022)`), params.message);
-      else assert.match(params.message, /actuellement absente de la bibliothèque/);
+      if (workId === id) assert.ok(params.message.includes(`Refract title: "Le Film  ${'A'.repeat(111)}…" (movie, 2022)`), params.message);
+      else assert.match(params.message, /not currently in the Refract library/);
       return answer;
     },
   });
@@ -163,7 +163,7 @@ test('remove_from_library blocks stale observations at approval and after the re
     const requestState = await preview(client, workId);
     const result = readResult(await resume(client, workId, requestState), true);
     assert.equal(result.code, 'STALE_LIBRARY_ENTRY');
-    assert.match(result.message, /nouvel aperçu.*nouvelle approbation/);
+    assert.match(result.message, /new preview.*new approval/);
     assert.equal(readResult(await resume(client, workId, requestState), true).code, 'INVALID_CONFIRMATION');
   }
   await verifyFetches(client);

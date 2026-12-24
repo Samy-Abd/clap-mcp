@@ -12,7 +12,7 @@ const codes = [
   'IDEMPOTENCY_CAPACITY_REACHED', 'OPERATION_IN_PROGRESS', 'WRITE_OUTCOME_UNCERTAIN', 'MCP_RATE_LIMITED',
   'MCP_CONCURRENCY_LIMIT', 'MCP_TIME_BUDGET_EXCEEDED', 'MCP_REQUEST_BUDGET_EXCEEDED', 'MCP_RESPONSE_TOO_LARGE',
   'MCP_UPSTREAM_BYTES_EXCEEDED', 'MCP_RESULT_TOO_LARGE', 'MCP_UPSTREAM_QUOTA', 'MCP_PRECONDITION_CHANGED',
-  'MCP_ACCESS_DENIED', 'REFRACT_REAUTH_REQUIRED', 'REFRACT_TOKEN_UNAVAILABLE', 'REFRACT_CREDENTIALS_STATE',
+  'MCP_ACCESS_DENIED', 'APPROVAL_STORAGE_UNAVAILABLE', 'REFRACT_REAUTH_REQUIRED', 'REFRACT_TOKEN_UNAVAILABLE', 'REFRACT_CREDENTIALS_STATE',
 ];
 const unknown = errorMessage({ code: 'SOMETHING_NEW' });
 
@@ -44,15 +44,15 @@ test('les détails de conflit autorisés précisent le message', () => {
 test('une écriture incertaine demande de vérifier avant de relancer', () => {
   for (const code of ['NETWORK_ERROR', 'UNAVAILABLE', 'WRITE_OUTCOME_UNCERTAIN', 'SOMETHING_NEW']) {
     const { message } = refractErrorResponse(new RefractError('x', { code, uncertain: true })).structuredContent;
-    assert.match(message, /vérifiez l’état .*avant de relancer/i, code);
+    assert.match(message, /check the state .*before trying again/i, code);
   }
   const late = markUncertain(projectError({ code: 'INVALID_RESPONSE' }));
   assert.equal(late.uncertain, true);
-  assert.match(late.message, /avant de relancer/);
+  assert.match(late.message, /before trying again/);
   assert.equal(markUncertain(projectError({ code: 'INVALID_RESPONSE', message: 'local' })).message, 'local');
 });
 
 test('un message local reste prioritaire et le volume conseille la pagination', () => {
   assert.equal(projectError({ code: 'INVALID_CONFIRMATION', message: 'Accord refusé.' }).message, 'Accord refusé.');
-  assert.match(errorMessage({ code: 'MCP_RESULT_TOO_LARGE' }), /limit et cursor.*période/);
+  assert.match(errorMessage({ code: 'MCP_RESULT_TOO_LARGE' }), /limit and cursor.*period/);
 });

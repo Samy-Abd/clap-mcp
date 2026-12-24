@@ -183,7 +183,7 @@ test('export_data refuse un curseur altéré ou réutilisé avec d’autres argu
   ]) {
     const result = await call(client, bad);
     assert.equal(result.structuredContent.code, 'INVALID_CURSOR', JSON.stringify(bad));
-    assert.match(result.structuredContent.message, /Curseur/);
+    assert.match(result.structuredContent.message, /cursor/i);
   }
   // limit ne fait pas partie des filtres.
   assert.ok(!(await call(client, { ...args, limit: 20, cursor })).isError);
