@@ -1,9 +1,10 @@
 /REFRACT-API.md
 /refract-mcp-mvp.md
 /AGENTS.md
-/SUIVI-IMPLEMENTATIONS.md
-/refract-openapi.json
 /node_modules/
+/tmp/
+/.agents/
+/REPRISE-GARDE-FOUS-MCP.md
 .env
 .env.*
 

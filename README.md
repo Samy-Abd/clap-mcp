@@ -10,6 +10,8 @@ Node.js 20 ou plus récent est requis.
 npm ci
 ```
 
+La CI GitHub Actions vérifie Node.js 20, 22 et 24 sur Linux et Windows. Elle utilise `npm ci`, puis `npm run lint` et `npm test`. `scripts/run-tests.js` découvre automatiquement les fichiers directs `test/*.test.js` et garde au plus deux fichiers de test en parallèle ; les modules sous `test/fixtures` ne sont pas découverts. `npm run lint` vérifie la syntaxe des modules JavaScript sous `src/`, `test/` et `scripts/`, et interdit `debugger` et `console.log` dans `src/` afin de préserver le transport MCP stdio.
+
 Pour les deux transports, définissez `REFRACT_TOKEN` dans l’environnement du serveur avec une clé personnelle ou un jeton OAuth Refract. Les outils de consultation de la bibliothèque, dont `get_watchlist`, utilisent `library:read`. Ajoutez `lists:write` pour `create_list`, `update_list`, `modify_list_items`, `reorder_list` et `delete_list`, `lists:read` pour `get_lists` et `get_list_items`, `ratings:read` pour `get_library_entry` et `get_ratings`, `history:read` pour `get_history`, `get_up_next`, `get_stats` et `get_analytics`, `history:write` pour `log_watch` et `remove_watch`, `ratings:write` pour `set_rating` et `remove_rating` et `library:write` pour `set_status` et `set_watchlist`. Pour confirmer une suppression avec `remove_from_library`, il faut les trois scopes `library:write`, `history:write` et `ratings:write`. Gardez les jetons hors du dépôt et des journaux. [Authentification Refract](https://getrefract.app/developers/authentication)
 
 ### Autorisations MCP
