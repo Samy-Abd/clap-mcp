@@ -28,7 +28,7 @@ export function createPendingConfirmations(storage) {
 
 // The lock is deliberately fail-closed, including after a crash. An administrator
 // can remove a stranded lock after ensuring no server still uses the directory.
-function createFileConfirmations({ dir, secret, key }) {
+function createFileTransaction({ dir, secret, key }, initial, validate) {
   if (!isAbsolute(dir) || !secret) throw new Error('MCP_APPROVAL_STATE_DIR doit être un chemin absolu privé.');
   const mac = value => createHmac('sha256', secret).update(value).digest('hex');
   const namespace = mac(`refract-mcp-approvals-v1:${key}`);
@@ -43,20 +43,23 @@ function createFileConfirmations({ dir, secret, key }) {
       for (const name of readdirSync(dir)) {
         if (new RegExp(`^${namespace}\\.[0-9a-f-]{36}\\.tmp$`).test(name)) rmSync(join(dir, name), { force: true });
       }
-      let entries = [];
+      let state = initial();
+      let exists = false;
       try {
         const record = JSON.parse(readFileSync(file, 'utf8'));
         const expected = Buffer.from(mac(record.payload), 'hex');
         const actual = Buffer.from(record.mac, 'hex');
         if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) throw new Error();
-        entries = JSON.parse(record.payload);
-        if (!Array.isArray(entries) || entries.length > MAX_PENDING_CONFIRMATIONS) throw new Error();
+        state = JSON.parse(record.payload);
+        if (!validate(state)) throw new Error();
+        exists = true;
       } catch (error) {
         if (error.code !== 'ENOENT') throw new Error('Stockage des approbations invalide.');
       }
-      entries = entries.filter(entry => entry && Number.isSafeInteger(entry.expiresAt) && entry.expiresAt > Date.now());
-      const result = fn(entries);
-      const payload = JSON.stringify(entries);
+      const before = JSON.stringify(state);
+      const result = fn(state);
+      const payload = JSON.stringify(state);
+      if (exists && payload === before) return result;
       temp = join(dir, `${namespace}.${randomUUID()}.tmp`);
       writeFileSync(temp, JSON.stringify({ payload, mac: mac(payload) }), { flag: 'wx', mode: 0o600, flush: true });
       renameSync(temp, file);
@@ -66,9 +69,20 @@ function createFileConfirmations({ dir, secret, key }) {
       rmdirSync(lock);
     }
   }
+  return { transact, mac };
+}
+
+function createFileConfirmations(storage) {
+  const { transact, mac } = createFileTransaction(storage, () => [], entries => Array.isArray(entries) && entries.length <= MAX_PENDING_CONFIRMATIONS);
+  const active = entries => {
+    for (let i = entries.length - 1; i >= 0; i--) {
+      if (!entries[i] || !Number.isSafeInteger(entries[i].expiresAt) || entries[i].expiresAt <= Date.now()) entries.splice(i, 1);
+    }
+  };
   return {
     issue(target, snapshot) {
       return transact(entries => {
+        active(entries);
         if (entries.length >= MAX_PENDING_CONFIRMATIONS) entries.shift();
         const id = randomUUID();
         entries.push({ id, target: mac(target), snapshot, expiresAt: Date.now() + CONFIRMATION_TTL_MS });
@@ -78,10 +92,29 @@ function createFileConfirmations({ dir, secret, key }) {
     consume(id, target) {
       if (typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)) return;
       return transact(entries => {
+        active(entries);
         const index = entries.findIndex(entry => entry.id === id && entry.target === mac(target));
         if (index < 0) return;
         return entries.splice(index, 1)[0];
       });
     },
   };
+}
+
+// A separate signed namespace retains conflict guards without storing list IDs.
+export function createReorderConflictStore(storage) {
+  const initial = () => ({ epoch: randomUUID(), generation: 0, saturated: false, conflicts: {} });
+  const valid = state => state && typeof state === 'object' && !Array.isArray(state)
+    && typeof state.epoch === 'string' && /^[0-9a-f-]{36}$/.test(state.epoch)
+    && Number.isSafeInteger(state.generation) && state.generation >= 0
+    && typeof state.saturated === 'boolean' && state.conflicts && typeof state.conflicts === 'object'
+    && !Array.isArray(state.conflicts) && Object.entries(state.conflicts).length <= 256
+    && Object.entries(state.conflicts).every(([key, value]) => /^[0-9a-f]{64}$/.test(key)
+      && value && Number.isSafeInteger(value.generation) && value.generation >= 0 && typeof value.stale === 'boolean');
+  if (!storage) {
+    const state = initial();
+    return { transact: fn => fn(state), identify: id => id };
+  }
+  const { transact, mac } = createFileTransaction({ ...storage, key: 'reorder_list_conflicts' }, initial, valid);
+  return { transact, identify: id => mac(`reorder-list:${id}`) };
 }

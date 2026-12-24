@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { connect, token } from './fixtures/stdio-client.js';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { access, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 const call = (client, args, retry, options) => client.callTool({ name: 'reorder_list', arguments: args, ...retry }, options);
@@ -79,7 +79,7 @@ test('reorder_list invalide les accords précédents après un nouveau conflit',
   assert.deepEqual((await resume(client, await preview(client))).structuredContent, { data: args });
 });
 
-test('reorder_list invalide une approbation au redémarrage avec stockage durable', { timeout: 10000 }, async t => {
+test('reorder_list conserve un accord partagé après redémarrage', { timeout: 15000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'refract-reorder-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const env = { MCP_APPROVAL_STATE_DIR: dir };
@@ -87,5 +87,62 @@ test('reorder_list invalide une approbation au redémarrage avec stockage durabl
   const state = await preview(first);
   await first.close();
   const second = await connect(t, 'reorder-list-public', { options: form, env });
+  assert.deepEqual((await resume(second, state)).structuredContent, { data: args });
   assert.equal((await resume(second, state)).structuredContent.code, 'INVALID_CONFIRMATION');
+});
+
+test('la garde après conflit et son accord survivent aux redémarrages', { timeout: 15000 }, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'refract-reorder-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const env = { MCP_APPROVAL_STATE_DIR: dir };
+  const first = await connect(t, 'reorder-list-recovery', { options: form, env });
+  assert.equal((await call(first, args)).structuredContent.detail, 'stale_item_set');
+  await first.close();
+  const second = await connect(t, 'reorder-list-success', { options: form, env });
+  const state = await preview(second);
+  await second.close();
+  const third = await connect(t, 'reorder-list-success', { options: form, env });
+  assert.deepEqual((await resume(third, state)).structuredContent, { data: args });
+});
+
+test('un nouveau conflit après redémarrage invalide un ancien accord', { timeout: 15000 }, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'refract-reorder-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const env = { MCP_APPROVAL_STATE_DIR: dir };
+  const first = await connect(t, 'reorder-list-recovery', { options: form, env });
+  assert.equal((await call(first, args)).structuredContent.detail, 'stale_item_set');
+  const old = await preview(first);
+  await first.close();
+  const second = await connect(t, 'reorder-list-conflicts', { options: form, env });
+  const current = await preview(second);
+  assert.equal((await resume(second, current)).structuredContent.detail, 'stale_item_set');
+  assert.equal((await resume(second, old)).structuredContent.code, 'INVALID_CONFIRMATION');
+});
+
+test('la perte du registre invalide un accord sans écriture', { timeout: 15000 }, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'refract-reorder-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const env = { MCP_APPROVAL_STATE_DIR: dir };
+  const first = await connect(t, 'reorder-list-public', { options: form, env });
+  const state = await preview(first);
+  await first.close();
+  const files = await readdir(dir);
+  for (const file of files) {
+    const contents = await readFile(join(dir, file), 'utf8');
+    assert.ok(!contents.includes('list_weekend') && !contents.includes(token));
+    if (JSON.parse(JSON.parse(contents).payload).epoch) await rm(join(dir, file));
+  }
+  const log = join(dir, 'writes.log');
+  const second = await connect(t, 'reorder-list-public', { options: form, env: { ...env, REFRACT_TEST_WRITE_LOG: log } });
+  assert.equal((await resume(second, state)).structuredContent.code, 'INVALID_CONFIRMATION');
+  await assert.rejects(access(log), { code: 'ENOENT' });
+});
+
+test('la garde mémoire accepte un identifiant réservé comme __proto__', { timeout: 10000 }, async t => {
+  const client = await connect(t, 'reorder-list-reserved', { options: form });
+  const value = { ...args, id: '__proto__' };
+  assert.equal((await call(client, value)).structuredContent.detail, 'stale_item_set');
+  const result = await call(client, value, undefined, { allowInputRequired: true });
+  assert.equal(result.resultType, 'input_required');
+  assert.deepEqual((await resume(client, result.requestState, value)).structuredContent, { data: value });
 });

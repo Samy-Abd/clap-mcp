@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { appendFileSync } from 'node:fs';
 let calls = 0;
 let listCalls = 0;
 let itemCalls = 0;
@@ -11,14 +12,15 @@ export function reorderListFetch(input, options, scenario, token) {
   const headers = new Headers(options.headers);
   assert.equal(headers.get('authorization'), `Bearer ${token}`);
   assert.equal(options.redirect, 'error');
+  const listId = scenario === 'reorder-list-reserved' ? '__proto__' : 'list_weekend';
   if (url.pathname === '/v1/lists') {
     assert.equal(options.method, 'GET');
     assert.equal(url.searchParams.get('limit'), '200');
     listCalls++;
     const visibility = scenario === 'reorder-list-public' ? 'public' : scenario === 'reorder-list-followers' ? 'followers' : scenario === 'reorder-list-unknown' ? 'other' : scenario === 'reorder-list-retry-shared' && listCalls > 1 ? 'public' : 'private';
-    return Response.json({ data: [{ id: 'list_weekend', name: 'Week-end', description: null, visibility, is_smart: false, item_count: 2, url: null, created_at: timestamp, updated_at: timestamp }], next_cursor: null, has_more: false });
+    return Response.json({ data: [{ id: listId, name: 'Week-end', description: null, visibility, is_smart: false, item_count: 2, url: null, created_at: timestamp, updated_at: timestamp }], next_cursor: null, has_more: false });
   }
-  if (url.pathname === '/v1/lists/list_weekend/items') {
+  if (url.pathname === `/v1/lists/${listId}/items`) {
     assert.equal(url.searchParams.get('limit'), '200');
     itemCalls++;
     if (scenario === 'reorder-list-cycle') return Response.json({ data: [], next_cursor: 'same', has_more: true });
@@ -26,7 +28,8 @@ export function reorderListFetch(input, options, scenario, token) {
     const cursor = url.searchParams.get('cursor');
     return Response.json(cursor ? { data: [item('m_a')], next_cursor: null, has_more: false } : { data: [item('s_z')], next_cursor: 'next', has_more: true });
   }
-  assert.equal(url.pathname, '/v1/lists/list_weekend/order');
+  assert.equal(url.pathname, `/v1/lists/${listId}/order`);
+  if (process.env.REFRACT_TEST_WRITE_LOG) appendFileSync(process.env.REFRACT_TEST_WRITE_LOG, 'PUT\n');
   assert.equal(options.method, 'PUT');
   assert.equal(headers.get('content-type'), 'application/json');
   assert.equal(headers.get('idempotency-key'), null);
@@ -44,7 +47,7 @@ export function reorderListFetch(input, options, scenario, token) {
     assert.equal(options.body, firstBody);
     assert.ok(Date.now() - limitedAt >= 900);
   }
-  if (['reorder-list-stale', 'reorder-list-recovery', 'reorder-list-changed', 'reorder-list-cycle', 'reorder-list-conflicts'].includes(scenario) && (calls === 1 || (scenario === 'reorder-list-conflicts' && calls === 2))) return Response.json({ code: 'CONFLICT', detail: 'stale_item_set', request_id: 'order/409' }, { status: 409 });
+  if (['reorder-list-stale', 'reorder-list-recovery', 'reorder-list-changed', 'reorder-list-cycle', 'reorder-list-conflicts', 'reorder-list-reserved'].includes(scenario) && (calls === 1 || (scenario === 'reorder-list-conflicts' && calls === 2))) return Response.json({ code: 'CONFLICT', detail: 'stale_item_set', request_id: 'order/409' }, { status: 409 });
   if (scenario === 'reorder-list-smart') return Response.json({ code: 'SMART_LIST_UNSUPPORTED', request_id: 'order/422' }, { status: 422 });
   if (scenario === 'reorder-list-invalid') return Response.json({ ids: body.ids });
   return new Response(null, { status: 204 });
