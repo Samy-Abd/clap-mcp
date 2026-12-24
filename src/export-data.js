@@ -1,10 +1,21 @@
+import { createHash } from 'node:crypto';
 import * as z from 'zod/v4';
-import { PAGE_LIMIT, REFRACT_ID_FORMAT, RefractError } from './refract-client.js';
+import { CURSOR_FORMAT, PAGE_LIMIT, REFRACT_ID_FORMAT, RefractError } from './refract-client.js';
+import { daySchema, watchedDay } from './history-dates.js';
 import { listPageSchema } from './get-lists.js';
 import { listItemPageSchema } from './get-list-items.js';
 import { refractErrorResponse } from './tool-response.js';
 import { exportRowSchemas } from './output-schemas.js';
 import { knownReadEntry } from './read-compatibility.js';
+
+const DEFAULT_LIMIT = 500;
+const MAX_LIMIT = 2000;
+// Borne du résultat MCP sérialisé, texte et structuredContent compris.
+const MAX_RESULT_BYTES = 900 * 1024;
+// Marge pour l’enveloppe JSON et le curseur.
+const ENVELOPE_BYTES = 4096;
+// Pages Refract lues au plus par appel.
+const MAX_UPSTREAM_PAGES = 20;
 
 const inputSchema = z.strictObject({
   dataset: z.enum(['library', 'watchlist', 'history', 'ratings', 'lists', 'list_items']).default('library')
@@ -12,8 +23,18 @@ const inputSchema = z.strictObject({
   format: z.enum(['json', 'csv']).default('json').describe('Format de l’export, json par défaut.'),
   list_id: z.string().min(1).max(64).regex(REFRACT_ID_FORMAT).optional()
     .describe('Identifiant de la liste, requis uniquement pour list_items.'),
+  limit: z.number().int().min(1).max(MAX_LIMIT).default(DEFAULT_LIMIT)
+    .describe('Nombre maximal de lignes par page, 500 par défaut, 2000 au plus. La page peut être plus courte.'),
+  cursor: z.string().min(1).max(2048).optional()
+    .describe('next_cursor de la page précédente, avec les mêmes dataset, format, list_id, from et to.'),
+  from: daySchema.optional().describe('history uniquement : premier jour inclus, au format YYYY-MM-DD.'),
+  to: daySchema.optional().describe('history uniquement : dernier jour inclus, au format YYYY-MM-DD.'),
 }).refine(({ dataset, list_id }) => (dataset === 'list_items') === (list_id !== undefined), {
   path: ['list_id'], message: 'list_id est requis uniquement pour list_items.',
+}).refine(({ dataset, from, to }) => dataset === 'history' || (from === undefined && to === undefined), {
+  path: ['from'], message: 'from et to sont réservés à dataset=history.',
+}).refine(({ from, to }) => from === undefined || to === undefined || from <= to, {
+  path: ['to'], message: 'to doit être postérieur ou égal à from.',
 });
 
 const library = [
@@ -35,61 +56,82 @@ const columns = {
 function csvCell(value) {
   if (value == null) return '';
   let text = typeof value === 'object' ? JSON.stringify(value) : String(value);
+  // eslint-disable-next-line no-control-regex -- les caractères de contrôle en tête font partie de la neutralisation des formules
   if (typeof value === 'string' && /^[\s\u0000-\u001f\u007f-\u009f\p{Cf}]*[=+@\-＝＋＠－\t\r\n]/u.test(value)) {
     text = "'" + text;
   }
   return /[",\r\n]/.test(text) ? '"' + text.replaceAll('"', '""') + '"' : text;
 }
 
-function toCsv(dataset, rows) {
-  const fields = columns[dataset];
-  return [
-    fields.join(','),
-    ...rows.map((row) => fields.map((field) => csvCell(row[field])).join(',')),
-  ].join('\r\n');
+const historyCollections = [
+  { collection: 'movies', field: 'movie', workType: 'movie', type: 'movie_play' },
+  { collection: 'episodes', field: 'show', workType: 'show', type: 'episode_watch' },
+];
+
+function invalidResponse(message) {
+  return new RefractError(message, { code: 'INVALID_RESPONSE' });
 }
 
-async function* listPages(client, dataset, listId, signal) {
-  let cursor;
-  const seen = new Set();
-  const isLists = dataset === 'lists';
-  const schema = isLists ? listPageSchema : listItemPageSchema;
-  for (;;) {
-    const options = { cursor, limit: PAGE_LIMIT, signal };
-    const raw = isLists ? await client.lists(options) : await client.listItems(listId, options);
-    const parsed = schema.safeParse(raw);
-    if (!parsed.success) throw new RefractError('Page de liste Refract invalide.', { code: 'INVALID_RESPONSE' });
-    const page = parsed.data;
-    if (seen.has(page.next_cursor)) {
-      throw new RefractError('Curseur Refract répété.', { code: 'INVALID_RESPONSE' });
-    }
-    yield page.data;
-    if (page.next_cursor === null) return;
-    seen.add(page.next_cursor);
-    cursor = page.next_cursor;
-  }
-}
-
-async function* historyPages(client, signal) {
-  const collections = [
-    { collection: 'movies', field: 'movie', workType: 'movie', type: 'movie_play' },
-    { collection: 'episodes', field: 'show', workType: 'show', type: 'episode_watch' },
-  ];
-  for (const { collection, field, workType, type } of collections) {
-    for await (const page of client.historyPages(collection, { signal })) {
-      yield page.filter((entry) => knownReadEntry(collection, entry) && entry?.[field]?.type === workType).map((entry) => ({ ...entry, type }));
-    }
-  }
-}
-
-function datasetPages(client, dataset, listId, signal) {
+// Une page Refract de 200 entrées au plus : le décalage du curseur d’export reste stable.
+async function fetchPage(client, dataset, listId, collection, cursor, signal) {
+  const options = { cursor: cursor ?? undefined, limit: PAGE_LIMIT, signal };
   switch (dataset) {
-    case 'library': return client.libraryPages({ signal, rejectToken: true });
-    case 'watchlist': return client.watchlistPages({ signal });
-    case 'history': return historyPages(client, signal);
-    case 'ratings': return client.ratingsPages({ signal, rejectToken: true });
-    default: return listPages(client, dataset, listId, signal);
+    case 'library': {
+      const page = await client.libraryPage(options);
+      if (client.containsCredential(JSON.stringify(page.data))) throw invalidResponse('Page Refract invalide.');
+      return page;
+    }
+    case 'watchlist': return client.watchlistPage(options);
+    case 'ratings': return client.ratingsPage(options);
+    case 'history': {
+      const { collection: name, field, workType, type } = historyCollections[collection];
+      const page = await client.historyPage(name, options);
+      // null conserve la position des entrées écartées.
+      const data = page.data.map((entry) => (knownReadEntry(name, entry) && entry?.[field]?.type === workType ? { ...entry, type } : null));
+      return { ...page, data };
+    }
+    default: {
+      const isLists = dataset === 'lists';
+      const raw = isLists ? await client.lists(options) : await client.listItems(listId, options);
+      const parsed = (isLists ? listPageSchema : listItemPageSchema).safeParse(raw);
+      if (!parsed.success) throw invalidResponse('Page de liste Refract invalide.');
+      return parsed.data;
+    }
   }
+}
+
+// Le curseur ne contient que la position : collection, curseur Refract et décalage dans la page.
+// L’empreinte le lie au jeu, au format et aux filtres et détecte une altération.
+const positionSchema = z.tuple([
+  z.number().int().min(0).max(1),
+  z.string().regex(CURSOR_FORMAT).nullable(),
+  z.number().int().min(0).max(PAGE_LIMIT - 1),
+]);
+
+function fingerprint(body, { dataset, format, list_id, from, to }) {
+  return createHash('sha256').update(JSON.stringify([body, dataset, format, list_id ?? null, from ?? null, to ?? null]))
+    .digest('base64url').slice(0, 16);
+}
+
+function encodeCursor({ collection, cursor, offset }, args) {
+  const body = Buffer.from(JSON.stringify([collection, cursor, offset])).toString('base64url');
+  return `${body}.${fingerprint(body, args)}`;
+}
+
+function decodeCursor(value, args) {
+  const invalid = () => new RefractError('Curseur d’export invalide.', { code: 'INVALID_CURSOR' });
+  const [body, check, extra] = value.split('.');
+  if (extra !== undefined || !/^[A-Za-z0-9_-]+$/.test(body) || check !== fingerprint(body, args)) throw invalid();
+  let decoded;
+  try {
+    decoded = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+  } catch {
+    throw invalid();
+  }
+  const parsed = positionSchema.safeParse(decoded);
+  if (!parsed.success || (args.dataset !== 'history' && parsed.data[0] !== 0)) throw invalid();
+  const [collection, cursor, offset] = parsed.data;
+  return { collection, cursor, offset };
 }
 
 function includeEntry(dataset, entry) {
@@ -106,24 +148,80 @@ function includeEntry(dataset, entry) {
   return true;
 }
 
-export function registerExportData(server, client) {
-  server.registerTool('export_data', {
-    description: 'Exporte localement les données Refract en JSON ou CSV (scopes library:read, history:read, ratings:read ou lists:read selon le jeu).',
-    inputSchema, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-  }, async ({ dataset, format, list_id }, { signal }) => {
-    const rows = [];
-    try {
-      for await (const page of datasetPages(client, dataset, list_id, signal)) {
-        for (const entry of page) {
-          if (!includeEntry(dataset, entry)) continue;
-          const parsed = exportRowSchemas[dataset].safeParse(entry);
-          if (!parsed.success) throw new RefractError('Ligne Refract invalide.', { code: 'INVALID_RESPONSE' });
-          rows.push(parsed.data);
-        }
+// Octets du texte une fois placé dans une chaîne JSON.
+const escapedBytes = (text) => Buffer.byteLength(JSON.stringify(text), 'utf8') - 2;
+
+function inPeriod(entry, from, to) {
+  if (from === undefined && to === undefined) return true;
+  const day = watchedDay(entry.watched_at);
+  return day !== null && (from === undefined || day >= from) && (to === undefined || day <= to);
+}
+
+async function readPage(client, args, signal, maxBytes) {
+  const { dataset, format, list_id, from, to, limit, cursor } = args;
+  const fields = columns[dataset];
+  const header = format === 'csv' ? fields.join(',') : '';
+  const separator = format === 'csv' ? '\r\n' : ',';
+  const collections = dataset === 'history' ? historyCollections.length : 1;
+  let position = cursor === undefined ? { collection: 0, cursor: null, offset: 0 } : decodeCursor(cursor, args);
+  const rows = [];
+  const seen = new Set();
+  // Le contenu figure deux fois dans le résultat : texte et structuredContent.
+  let bytes = ENVELOPE_BYTES + 2 * escapedBytes(header);
+
+  for (let pages = 0; position !== null && pages < MAX_UPSTREAM_PAGES; pages += 1) {
+    const { collection, cursor: upstream, offset } = position;
+    const page = await fetchPage(client, dataset, list_id, collection, upstream, signal);
+    const nextKey = `${collection}:${page.next_cursor}`;
+    if (page.next_cursor !== null && (page.next_cursor === upstream || seen.has(nextKey))) {
+      throw invalidResponse('Curseur Refract répété.');
+    }
+    seen.add(nextKey);
+    let following = null;
+    if (page.next_cursor !== null) following = { collection, cursor: page.next_cursor, offset: 0 };
+    else if (collection + 1 < collections) following = { collection: collection + 1, cursor: null, offset: 0 };
+
+    for (let index = offset; index < page.data.length; index += 1) {
+      const entry = page.data[index];
+      if (entry === null || !includeEntry(dataset, entry) || !inPeriod(entry, from, to)) continue;
+      const parsed = exportRowSchemas[dataset].safeParse(entry);
+      if (!parsed.success) throw invalidResponse('Ligne Refract invalide.');
+      const row = format === 'json' ? JSON.stringify(parsed.data)
+        : fields.map((field) => csvCell(parsed.data[field])).join(',');
+      const size = 2 * escapedBytes(separator + row);
+      // Au moins une ligne par page, pour toujours avancer.
+      if (rows.length > 0 && bytes + size > maxBytes) {
+        return { rows, header, next: { collection, cursor: upstream, offset: index } };
       }
-      const content = format === 'json' ? JSON.stringify(rows) : toCsv(dataset, rows);
+      rows.push(row);
+      bytes += size;
+      if (rows.length === limit) {
+        const next = index + 1 < page.data.length ? { collection, cursor: upstream, offset: index + 1 } : following;
+        return { rows, header, next };
+      }
+    }
+    position = following;
+  }
+  return { rows, header, next: position };
+}
+
+export function registerExportData(server, client, resultLimit = Infinity) {
+  // Une marge de 10 % évite qu’une page atteigne MCP_MAX_RESULT_BYTES.
+  const maxBytes = Math.min(MAX_RESULT_BYTES, resultLimit * 0.9);
+  server.registerTool('export_data', {
+    description: 'Exporte les données Refract en JSON ou CSV, par pages : tant que has_more est vrai, rappeler avec cursor=next_cursor et les mêmes arguments, même si la page est vide (scopes library:read, history:read, ratings:read ou lists:read selon le jeu).',
+    inputSchema, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  }, async (args, { signal }) => {
+    const { dataset, format } = args;
+    try {
+      const { rows, header, next } = await readPage(client, args, signal, maxBytes);
+      const content = format === 'json' ? `[${rows.join(',')}]` : [header, ...rows].join('\r\n');
+      const nextCursor = next === null ? null : encodeCursor(next, args);
       return {
-        structuredContent: { data: { dataset, format, count: rows.length, content } },
+        structuredContent: {
+          data: { dataset, format, count: rows.length, content },
+          next_cursor: nextCursor, has_more: nextCursor !== null,
+        },
         content: [{ type: 'text', text: content }],
       };
     } catch (error) {

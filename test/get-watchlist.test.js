@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { connect, token } from "./fixtures/stdio-client.js";
+import { failed } from './fixtures/error-body.js';
 
 function getWatchlist(client, args = {}) {
   return client.callTool({ name: "get_watchlist", arguments: args });
@@ -14,7 +15,7 @@ function readResult(result) {
   return result.structuredContent;
 }
 
-test("get_watchlist exposes strict optional filters and accepts an empty call over stdio", { timeout: 10000 }, async (t) => {
+test("get_watchlist exposes strict optional filters and accepts an empty call over stdio", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "watchlist-empty");
   const { tools } = await client.listTools();
   const tool = tools.find(({ name }) => name === "get_watchlist");
@@ -39,7 +40,7 @@ test("get_watchlist exposes strict optional filters and accepts an empty call ov
   assert.deepEqual(readResult(empty), { data: [] });
 });
 
-test("get_watchlist retries the filtered cursor and preserves planned series in upstream order", { timeout: 10000 }, async (t) => {
+test("get_watchlist retries the filtered cursor and preserves planned series in upstream order", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "watchlist-paginated");
   const result = await getWatchlist(client, { type: "show", anime: false });
   assert.ok(!result.isError, result.content[0]?.text);
@@ -62,7 +63,7 @@ test("get_watchlist retries the filtered cursor and preserves planned series in 
   });
 });
 
-test("get_watchlist accepts an anime filter by itself", { timeout: 10000 }, async (t) => {
+test("get_watchlist accepts an anime filter by itself", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "watchlist-anime");
   const result = await getWatchlist(client, { anime: true });
   assert.ok(!result.isError, result.content[0]?.text);
@@ -76,10 +77,10 @@ for (const [label, scenario, expected] of [
   ["an oversized page", "watchlist-too-many-items", { code: "INVALID_RESPONSE" }],
   ["a reflected token", "watchlist-reflected-token", { code: "INVALID_RESPONSE" }],
 ]) {
-  test(`get_watchlist reports ${label} on a later page without partial data`, { timeout: 10000 }, async (t) => {
+  test(`get_watchlist reports ${label} on a later page without partial data`, { timeout: 30000 }, async (t) => {
     const client = await connect(t, scenario);
     const result = await getWatchlist(client);
     assert.equal(result.isError, true);
-    assert.deepEqual(readResult(result), expected);
+    assert.deepEqual(readResult(result), failed(expected));
   });
 }

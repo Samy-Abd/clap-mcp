@@ -1,4 +1,5 @@
 import * as z from 'zod/v4';
+import { needsPreview, previewWork } from './approval-preview.js';
 import { RefractError } from './refract-client.js';
 import { createToolApproval, isApprovalContinuation } from './tool-approval.js';
 import { refractErrorResponse } from './tool-response.js';
@@ -37,13 +38,13 @@ function matchesRating(data, id, { target, value, season, number }) {
   ));
 }
 
-function approvalPrompt({ id, target, value, visibility, season, number }) {
+function approvalPrompt(work, { target, value, visibility, season, number }) {
   const resource = target === 'episode'
-    ? `l’épisode ${number} de la saison ${season} (numérotation TMDB) de la série Refract ${id}`
-    : `${target === 'movie' ? 'le film' : 'la série ou l’anime'} Refract ${id}`;
+    ? `l’épisode ${number} de la saison ${season} (numérotation TMDB) de cette série`
+    : target === 'movie' ? 'ce film' : 'cette série ou cet anime';
   const audience = visibility === 'public' ? 'publique (visible par tous)' : 'visible par vos abonnés';
   return {
-    message: `Pour ${resource}, la note de ${value}/10 sera ${audience}. `
+    message: `${work} Pour ${resource}, la note de ${value}/10 sera ${audience}. `
       + 'Si une note existe déjà, sa valeur et sa visibilité seront remplacées. Confirmez-vous ce partage ?',
     description: 'Je confirme l’enregistrement de cette note et sa visibilité.',
   };
@@ -71,7 +72,9 @@ export function createSetRatingRegistration(client, approvalStorage) {
           if (isApprovalContinuation(mcpReq)) return approval.invalid();
         } else {
           const resource = { id, ...rating };
-          const approvalResult = approval.require(mcpReq, context, JSON.stringify(resource), approvalPrompt(resource));
+          const prompt = needsPreview(mcpReq, context)
+            ? approvalPrompt(await previewWork(client, id, mcpReq.signal), resource) : undefined;
+          const approvalResult = approval.require(mcpReq, context, JSON.stringify(resource), prompt);
           if (approvalResult) return approvalResult;
         }
 

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { connect, token } from "./fixtures/stdio-client.js";
+import { failed } from './fixtures/error-body.js';
 
 const movie = { target: "movie", id: "m_a", value: 7, visibility: "private" };
 const show = { target: "show", id: "s_a", value: 9, visibility: "followers" };
@@ -112,8 +113,8 @@ test("set_rating creates and updates film, anime and special episode ratings thr
     const updatedEpisode = readResult(await setRating(client, { ...episode, value: 10 })).data;
     assert.deepEqual(updatedEpisode, { ...createdEpisode, value: 10 });
     assert.equal(prompts.length, 2);
-    assert.match(prompts[0], /film Refract m_a.*10\/10.*publique \(visible par tous\).*valeur et sa visibilité seront remplacées/);
-    assert.match(prompts[1], /série ou l’anime Refract s_a.*9\/10.*visible par vos abonnés.*valeur et sa visibilité seront remplacées/);
+    assert.match(prompts[0], /"Le Film".*ID m_a\. Pour ce film.*10\/10.*publique \(visible par tous\).*valeur et sa visibilité seront remplacées/);
+    assert.match(prompts[1], /"Le Film".*ID s_a\. Pour cette série ou cet anime.*9\/10.*visible par vos abonnés.*valeur et sa visibilité seront remplacées/);
   });
 
 test("set_rating forwards Refract problem codes, request IDs and retry delays and rejects inconsistent ratings",
@@ -122,15 +123,15 @@ test("set_rating forwards Refract problem codes, request IDs and retry delays an
     for (const [args, expected] of [
       [{ ...movie, id: "m_conflict" }, { code: "CONFLICT", request_id: "set-rating/request-409" }],
       [{ ...movie, id: "m_denied" }, { code: "INSUFFICIENT_SCOPE", request_id: "set-rating/request-403" }],
-      [{ ...movie, id: "m_rate_limit" }, {
-        code: "RATE_LIMITED", request_id: "set-rating/request-429", retry_after_seconds: 120,
-      }],
       [movie, { code: "INVALID_RESPONSE" }],
       [{ ...movie, id: "m_bad_value" }, { code: "INVALID_RESPONSE" }],
       [{ ...movie, id: "m_incomplete" }, { code: "INVALID_RESPONSE" }],
       [{ ...episode, value: 7 }, { code: "INVALID_RESPONSE" }],
+      [{ ...movie, id: "m_rate_limit" }, {
+        code: "RATE_LIMITED", request_id: "set-rating/request-429", retry_after_seconds: 120,
+      }],
     ]) {
-      assert.deepEqual(readResult(await setRating(client, args), true), expected, JSON.stringify(args));
+      assert.deepEqual(readResult(await setRating(client, args), true), failed(expected), JSON.stringify(args));
     }
   });
 
@@ -167,7 +168,7 @@ test("set_rating binds a modern stdio approval to the complete rating and accept
       assert.equal(params.mode, "form");
       assert.ok(!params.requestedSchema.required?.includes("confirm"));
       assert.equal(params.requestedSchema.properties.confirm.default, undefined);
-      assert.match(params.message, /épisode 2 de la saison 0 \(numérotation TMDB\) de la série Refract s_a.*8\/10.*visible par tous.*valeur et sa visibilité seront remplacées/);
+      assert.match(params.message, /ID s_a\. Pour l’épisode 2 de la saison 0 \(numérotation TMDB\) de cette série.*8\/10.*visible par tous.*valeur et sa visibilité seront remplacées/);
       assert.ok(!JSON.stringify(result).includes(token));
       return result.requestState;
     }

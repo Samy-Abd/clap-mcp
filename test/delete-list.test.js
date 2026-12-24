@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { connect, token } from './fixtures/stdio-client.js';
+import { failed } from './fixtures/error-body.js';
 
 const key = 'confirm_list_deletion';
 const capabilities = { elicitation: { form: {} } };
@@ -26,7 +27,8 @@ function read(result, error = false) {
 
 function assertForm(params, id) {
   assert.equal(params.mode, 'form');
-  assert.ok(params.message.startsWith(`Liste Refract ID ${id}. `));
+  assert.match(params.message, /^(Liste :|Nom de liste non vérifié)/);
+  assert.ok(params.message.includes(`ID ${id}. `), params.message);
   assert.match(params.message, /toutes ses entrées seront supprimées.*Confirmez-vous/);
   assert.ok(!params.requestedSchema.required?.includes("confirm"));
   assert.equal(params.requestedSchema.properties.confirm.type, 'boolean');
@@ -77,8 +79,8 @@ test('delete_list validates IDs and requires an elicitation-capable stdio client
 
 test('delete_list requires explicit stdio consent, handles empty 204 and preserves Refract errors', { timeout }, async (t) => {
   const prompts = [
-    ['list_weekend', /Nom "Week-end", 3 entrée\(s\)/, { action: 'decline' }],
-    ['retry', /Nom "À voir", 0 entrée\(s\)/, acceptance],
+    ['list_weekend', /^Liste : "Week-end" \(3 entrée\(s\)\)/, { action: 'decline' }],
+    ['retry', /^Liste : "À voir" \(0 entrée\(s\)\)/, acceptance],
     ['absent', undefined, acceptance],
     ['scope', undefined, acceptance],
     ['wrong', undefined, acceptance],
@@ -89,7 +91,7 @@ test('delete_list requires explicit stdio consent, handles empty 204 and preserv
       const [id, metadata, response] = prompts.shift();
       assertForm(params, id);
       if (metadata) assert.match(params.message, metadata);
-      else assert.doesNotMatch(params.message, /Métadonnées/);
+      else assert.match(params.message, /^Nom de liste non vérifié/);
       return response;
     },
   });
@@ -99,8 +101,8 @@ test('delete_list requires explicit stdio consent, handles empty 204 and preserv
   for (const id of ['retry', 'absent']) {
     assert.deepEqual(read(await call(client, { id })), { data: { id, deleted: true } });
   }
-  assert.deepEqual(read(await call(client, { id: 'scope' }), true), { code: 'INSUFFICIENT_SCOPE', request_id: 'list/request' });
-  assert.deepEqual(read(await call(client, { id: 'wrong' }), true), { code: 'INVALID_RESPONSE' });
+  assert.deepEqual(read(await call(client, { id: 'scope' }), true), failed({ code: 'INSUFFICIENT_SCOPE', request_id: 'list/request' }));
+  assert.deepEqual(read(await call(client, { id: 'wrong' }), true), failed({ code: 'INVALID_RESPONSE' }));
   assert.deepEqual(prompts, []);
   await checkpoint(client);
 });
@@ -131,12 +133,12 @@ test('delete_list binds approval to the exact list, consumes denials and permits
 test('delete_list previews only bounded, validated metadata for the exact ID', { timeout }, async (t) => {
   const client = await connect(t, 'delete-list-metadata', { options: modern });
   const named = await preview(client, 'list_weekend');
-  assert.ok(named.message.includes(`Nom "Week-end Suite ${'a'.repeat(105)}…", 3 entrée(s)`), named.message);
+  assert.ok(named.message.includes(`Liste : "Week-end Suite ${'a'.repeat(105)}…" (3 entrée(s))`), named.message);
   assert.doesNotMatch(named.message, /[\p{Cc}\p{Cf}]|Autre/u);
 
   for (const id of ['five_pages', 'duplicate', 'malformed', 'cycle', 'unavailable', 'secret']) {
     const { message } = await preview(client, id);
-    assert.doesNotMatch(message, /Métadonnées/);
+    assert.match(message, id === 'unavailable' ? /^Nom de liste non vérifié \(le jeton n’a pas le scope lists:read\)/ : /^Nom de liste non vérifié/);
   }
   await checkpoint(client);
 });

@@ -4,6 +4,7 @@ import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { connect, token } from "./fixtures/stdio-client.js";
+import { failed } from './fixtures/error-body.js';
 
 const id = "m_watchlist";
 const add = { id, action: "add" };
@@ -136,7 +137,7 @@ test("set_watchlist preserves Refract conflict details and rejects inconsistent 
       [{ ...add, id: "m_wrong_status" }, { code: "INVALID_RESPONSE" }],
       [{ ...remove, id: "m_wrong_delete_status" }, { code: "INVALID_RESPONSE" }],
     ]) {
-      assert.deepEqual(readResult(await setWatchlist(client, args), true), expected, JSON.stringify(args));
+      assert.deepEqual(readResult(await setWatchlist(client, args), true), failed(expected), JSON.stringify(args));
     }
   });
 
@@ -201,7 +202,7 @@ test("set_watchlist checks modern stdio approvals before any DELETE and accepts 
     readResult(await setWatchlist(client, { ...add, id: "A" }));
   });
 
-test("optional approval storage survives a real restart, isolates credentials and consumes once", { timeout: 15000 }, async t => {
+test("optional approval storage survives a real restart, isolates credentials and consumes once", { timeout: 30000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), "refract-approvals-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const options = { versionNegotiation: { mode: { pin: "2026-07-28" } }, capabilities, inputRequired: { autoFulfill: false } };

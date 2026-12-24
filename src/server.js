@@ -19,27 +19,36 @@ import { registerGetRatings } from './get-ratings.js';
 import { registerGetStats } from './get-stats.js';
 import { registerGetUpNext } from './get-up-next.js';
 import { registerGetWatchlist } from './get-watchlist.js';
-import { registerLogWatch } from './log-watch.js';
+import { createLogWatchRegistration } from './log-watch.js';
 import { createRefractClient } from './refract-client.js';
+import { staticCredentials } from './refract-credentials.js';
 import { createRemoveFromLibraryRegistration } from './remove-from-library.js';
 import { registerSearchLibrary } from './search-library.js';
 import { createSetRatingRegistration } from './set-rating.js';
 import { createSetStatusRegistration } from './set-status.js';
 import { createSetWatchlistRegistration } from './set-watchlist.js';
 import { createAccessPolicy, createPolicyRegistrar } from './access-policy.js';
+import { createCallTracker } from './shutdown.js';
 import { createRequestBudgets } from './request-budgets.js';
 import { createOutputPolicy } from './output-policy.js';
 import { auditEnabled, createAuditLogger } from './audit-log.js';
 import { performance } from 'node:perf_hooks';
 import { createHash } from 'node:crypto';
 
+// `token` is a static bearer token or the object returned by loadRefractCredentials.
 export function createServerFactory(token, env = process.env) {
+  const credentials = typeof token === 'string' ? staticCredentials(token) : token;
+  const secrets = () => [...credentials.secrets(), env.MCP_HTTP_TOKEN];
   const policy = createAccessPolicy(env);
   const budgets = createRequestBudgets(env);
-  const outputs = createOutputPolicy([token, env.MCP_HTTP_TOKEN]);
-  const audit = createAuditLogger({ enabled: auditEnabled(env), tokens: [token, env.MCP_HTTP_TOKEN] });
-  const client = createRefractClient({ token, budgets });
-  const approvalStorage = env.MCP_APPROVAL_STATE_DIR ? { dir: env.MCP_APPROVAL_STATE_DIR, secret: createHash('sha256').update(JSON.stringify([token, env.MCP_HTTP_TOKEN ?? null, 'https://getrefract.app/v1'])).digest() } : undefined;
+  const outputs = createOutputPolicy(secrets);
+  const logAudit = auditEnabled(env);
+  const audit = createAuditLogger({ enabled: logAudit, tokens: secrets });
+  const calls = createCallTracker();
+  let draining = false;
+  const client = createRefractClient({ credentials, budgets });
+  const approvalStorage = env.MCP_APPROVAL_STATE_DIR ? { dir: env.MCP_APPROVAL_STATE_DIR, secret: createHash('sha256').update(JSON.stringify([credentials.stableSecret, env.MCP_HTTP_TOKEN ?? null, 'https://getrefract.app/v1'])).digest() } : undefined;
+  const registerLogWatch = createLogWatchRegistration(client, approvalStorage, env);
   const registerReorderList = createReorderListRegistration(client, approvalStorage);
   const registerCreateList = createCreateListRegistration(client, approvalStorage);
   const registerUpdateList = createUpdateListRegistration(client, approvalStorage);
@@ -52,13 +61,36 @@ export function createServerFactory(token, env = process.env) {
   const registerSetWatchlist = createSetWatchlistRegistration(client, approvalStorage);
   const registerSetStatus = createSetStatusRegistration(client, approvalStorage);
 
-  return function createServer(context) {
+  // Sur HTTP, chaque requête porte l’identité du client : profil, outils visibles et audit en dépendent.
+  function clientAccess(principal) {
+    if (!principal) return { policy, audit };
+    const log = createAuditLogger({ enabled: logAudit, tokens: () => [...secrets(), principal.token] });
+    return {
+      policy: createAccessPolicy({ MCP_TOOL_PROFILE: principal.profile, MCP_EXPORT_DATASETS: principal.exportDatasets }),
+      audit: event => log({ ...event, client: principal.label }),
+    };
+  }
+
+  function createServer(context) {
+    const { policy, audit } = clientAccess(context?.authInfo?.extra?.principal);
     const mcpServer = new McpServer({ name: 'clap-mcp', version: '0.1.0' }, { instructions: 'Utilisez ids.refract pour une œuvre, et les identifiants propres aux listes ou aux séances pour ces ressources. Respectez les demandes d’approbation explicite. Pour paginer, conservez les filtres et suivez next_cursor, même si une page est vide.' });
     mcpServer.server.use('tools/call', async (request, context, next) => {
       const name = request.params?.name;
       const unknown = !policy.isKnown(name);
       const hidden = !unknown && !policy.isVisible(name);
-      if (!unknown && !hidden) return next(request, context);
+      if (draining) {
+        const output = { code: 'MCP_SHUTTING_DOWN', message: 'Le serveur MCP s’arrête et n’accepte plus de nouvel appel.' };
+        audit({ tool: name, knownTool: !unknown, decision: 'deny', outcome: 'denied', durationMs: 0, error: output });
+        return { isError: true, structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };
+      }
+      if (!unknown && !hidden) {
+        const done = calls.start();
+        try {
+          return await next(request, context);
+        } finally {
+          done();
+        }
+      }
       const started = performance.now();
       try {
         const result = await next(request, context);
@@ -77,7 +109,7 @@ export function createServerFactory(token, env = process.env) {
     registerGetRatings(server, client);
     registerGetUpNext(server, client);
     registerGetWatchlist(server, client);
-    registerLogWatch(server, client);
+    registerLogWatch(server, context);
     registerSetRating(server, context);
     registerSetStatus(server, context);
     registerSetWatchlist(server, context);
@@ -95,7 +127,17 @@ export function createServerFactory(token, env = process.env) {
     registerGetListItems(server, client);
     registerModifyListItems(server, context);
     registerGetChanges(server, client);
-    registerExportData(server, client);
+    registerExportData(server, client, budgets.maxResultBytes);
     return mcpServer;
+  }
+
+  createServer.profileNotice = `Profil MCP actif : ${policy.profile} (variable MCP_TOOL_PROFILE : read-only, read-write ou full).`;
+  // Arrêt stdio : refuse les nouveaux appels et attend ceux en cours.
+  createServer.drain = async graceMs => {
+    draining = true;
+    const finished = await calls.idle(graceMs);
+    await credentials.close?.();
+    return finished;
   };
+  return createServer;
 }

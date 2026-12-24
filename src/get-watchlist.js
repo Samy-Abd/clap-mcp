@@ -14,7 +14,7 @@ export function registerGetWatchlist(server, client) {
   server.registerTool(
     'get_watchlist',
     {
-      description: 'Consulte les films, séries et animes prévus dans la watchlist Refract (scope library:read).',
+      description: 'Consulte les films, séries et animes prévus dans la watchlist Refract. Gros volumes : limit et cursor (scope library:read).',
       inputSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },

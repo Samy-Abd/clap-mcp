@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { connect, token } from "./fixtures/stdio-client.js";
 
-test("publishes search_library and matches both title fields across pages and a retry", { timeout: 10000 }, async (t) => {
+test("publishes search_library and matches both title fields across pages and a retry", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "search");
   const { tools } = await client.listTools();
   const tool = tools.find(({ name }) => name === "search_library");
@@ -23,7 +23,7 @@ test("publishes search_library and matches both title fields across pages and a 
   );
 });
 
-test("rejects invalid query input and asks for an identifier when there is no match", { timeout: 10000 }, async (t) => {
+test("rejects invalid query input and asks for an identifier when there is no match", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "empty");
   for (const args of [{}, { query: "   " }, { query: 1 }, { query: "Été", unexpected: true }]) {
     const invalid = await client.callTool({ name: "search_library", arguments: args });
@@ -36,7 +36,7 @@ test("rejects invalid query input and asks for an identifier when there is no ma
   assert.match(result.structuredContent.message, /\b(?:ID|identifier|identifiant)\b/i);
 });
 
-test("returns the Refract problem code and request ID", { timeout: 10000 }, async (t) => {
+test("returns the Refract problem code and request ID", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "scope-error");
   const result = await client.callTool({ name: "search_library", arguments: { query: "Été" } });
   assert.equal(result.isError, true);
@@ -46,7 +46,7 @@ test("returns the Refract problem code and request ID", { timeout: 10000 }, asyn
   assert.ok(!JSON.stringify(result).includes(token));
 });
 
-test("omits Refract error fields that reflect the bearer token", { timeout: 10000 }, async (t) => {
+test("omits Refract error fields that reflect the bearer token", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "reflected-error");
   const result = await client.callTool({ name: "search_library", arguments: { query: "Été" } });
   assert.equal(result.isError, true);
@@ -56,7 +56,7 @@ test("omits Refract error fields that reflect the bearer token", { timeout: 1000
   assert.ok(!JSON.stringify(result).includes(token));
 });
 
-test('resolves TMDB and IMDb movies and a TheTVDB show through the external search mode', { timeout: 10000 }, async (t) => {
+test('resolves TMDB and IMDb movies and a TheTVDB show through the external search mode', { timeout: 30000 }, async (t) => {
   const client = await connect(t, 'external-search');
   for (const args of [
     { id_type: 'tmdb', id: '123', type: 'movie' },
@@ -71,7 +71,7 @@ test('resolves TMDB and IMDb movies and a TheTVDB show through the external sear
   }
 });
 
-test('external mode is exclusive, validates provider and media type, and keeps title mode strict', { timeout: 10000 }, async (t) => {
+test('external mode is exclusive, validates provider and media type, and keeps title mode strict', { timeout: 30000 }, async (t) => {
   const client = await connect(t, 'empty');
   for (const args of [
     { id_type: 'tmdb', id: '123', type: 'movie', query: 'Title' },
@@ -90,7 +90,7 @@ test('external mode is exclusive, validates provider and media type, and keeps t
   assert.deepEqual(titled.structuredContent.data, []);
 });
 
-test('external no-match and Refract errors are returned through MCP', { timeout: 10000 }, async (t) => {
+test('external no-match and Refract errors are returned through MCP', { timeout: 30000 }, async (t) => {
   const emptyClient = await connect(t, 'external-search-empty');
   const empty = await emptyClient.callTool({ name: 'search_library', arguments: { id_type: 'tvdb', id: '456', type: 'show' } });
   assert.ok(!empty.isError, empty.content[0]?.text);

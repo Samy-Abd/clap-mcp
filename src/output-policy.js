@@ -16,10 +16,12 @@ function issueField(error) {
 export function createOutputPolicy(secrets = []) {
   // Capture deployment credentials in a closure, never in tool configuration
   // or diagnostics. Search the serialized form too for JSON-escaped tokens.
-  const credentials = [...new Set(secrets.filter(value => typeof value === 'string' && value.length))];
+  // A function keeps renewed tokens covered.
+  const fixed = typeof secrets === 'function' ? undefined : [...secrets];
+  const credentials = () => (fixed ?? secrets()).filter(value => typeof value === 'string' && value.length);
   const containsSecret = value => {
     const serialized = JSON.stringify(value);
-    return credentials.some(secret => serialized?.includes(JSON.stringify(secret).slice(1, -1)));
+    return credentials().some(secret => serialized?.includes(JSON.stringify(secret).slice(1, -1)));
   };
   const discoverySchemas = Object.fromEntries(Object.entries(outputSchemas).map(([name, schema]) => {
     const original = schema['~standard'];
@@ -41,6 +43,10 @@ export function createOutputPolicy(secrets = []) {
           structuredContent: value,
           content: [{ type: 'text', text: !result.isError && name === 'export_data' ? value.data.content : JSON.stringify(value) }],
         };
+        // Text-only clients must also learn that the export continues.
+        if (!result.isError && name === 'export_data' && value.has_more) {
+          projected.content.push({ type: 'text', text: JSON.stringify({ has_more: true, next_cursor: value.next_cursor }) });
+        }
         if (containsSecret(projected)) return invalidResponse();
         if (auditMetadata.has(result)) auditMetadata.set(projected, auditMetadata.get(result));
         return projected;

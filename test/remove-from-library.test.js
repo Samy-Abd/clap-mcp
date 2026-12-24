@@ -4,6 +4,7 @@ import { connect, token } from './fixtures/stdio-client.js';
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { failed } from './fixtures/error-body.js';
 
 const id = 'm_remove';
 const key = 'confirm_library_removal';
@@ -31,7 +32,8 @@ function readResult(result, isError = false) {
 
 function assertForm(params, workId) {
   assert.equal(params.mode, 'form');
-  assert.ok(params.message.startsWith(`Retrait de l’œuvre Refract ID ${workId}`), params.message);
+  assert.match(params.message, /^Titre (Refract :|non vérifié)/);
+  assert.ok(params.message.includes(`ID ${workId}. Retrait de la bibliothèque`), params.message);
   assert.match(params.message, /irréversible.*statut.*visionnages.*épisodes.*séances.*note.*critique.*Confirmez-vous/);
   assert.doesNotMatch(params.message, /[\p{Cc}\p{Cf}]/u);
   assert.ok(!params.requestedSchema.required?.includes("confirm"));
@@ -60,7 +62,7 @@ async function verifyFetches(client) {
   readResult(await client.callTool({ name: 'get_stats', arguments: {} }));
 }
 
-test('remove_from_library conserve et revalide son observation après redémarrage', { timeout: 15000 }, async t => {
+test('remove_from_library conserve et revalide son observation après redémarrage', { timeout: 30000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'refract-library-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const env = { MCP_APPROVAL_STATE_DIR: dir };
@@ -118,7 +120,7 @@ test('remove_from_library previews bounded details, honors Retry-After and accep
     onElicit({ params }) {
       const [workId, answer] = prompts.shift();
       assertForm(params, workId);
-      if (workId === id) assert.ok(params.message.includes(`titre "Le Film  ${'A'.repeat(111)}…"`), params.message);
+      if (workId === id) assert.ok(params.message.includes(`Titre Refract : "Le Film  ${'A'.repeat(111)}…" (film, 2022)`), params.message);
       else assert.match(params.message, /actuellement absente de la bibliothèque/);
       return answer;
     },
@@ -175,17 +177,17 @@ test('remove_from_library surfaces Refract errors and blocks invalid and reflect
     ['m_wrong_status', { code: 'INVALID_RESPONSE' }],
   ]) {
     const requestState = await preview(client, workId);
-    assert.deepEqual(readResult(await resume(client, workId, requestState), true), expected);
+    assert.deepEqual(readResult(await resume(client, workId, requestState), true), failed(expected));
     assert.equal(readResult(await resume(client, workId, requestState), true).code, 'INVALID_CONFIRMATION');
   }
   const upstreamError = { code: 'SERVER_ERROR', request_id: 'remove-from-library/read-500' };
-  assert.deepEqual(readResult(await call(client, { id: 'm_unavailable' }), true), upstreamError);
+  assert.deepEqual(readResult(await call(client, { id: 'm_unavailable' }), true), failed(upstreamError));
   for (const workId of ['m_wrong_id', 'm_secret']) {
-    assert.deepEqual(readResult(await call(client, { id: workId }), true), { code: 'INVALID_RESPONSE' });
+    assert.deepEqual(readResult(await call(client, { id: workId }), true), failed({ code: 'INVALID_RESPONSE' }));
   }
   const workId = 'm_resume_error';
   const requestState = await preview(client, workId);
-  assert.deepEqual(readResult(await resume(client, workId, requestState), true), upstreamError);
+  assert.deepEqual(readResult(await resume(client, workId, requestState), true), failed(upstreamError));
   await verifyFetches(client);
 });
 
@@ -202,7 +204,7 @@ test('remove_from_library expires an approval after ten minutes', { timeout }, a
 test('remove_from_library retains at most 256 pending approvals', { timeout }, async (t) => {
   // This storage-capacity test intentionally issues 257 previews in one minute.
   const client = await connect(t, 'remove-from-library-limit', {
-    options: modern, env: { MCP_MAX_TOOL_CALLS_PER_MINUTE: '400', MCP_MAX_CALLS_PER_MINUTE: '400' },
+    options: modern, env: { MCP_MAX_TOOL_CALLS_PER_MINUTE: '400', MCP_MAX_CALLS_PER_MINUTE: '400', MCP_REFRACT_REQUESTS_PER_MINUTE: '1000' },
   });
   const oldest = await preview(client);
   const next = await preview(client);

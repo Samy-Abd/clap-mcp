@@ -25,7 +25,7 @@ export function registerGetRatings(server, client) {
   server.registerTool(
     'get_ratings',
     {
-      description: 'Consulte les notes personnelles des films, séries, animes et épisodes dans Refract (scope ratings:read).',
+      description: 'Consulte les notes personnelles des films, séries, animes et épisodes dans Refract. Gros volumes : limit et cursor (scope ratings:read).',
       inputSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },

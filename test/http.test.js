@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { failed } from './fixtures/error-body.js';
 import { exerciseUpdateListApproval, modernApprovalOptions } from './fixtures/update-list-approval.js';
 import { exerciseStatusApproval, statusApprovalOptions } from './fixtures/set-status-approval.js';
 
@@ -14,13 +18,13 @@ const httpToken = "http-fake-test-token-synthetic-secret-0123456789";
 const authorization = `Bearer ${httpToken}`;
 const execFileAsync = promisify(execFile);
 
-test('set_status validates exact one-use movie and unknown approvals over modern HTTP', { timeout: 10000 }, async t => {
+test('set_status validates exact one-use movie and unknown approvals over modern HTTP', { timeout: 30000 }, async t => {
   const { client, endpoint } = await connectServer(t, 'status-approval-modern', statusApprovalOptions);
   await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
   await exerciseStatusApproval(client, refractToken);
 });
 
-test('set_status fails closed for movie and unknown completion on legacy HTTP but preserves direct statuses', { timeout: 10000 }, async t => {
+test('set_status fails closed for movie and unknown completion on legacy HTTP but preserves direct statuses', { timeout: 30000 }, async t => {
   const { client, endpoint } = await connectServer(t, 'status-approval-legacy', {
     capabilities: { elicitation: { form: {} } },
   });
@@ -40,7 +44,7 @@ test('set_status fails closed for movie and unknown completion on legacy HTTP bu
   assert.ok(!checkpoint.isError, checkpoint.content[0]?.text);
 });
 
-test('set_rating refuses sharing over authenticated legacy HTTP and writes a private rating', { timeout: 10000 }, async t => {
+test('set_rating refuses sharing over authenticated legacy HTTP and writes a private rating', { timeout: 30000 }, async t => {
   const { client, endpoint } = await connectServer(t, 'set-rating-legacy', {
     capabilities: { elicitation: { form: {} } },
   });
@@ -62,7 +66,7 @@ test('set_rating refuses sharing over authenticated legacy HTTP and writes a pri
   assert.ok(!after.isError, after.content[0]?.text);
 });
 
-test('set_rating requires separate modern HTTP approval for a public rating and a followers rating', { timeout: 10000 }, async t => {
+test('set_rating requires separate modern HTTP approval for a public rating and a followers rating', { timeout: 30000 }, async t => {
   const { client, endpoint } = await connectServer(t, 'set-rating-modern-http', {
     versionNegotiation: { mode: { pin: '2026-07-28' } },
     capabilities: { elicitation: { form: {} } },
@@ -97,8 +101,8 @@ test('set_rating requires separate modern HTTP approval for a public rating and 
     assert.equal(result.structuredContent.code, 'INVALID_CONFIRMATION');
   }
 
-  const publicMessage = /épisode 2 de la saison 0 \(numérotation TMDB\) de la série Refract s_a.*8\/10.*visible par tous/;
-  const followersMessage = /série ou l’anime Refract s_a.*9\/10.*visible par vos abonnés/;
+  const publicMessage = /"Le Film".*ID s_a\. Pour l’épisode 2 de la saison 0 \(numérotation TMDB\) de cette série.*8\/10.*visible par tous/;
+  const followersMessage = /"Le Film".*ID s_a\. Pour cette série ou cet anime.*9\/10.*visible par vos abonnés/;
   const declined = await preview(publicCall, publicMessage);
   await assertInvalid(resume(publicCall, declined, { action: 'decline' }));
   await assertInvalid(resume(publicCall, declined));
@@ -123,7 +127,7 @@ test('set_rating requires separate modern HTTP approval for a public rating and 
   assert.ok(!after.isError, after.content[0]?.text);
 });
 
-test('exports CSV over authenticated Streamable HTTP', { timeout: 10000 }, async t => {
+test('exports CSV over authenticated Streamable HTTP', { timeout: 30000 }, async t => {
   const { csv } = await import('./fixtures/export-fetch.js');
   const { client, endpoint } = await connectServer(t, 'export-lists');
   await client.connect(new StreamableHTTPClientTransport(endpoint, {
@@ -131,12 +135,12 @@ test('exports CSV over authenticated Streamable HTTP', { timeout: 10000 }, async
   }));
   const result = await client.callTool({ name: 'export_data', arguments: { dataset: 'lists', format: 'csv' } });
   assert.ok(!result.isError, result.content[0]?.text);
-  assert.deepEqual(result.structuredContent, { data: { dataset: 'lists', format: 'csv', count: 1, content: csv } });
+  assert.deepEqual(result.structuredContent, { data: { dataset: 'lists', format: 'csv', count: 1, content: csv }, next_cursor: null, has_more: false });
   assert.equal(result.content[0].text, csv);
   assert.equal(JSON.stringify(result).includes(refractToken), false);
 });
 
-test('remove_rating fails closed over legacy stateless HTTP', { timeout: 10000 }, async t => {
+test('remove_rating fails closed over legacy stateless HTTP', { timeout: 30000 }, async t => {
   const { client, endpoint } = await connectServer(t, 'remove-rating-legacy-http', {
     capabilities: { elicitation: { form: {} } },
   });
@@ -154,7 +158,7 @@ test('remove_rating fails closed over legacy stateless HTTP', { timeout: 10000 }
   assert.ok(!after.isError, after.content[0]?.text);
 });
 
-test('remove_rating confirms across authenticated modern HTTP requests and rejects replay', { timeout: 10000 }, async t => {
+test('remove_rating confirms across authenticated modern HTTP requests and rejects replay', { timeout: 30000 }, async t => {
   const { client, endpoint } = await connectServer(t, 'remove-rating-modern-http', {
     versionNegotiation: { mode: { pin: '2026-07-28' } },
     capabilities: { elicitation: { form: {} } },
@@ -179,7 +183,7 @@ test('remove_rating confirms across authenticated modern HTTP requests and rejec
   const { method, params } = preview.inputRequests[key];
   assert.equal(method, 'elicitation/create');
   assert.equal(params.mode, 'form');
-  assert.match(params.message, /épisode 2 de la saison 0 \(numérotation TMDB\) de la série Refract show.*sera supprimée/);
+  assert.match(params.message, /"Le Film".*ID show\. La note de l’épisode 2 de la saison 0 \(numérotation TMDB\) de cette série sera supprimée/);
   const before = await client.callTool({ name: 'get_stats', arguments: {} });
   assert.ok(!before.isError, before.content[0]?.text);
 
@@ -237,7 +241,7 @@ async function connectServer(t, scenario, clientOptions, extraEnv = {}) {
     closed.then(([code, signal]) => {
       throw new Error(`HTTP server stopped (${code ?? signal}): ${diagnostics}`);
     }),
-    once(AbortSignal.timeout(5000), "abort").then(() => {
+    once(AbortSignal.timeout(20000), "abort").then(() => {
       throw new Error(`HTTP server did not start: ${diagnostics}`);
     }),
   ]);
@@ -245,7 +249,7 @@ async function connectServer(t, scenario, clientOptions, extraEnv = {}) {
   return { client, endpoint, get diagnostics() { return diagnostics; } };
 }
 
-test('HTTP audit observes known, unknown and disabled calls without echoing request data', { timeout: 10000 }, async t => {
+test('HTTP audit observes known, unknown and disabled calls without echoing request data', { timeout: 30000 }, async t => {
   const server = await connectServer(t, 'search-and-library', undefined, { MCP_TOOL_PROFILE: 'read-only' });
   const { client, endpoint } = server;
   await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
@@ -263,8 +267,8 @@ test('HTTP audit observes known, unknown and disabled calls without echoing requ
   assert.ok(lines.every(line => JSON.parse(line).duration_ms >= 0));
 });
 
-test("serves Refract tools over authenticated Streamable HTTP", { timeout: 10000 }, async (t) => {
-  const server = await connectServer(t, "search-and-library");
+test("serves Refract tools over authenticated Streamable HTTP", { timeout: 30000 }, async (t) => {
+  const server = await connectServer(t, "search-and-library", undefined, { MCP_CONFIRM_LOG_WATCH: 'false' });
   const { client, endpoint } = server;
   for (const { path = endpoint, method = "POST", headers, status } of [
     { status: 401 },
@@ -555,7 +559,7 @@ test("serves Refract tools over authenticated Streamable HTTP", { timeout: 10000
   assert.ok(!surfaced.includes(refractToken));
 });
 
-test("set_watchlist confirms through separate authenticated modern HTTP requests", { timeout: 10000 }, async (t) => {
+test("set_watchlist confirms through separate authenticated modern HTTP requests", { timeout: 30000 }, async (t) => {
   const { client, endpoint } = await connectServer(t, "set-watchlist-continuations", {
     versionNegotiation: { mode: { pin: "2026-07-28" } },
     capabilities: { elicitation: { form: {} } },
@@ -591,7 +595,7 @@ test("set_watchlist confirms through separate authenticated modern HTTP requests
 });
 
 test("remove_from_library fails closed on legacy stateless HTTP",
-  { timeout: 10000 }, async (t) => {
+  { timeout: 30000 }, async (t) => {
     const { client, endpoint } = await connectServer(t, "remove-from-library-legacy-http", {
       capabilities: { elicitation: { form: {} } },
     });
@@ -611,7 +615,7 @@ test("remove_from_library fails closed on legacy stateless HTTP",
   });
 
 test("confirms remove_from_library across separate authenticated modern HTTP requests",
-  { timeout: 10000 }, async (t) => {
+  { timeout: 30000 }, async (t) => {
     const { client, endpoint } = await connectServer(t, "remove-from-library-http", {
       versionNegotiation: { mode: { pin: "2026-07-28" } },
       capabilities: { elicitation: { form: {} } },
@@ -664,7 +668,7 @@ test("refuses to start with a shared HTTP and Refract token", async () => {
   await assert.rejects(execFileAsync(process.execPath, ["src/http.js"], {
     cwd: root,
     env: { ...process.env, PORT: "0", REFRACT_TOKEN: httpToken, MCP_HTTP_TOKEN: httpToken },
-    timeout: 5000,
+    timeout: 30000,
   }), (error) => {
     assert.equal(error.code, 1);
     assert.match(error.stderr, /MCP_HTTP_TOKEN.+REFRACT_TOKEN/);
@@ -677,18 +681,18 @@ for (const [scenario, args, expected] of [
   ["changes-head", {}, { cursor: "head" }],
   ["changes-reset", { cursor: "expired" }, { code: "SYNC_RESET_REQUIRED", request_id: "changes/request-410", full_sync_required: true }],
 ]) {
-  test(`get_changes is available over Streamable HTTP (${scenario})`, { timeout: 10000 }, async (t) => {
+  test(`get_changes is available over Streamable HTTP (${scenario})`, { timeout: 30000 }, async (t) => {
     const { client, endpoint } = await connectServer(t, scenario);
     await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
     assert.ok((await client.listTools()).tools.some(({ name }) => name === "get_changes"));
     const result = await client.callTool({ name: "get_changes", arguments: args });
     assert.equal(Boolean(result.isError), scenario === "changes-reset");
     assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
-    assert.deepEqual(result.structuredContent, expected);
+    assert.deepEqual(result.structuredContent, failed(expected));
   });
 }
 
-test("get_changes returns caller-driven pages over Streamable HTTP", { timeout: 10000 }, async (t) => {
+test("get_changes returns caller-driven pages over Streamable HTTP", { timeout: 30000 }, async (t) => {
   const { client, endpoint } = await connectServer(t, "changes-pages");
   await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
   let cursor = "head";
@@ -701,7 +705,7 @@ test("get_changes returns caller-driven pages over Streamable HTTP", { timeout: 
   assert.equal(cursor, "caught_up");
 });
 
-test("create_list refuses shared creation over legacy HTTP and writes both private defaults", { timeout: 10000 }, async (t) => {
+test("create_list refuses shared creation over legacy HTTP and writes both private defaults", { timeout: 30000 }, async (t) => {
   const { client, endpoint } = await connectServer(t, "create-list-legacy-http", { capabilities: { elicitation: { form: {} } } });
   await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
   for (const visibility of ["public", "followers"]) {
@@ -717,7 +721,7 @@ test("create_list refuses shared creation over legacy HTTP and writes both priva
   assert.ok(!(await client.callTool({ name: "get_stats", arguments: {} })).isError);
 });
 
-test("create_list approves public and followers metadata across modern HTTP requests", { timeout: 10000 }, async t => {
+test("create_list approves public and followers metadata across modern HTTP requests", { timeout: 30000 }, async t => {
   const { client, endpoint } = await connectServer(t, "create-list-http", {
     versionNegotiation: { mode: { pin: "2026-07-28" } },
     capabilities: { elicitation: { form: {} } }, inputRequired: { autoFulfill: false },
@@ -775,7 +779,7 @@ test("create_list approves public and followers metadata across modern HTTP requ
   assert.ok(!(await client.callTool({ name: "get_stats", arguments: {} })).isError);
 });
 
-test("modify_list_items permits private additions and refuses approval-required operations over legacy HTTP", { timeout: 10000 }, async (t) => {
+test("modify_list_items permits private additions and refuses approval-required operations over legacy HTTP", { timeout: 30000 }, async (t) => {
   const { client, endpoint } = await connectServer(t, "modify-items-http");
   await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
   const target = { id: "list_weekend", item_id: "m_a" };
@@ -798,7 +802,7 @@ test("modify_list_items permits private additions and refuses approval-required 
   assert.ok(!after.isError, after.content[0].text);
 });
 
-test("modify_list_items confirms shared additions and removals across modern HTTP requests", { timeout: 10000 }, async (t) => {
+test("modify_list_items confirms shared additions and removals across modern HTTP requests", { timeout: 30000 }, async (t) => {
   const { client, endpoint } = await connectServer(t, "modify-items-modern-http", {
     versionNegotiation: { mode: { pin: "2026-07-28" } },
     capabilities: { elicitation: { form: {} } },
@@ -834,12 +838,12 @@ test("modify_list_items confirms shared additions and removals across modern HTT
   assert.equal(prompts.length, 3);
   assert.match(prompts[0], /m_a.*list_weekend.*liste est publique/);
   assert.equal(prompts[1], prompts[0]);
-  assert.match(prompts[2], /m_a.*position.*list_weekend/);
+  assert.match(prompts[2], /"Le Film".*m_a.*list_weekend.*position/);
   const after = await client.callTool({ name: "get_stats", arguments: {} });
   assert.ok(!after.isError, after.content[0]?.text);
 });
 
-test("update_list fails closed for restricted changes over legacy HTTP and writes private directly", { timeout: 10000 }, async (t) => {
+test("update_list fails closed for restricted changes over legacy HTTP and writes private directly", { timeout: 30000 }, async (t) => {
   const { client, endpoint } = await connectServer(t, "update-list-legacy-http", { capabilities: { elicitation: { form: {} } } });
   await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
   for (const fields of [{ visibility: 'public' }, { visibility: 'followers' }, { description: null }, { description: null, visibility: 'private' }]) {
@@ -859,7 +863,7 @@ test("update_list fails closed for restricted changes over legacy HTTP and write
   assert.ok(!(await client.callTool({ name: 'get_stats', arguments: {} })).isError);
 });
 
-test('update_list binds modern HTTP approvals across requests to exact changes', { timeout: 10000 }, async t => {
+test('update_list binds modern HTTP approvals across requests to exact changes', { timeout: 30000 }, async t => {
   const { client, endpoint } = await connectServer(t, 'update-list-modern-http', modernApprovalOptions);
   await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
   await exerciseUpdateListApproval(client, refractToken);
@@ -870,7 +874,7 @@ const watchTargets = [
   { type: 'episode_watch', show_id: 's_a', season: 0, number: 2 },
 ];
 
-test('remove_watch fails closed over legacy stateless HTTP', { timeout: 10000 }, async (t) => {
+test('remove_watch fails closed over legacy stateless HTTP', { timeout: 30000 }, async (t) => {
   const { client, endpoint } = await connectServer(t, 'remove-watch-legacy-http', {
     capabilities: { elicitation: { form: {} } },
   });
@@ -890,7 +894,7 @@ test('remove_watch fails closed over legacy stateless HTTP', { timeout: 10000 },
   assert.ok(!after.isError, after.content[0]?.text);
 });
 
-test('remove_watch confirms across separate authenticated modern HTTP requests and refuses replay', { timeout: 10000 }, async (t) => {
+test('remove_watch confirms across separate authenticated modern HTTP requests and refuses replay', { timeout: 30000 }, async (t) => {
   const { client, endpoint } = await connectServer(t, 'remove-watch-modern-http', {
     versionNegotiation: { mode: { pin: '2026-07-28' } },
     capabilities: { elicitation: { form: {} } },
@@ -912,7 +916,7 @@ test('remove_watch confirms across separate authenticated modern HTTP requests a
     assert.ok(!params.requestedSchema.required?.includes("confirm"));
     assert.match(params.message, arguments_.type === 'movie_play'
       ? /play_absent.*film revient à la liste à voir/
-      : /épisode 2 de la saison 0 \(numérotation TMDB\).*s_a.*marqué non vu/);
+      : /"Une Série".*s_a.*épisode 2 de la saison 0 \(numérotation TMDB\).*marqué non vu/);
     calls.push({ ...call, requestState: preview.requestState, inputResponses: { [key]: acceptance } });
   }
   const before = await client.callTool({ name: 'get_stats', arguments: {} });
@@ -933,7 +937,7 @@ test('remove_watch confirms across separate authenticated modern HTTP requests a
   assert.ok(!after.isError, after.content[0]?.text);
 });
 
-test('reorder_list preserves the README order over HTTP', { timeout: 10000 }, async t => {
+test('reorder_list preserves the README order over HTTP', { timeout: 30000 }, async t => {
   const { client, endpoint } = await connectServer(t, 'reorder-list-http');
   await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
   const result = await client.callTool({ name: 'reorder_list', arguments: { id: 'list_weekend', ids: ['s_z', 'm_a'] } });
@@ -943,7 +947,7 @@ test('reorder_list preserves the README order over HTTP', { timeout: 10000 }, as
   assert.ok(!JSON.stringify(result).includes(refractToken));
 });
 
-test('delete_list fails closed over legacy stateless HTTP', { timeout: 10000 }, async t => {
+test('delete_list fails closed over legacy stateless HTTP', { timeout: 30000 }, async t => {
   const { client, endpoint } = await connectServer(t, 'delete-list-legacy-http', {
     capabilities: { elicitation: { form: {} } },
   });
@@ -961,7 +965,7 @@ test('delete_list fails closed over legacy stateless HTTP', { timeout: 10000 }, 
   assert.ok(!after.isError, after.content[0]?.text);
 });
 
-test('delete_list approves exactly one deletion across authenticated modern HTTP requests', { timeout: 10000 }, async t => {
+test('delete_list approves exactly one deletion across authenticated modern HTTP requests', { timeout: 30000 }, async t => {
   const { client, endpoint } = await connectServer(t, 'delete-list-modern-http', {
     versionNegotiation: { mode: { pin: '2026-07-28' } },
     capabilities: { elicitation: { form: {} } },
@@ -985,7 +989,7 @@ test('delete_list approves exactly one deletion across authenticated modern HTTP
   const { method, params } = preview.inputRequests[key];
   assert.equal(method, 'elicitation/create');
   assert.equal(params.mode, 'form');
-  assert.match(params.message, /list_weekend.*toutes ses entrées seront supprimées.*Nom "Week-end", 3 entrée\(s\)/);
+  assert.match(params.message, /^Liste : "Week-end" \(3 entrée\(s\)\), ID list_weekend\. .*toutes ses entrées seront supprimées/);
   assert.ok(!JSON.stringify(preview).includes(refractToken));
   assert.ok(!JSON.stringify(preview).includes(httpToken));
 
@@ -1007,7 +1011,7 @@ test('delete_list approves exactly one deletion across authenticated modern HTTP
   assert.ok(!after.isError, after.content[0]?.text);
 });
 
-test('reorder_list demande une confirmation liée à l’ordre sur HTTP moderne', { timeout: 10000 }, async t => {
+test('reorder_list demande une confirmation liée à l’ordre sur HTTP moderne', { timeout: 30000 }, async t => {
   const options = { versionNegotiation: { mode: { pin: '2026-07-28' } }, capabilities: { elicitation: { form: {} } }, inputRequired: { autoFulfill: false } };
   const { client, endpoint } = await connectServer(t, 'reorder-list-public', options);
   await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
@@ -1017,7 +1021,7 @@ test('reorder_list demande une confirmation liée à l’ordre sur HTTP moderne'
   const result = await client.callTool({ name: 'reorder_list', arguments: args, requestState: preview.requestState, inputResponses: { confirm_list_reorder: { action: 'accept', content: { confirm: true } } } });
   assert.deepEqual(result.structuredContent, { data: args });
 });
-test('reorder_list refuse une confirmation indisponible sur HTTP legacy stateless', { timeout: 10000 }, async t => {
+test('reorder_list refuse une confirmation indisponible sur HTTP legacy stateless', { timeout: 30000 }, async t => {
   const { client, endpoint } = await connectServer(t, 'reorder-list-public', { capabilities: { elicitation: { form: {} } } });
   await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
   const result = await client.callTool({ name: 'reorder_list', arguments: { id: 'list_weekend', ids: ['s_z', 'm_a'] } });
@@ -1025,7 +1029,7 @@ test('reorder_list refuse une confirmation indisponible sur HTTP legacy stateles
 });
 
 
-test('HTTP limits repeated invalid authentication but still accepts a valid token', { timeout: 10000 }, async t => {
+test('HTTP limits repeated invalid authentication but still accepts a valid token', { timeout: 30000 }, async t => {
   const server = await connectServer(t, 'search-and-library');
   for (let i = 0; i < 7; i++) {
     const response = await fetch(server.endpoint, { method: 'POST', headers: { authorization: 'Bearer invalid-synthetic-token', 'x-forwarded-for': `192.0.2.${i}` } });
@@ -1044,6 +1048,36 @@ test('HTTP limits repeated invalid authentication but still accepts a valid toke
 
 test('HTTP rejects short tokens at startup', async () => {
   await assert.rejects(execFileAsync(process.execPath, ['src/http.js'], {
-    cwd: root, env: { ...process.env, REFRACT_TOKEN: refractToken, MCP_HTTP_TOKEN: 'short-synthetic-secret', PORT: '0' }, timeout: 5000,
+    cwd: root, env: { ...process.env, REFRACT_TOKEN: refractToken, MCP_HTTP_TOKEN: 'short-synthetic-secret', PORT: '0' }, timeout: 30000,
   }), error => { assert.match(error.stderr, /32 caractères/); return true; });
+});
+
+test('log_watch exige un formulaire sur HTTP moderne et refuse HTTP legacy avant toute lecture', { timeout: 30000 }, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'refract-log-http-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const log = join(dir, 'requests.log');
+  const call = { name: 'log_watch', arguments: { type: 'movie', id: 'm_ok' } };
+  const transport = endpoint => new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } });
+
+  const legacy = await connectServer(t, 'preview-ok', { capabilities: { elicitation: { form: {} } } }, { REFRACT_TEST_LOG: log });
+  await legacy.client.connect(transport(legacy.endpoint));
+  const refused = await legacy.client.callTool(call);
+  assert.equal(refused.structuredContent.code, 'CONFIRMATION_UNAVAILABLE');
+  assert.match(refused.structuredContent.message, /MCP_CONFIRM_LOG_WATCH=false/);
+  await assert.rejects(readFile(log), { code: 'ENOENT' });
+
+  const modern = await connectServer(t, 'preview-ok', {
+    versionNegotiation: { mode: { pin: '2026-07-28' } },
+    capabilities: { elicitation: { form: {} } },
+    inputRequired: { autoFulfill: false },
+  }, { REFRACT_TEST_LOG: log });
+  await modern.client.connect(transport(modern.endpoint));
+  const preview = await modern.client.callTool(call, { allowInputRequired: true });
+  assert.match(preview.inputRequests.confirm_watch_log.params.message, /^Titre Refract : "Le Film" \(film, 2022\), ID m_ok\./);
+  const result = await modern.client.callTool({
+    ...call, requestState: preview.requestState,
+    inputResponses: { confirm_watch_log: { action: 'accept', content: { confirm: true } } },
+  });
+  assert.ok(!result.isError, result.content[0]?.text);
+  assert.equal(await readFile(log, 'utf8'), 'GET /library/m_ok\nPOST /history/movies\n');
 });

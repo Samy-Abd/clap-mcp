@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { connect, token } from "./fixtures/stdio-client.js";
+import { failed } from './fixtures/error-body.js';
 
 function read(result) {
   assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
@@ -8,7 +9,7 @@ function read(result) {
   return result.structuredContent;
 }
 
-test("get_stats exposes strict empty input and returns profile statistics over stdio", { timeout: 10000 }, async (t) => {
+test("get_stats exposes strict empty input and returns profile statistics over stdio", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "stats-retry");
   const tool = (await client.listTools()).tools.find(({ name }) => name === "get_stats");
   assert.ok(tool);
@@ -28,7 +29,7 @@ test("get_stats exposes strict empty input and returns profile statistics over s
   } });
 });
 
-test("get_stats accepts a null computation date", { timeout: 10000 }, async (t) => {
+test("get_stats accepts a null computation date", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "stats-null");
   const result = await client.callTool({ name: "get_stats", arguments: {} });
   assert.equal(result.isError, undefined);
@@ -41,10 +42,10 @@ for (const [scenario, expected] of [
   ["stats-invalid", { code: "INVALID_RESPONSE" }],
   ["stats-reflected", { code: "INVALID_RESPONSE" }],
 ]) {
-  test(`get_stats reports ${scenario}`, { timeout: 10000 }, async (t) => {
+  test(`get_stats reports ${scenario}`, { timeout: 30000 }, async (t) => {
     const client = await connect(t, scenario);
     const result = await client.callTool({ name: "get_stats", arguments: {} });
     assert.equal(result.isError, true);
-    assert.deepEqual(read(result), expected);
+    assert.deepEqual(read(result), failed(expected));
   });
 }

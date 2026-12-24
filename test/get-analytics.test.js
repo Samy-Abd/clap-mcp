@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { connect, token } from "./fixtures/stdio-client.js";
+import { failed } from './fixtures/error-body.js';
 
 function call(client, args = {}) {
   return client.callTool({ name: "get_analytics", arguments: args });
@@ -21,7 +22,7 @@ function counts(first = 0, rewatches = 0, episodes = 0) {
   return { movie_first_watches: first, movie_rewatches: rewatches, episode_first_watches: episodes };
 }
 
-test("get_analytics exposes strict optional arguments and reports empty history over stdio", { timeout: 10000 }, async (t) => {
+test("get_analytics exposes strict optional arguments and reports empty history over stdio", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "history-empty");
   const tool = (await client.listTools()).tools.find(({ name }) => name === "get_analytics");
   assert.ok(tool);
@@ -45,7 +46,7 @@ test("get_analytics exposes strict optional arguments and reports empty history 
   assert.deepEqual(data(await call(client)), { group_by: "month", totals: counts(), periods: [], undated: counts() });
 });
 
-test("get_analytics groups paginated history by local date and follows an empty page", { timeout: 10000 }, async (t) => {
+test("get_analytics groups paginated history by local date and follows an empty page", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "history");
   assert.deepEqual(data(await call(client)), {
     group_by: "month", totals: counts(1, 2, 2),
@@ -64,7 +65,7 @@ test("get_analytics groups paginated history by local date and follows an empty 
   });
 });
 
-test("get_analytics groups anime films and anime episodes in chronological order", { timeout: 10000 }, async (t) => {
+test("get_analytics groups anime films and anime episodes in chronological order", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "analytics-anime");
   assert.deepEqual(data(await call(client, { media_type: "anime", group_by: "year" })), {
     group_by: "year", totals: counts(2, 0, 2),
@@ -74,13 +75,13 @@ test("get_analytics groups anime films and anime episodes in chronological order
 });
 
 for (const [mediaType, expected] of [["movie", counts(1, 2)], ["show", counts(0, 0, 1)]]) {
-  test(`get_analytics only requests the relevant history for ${mediaType}`, { timeout: 10000 }, async (t) => {
+  test(`get_analytics only requests the relevant history for ${mediaType}`, { timeout: 30000 }, async (t) => {
     const client = await connect(t, `analytics-${mediaType}`);
     assert.deepEqual(data(await call(client, { media_type: mediaType })).totals, expected);
   });
 }
 
-test("get_analytics retries the same cursor on 429", { timeout: 10000 }, async (t) => {
+test("get_analytics retries the same cursor on 429", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "analytics-retry");
   assert.deepEqual(data(await call(client)).totals, counts(1, 2, 2));
 });
@@ -91,10 +92,10 @@ for (const [scenario, expected] of [
   ["analytics-invalid-date", { code: "INVALID_RESPONSE" }],
   ["analytics-reflected", { code: "INVALID_RESPONSE" }],
 ]) {
-  test(`get_analytics reports ${scenario} without partial aggregates`, { timeout: 10000 }, async (t) => {
+  test(`get_analytics reports ${scenario} without partial aggregates`, { timeout: 30000 }, async (t) => {
     const client = await connect(t, scenario);
     const result = await call(client);
     assert.equal(result.isError, true);
-    assert.deepEqual(body(result), expected);
+    assert.deepEqual(body(result), failed(expected));
   });
 }

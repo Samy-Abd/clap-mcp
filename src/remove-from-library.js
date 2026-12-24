@@ -1,5 +1,6 @@
 import * as z from 'zod/v4';
 import { createHash } from 'node:crypto';
+import { describeWork, displayText, unverifiedWork } from './approval-preview.js';
 import { REFRACT_ID_FORMAT, RefractError } from './refract-client.js';
 import { createToolApproval, isApprovalContinuation } from './tool-approval.js';
 import { refractErrorResponse } from './tool-response.js';
@@ -41,14 +42,7 @@ const libraryObservation = z.object({
   }).nullable(),
 });
 
-const MAX_TITLE_LENGTH = 120;
 const STALE_LIBRARY_ENTRY = 'STALE_LIBRARY_ENTRY';
-
-function displayTitle(value) {
-  if (typeof value !== 'string') return;
-  const clean = value.slice(0, MAX_TITLE_LENGTH).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]/gu, ' ').trim();
-  if (clean) return clean + (value.length > MAX_TITLE_LENGTH ? '…' : '');
-}
 
 async function observeLibraryEntry(client, id, signal) {
   let item;
@@ -65,18 +59,19 @@ async function observeLibraryEntry(client, id, signal) {
   if (!observed.success) {
     throw new RefractError('Refract returned an invalid library entry.', { code: 'INVALID_RESPONSE' });
   }
-  const title = displayTitle(item.title) ?? displayTitle(item.original_title);
-  return { title, snapshot: createHash('sha256').update(JSON.stringify({ ...observed.data, title })).digest('hex') };
+  const title = displayText(item.title) ?? displayText(item.original_title);
+  return { item, snapshot: createHash('sha256').update(JSON.stringify({ ...observed.data, title })).digest('hex') };
 }
 
-function preview(id, { title, snapshot }) {
-  const name = title ? `, titre ${JSON.stringify(title)}` : '';
-  const absence = snapshot === null ? ' Refract indique que cette œuvre est actuellement absente de la bibliothèque.' : '';
+function preview(id, { item, snapshot }) {
+  const work = snapshot === null
+    ? unverifiedWork(id, 'œuvre actuellement absente de la bibliothèque Refract')
+    : describeWork(id, item);
   return {
     snapshot,
-    message: `Retrait de l’œuvre Refract ID ${id}${name}. `
-      + 'Ce retrait efface de façon irréversible son statut, les visionnages (y compris les épisodes et séances), la note et la critique associée.'
-      + `${absence} Confirmez-vous ce retrait ?`,
+    message: `${work} Retrait de la bibliothèque : `
+      + 'ce retrait efface de façon irréversible son statut, les visionnages (y compris les épisodes et séances), la note et la critique associée. '
+      + 'Confirmez-vous ce retrait ?',
     description: 'Je confirme le retrait de cette œuvre de ma bibliothèque et l’effacement des données associées.',
   };
 }

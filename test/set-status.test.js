@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { connect, token } from "./fixtures/stdio-client.js";
 import { exerciseStatusApproval, statusApprovalOptions } from './fixtures/set-status-approval.js';
+import { failed } from './fixtures/error-body.js';
 
 const movie = { id: "m_a", status: "planned" };
 const timeout = 10000;
@@ -106,12 +107,12 @@ test("set_status forwards Refract problems and rejects inconsistent library entr
       [{ ...movie, id: "m_denied" }, { code: "INSUFFICIENT_SCOPE", request_id: "set-status/request-403" }],
       [{ ...movie, id: "m_missing" }, { code: "NOT_FOUND", request_id: "set-status/request-404" }],
       [{ ...movie, id: "m_conflict" }, { code: "CONFLICT", request_id: "set-status/request-409" }],
+      [{ ...movie, id: "m_wrong_id" }, { code: "INVALID_RESPONSE" }],
+      [{ ...movie, id: "m_wrong_status" }, { code: "INVALID_RESPONSE" }],
       [{ ...movie, id: "m_rate_limit" }, {
         code: "RATE_LIMITED", request_id: "set-status/request-429", retry_after_seconds: 120,
       }],
-      [{ ...movie, id: "m_wrong_id" }, { code: "INVALID_RESPONSE" }],
-      [{ ...movie, id: "m_wrong_status" }, { code: "INVALID_RESPONSE" }],
     ]) {
-      assert.deepEqual(readResult(await setStatus(client, args), true), expected, JSON.stringify(args));
+      assert.deepEqual(readResult(await setStatus(client, args), true), failed(expected), JSON.stringify(args));
     }
   });

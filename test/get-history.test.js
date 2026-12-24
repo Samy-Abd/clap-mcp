@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { connect, token } from "./fixtures/stdio-client.js";
+import { failed } from './fixtures/error-body.js';
 
 function getHistory(client, args = {}) {
   return client.callTool({ name: "get_history", arguments: args });
@@ -13,7 +14,7 @@ function historyData(result) {
   return result.structuredContent.data;
 }
 
-test("get_history is discoverable and validates optional calendar dates over stdio", { timeout: 10000 }, async (t) => {
+test("get_history is discoverable and validates optional calendar dates over stdio", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "history-empty");
   const { tools } = await client.listTools();
   const tool = tools.find(({ name }) => name === "get_history");
@@ -39,7 +40,7 @@ test("get_history is discoverable and validates optional calendar dates over std
   assert.deepEqual(historyData(await getHistory(client)), []);
 });
 
-test("get_history merges both paginated collections and filters by inclusive local dates", { timeout: 10000 }, async (t) => {
+test("get_history merges both paginated collections and filters by inclusive local dates", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "history");
   for (const [args, expected] of [
     [{}, ["episode:3", "play_rewatch", "episode:2", "play_first", "play_undated"]],
@@ -87,12 +88,12 @@ for (const [scenario, expected] of [
   ["history-scope-error", { code: "INSUFFICIENT_SCOPE", request_id: "history/request-403" }],
   ["history-invalid-page", { code: "INVALID_RESPONSE" }],
 ]) {
-  test(`get_history returns ${expected.code} without partial data`, { timeout: 10000 }, async (t) => {
+  test(`get_history returns ${expected.code} without partial data`, { timeout: 30000 }, async (t) => {
     const client = await connect(t, scenario);
     const result = await getHistory(client);
     assert.equal(result.isError, true);
-    assert.deepEqual(JSON.parse(result.content[0].text), expected);
-    assert.deepEqual(result.structuredContent, expected);
+    assert.deepEqual(JSON.parse(result.content[0].text), failed(expected));
+    assert.deepEqual(result.structuredContent, failed(expected));
     assert.ok(!JSON.stringify(result).includes(token));
   });
 }

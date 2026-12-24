@@ -1,5 +1,7 @@
 import * as z from 'zod/v4';
+import { needsPreview, previewWork } from './approval-preview.js';
 import { IDEMPOTENCY_KEY_FORMAT, RefractError } from './refract-client.js';
+import { createToolApproval, isApprovalContinuation } from './tool-approval.js';
 import { refractErrorResponse } from './tool-response.js';
 
 const inputSchema = z.strictObject({
@@ -34,16 +36,53 @@ function validMovieResult(data, id) {
   ));
 }
 
-export function registerLogWatch(server, client) {
-  server.registerTool(
+function approvalPrompt(work, { type, season, number, watched_at: watchedAt }) {
+  const date = `Date de visionnage : ${watchedAt ?? 'maintenant (heure de l’écriture)'}.`;
+  const effect = type === 'movie'
+    ? 'Enregistre une nouvelle séance de ce film, ou un revisionnage s’il a déjà été vu.'
+    : `Marque vu l’épisode ${number} de la saison ${season} (numérotation TMDB) de cette série, qui peut être ajoutée à la bibliothèque. Un épisode déjà vu conserve sa date.`;
+  return {
+    message: `${work} ${date} ${effect} Confirmez-vous cet enregistrement ?`,
+    description: 'Je confirme l’enregistrement de ce visionnage.',
+  };
+}
+
+export function createLogWatchRegistration(client, approvalStorage, env = process.env) {
+  const setting = env.MCP_CONFIRM_LOG_WATCH;
+  if (setting !== undefined && setting !== 'true' && setting !== 'false') {
+    throw new Error('MCP_CONFIRM_LOG_WATCH doit valoir true ou false.');
+  }
+  const confirmRequired = setting !== 'false';
+  const approval = createToolApproval({
+    storage: approvalStorage,
+    key: 'confirm_watch_log',
+    invalidMessage: 'L’enregistrement exige une approbation explicite valide pour ce visionnage. Relancez l’appel pour demander une nouvelle approbation.',
+    unavailableMessage: 'L’enregistrement exige un client MCP compatible avec les formulaires. Utilisez MCP 2026-07-28 sur HTTP ou un client compatible sur stdio. L’administrateur peut désactiver cette confirmation avec MCP_CONFIRM_LOG_WATCH=false.',
+  });
+
+  return (server, context) => server.registerTool(
     'log_watch',
     {
-      description: 'Enregistre un visionnage ou revisionnage de film, ou marque un épisode vu (scope history:write). Marquer un épisode vu peut ajouter sa série à la bibliothèque et conserve la date si l’épisode était déjà vu.',
+      description: 'Enregistre un visionnage ou revisionnage de film, ou marque un épisode vu (scope history:write). Marquer un épisode vu peut ajouter sa série à la bibliothèque et conserve la date si l’épisode était déjà vu.'
+        + (confirmRequired ? ' Un formulaire MCP présente le titre, la date et les effets et exige l’accord explicite de l’utilisateur.' : ''),
       inputSchema,
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+      // Un visionnage peut modifier le statut d’une œuvre déjà présente.
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     },
-    async ({ type, id, season, number, watched_at: watchedAt, idempotency_key: idempotencyKey }, { signal }) => {
+    async (args, { mcpReq }) => {
+      const { type, id, season, number, watched_at: watchedAt, idempotency_key: idempotencyKey } = args;
+      const { signal } = mcpReq;
       try {
+        if (confirmRequired) {
+          const target = JSON.stringify({ type, id, season, number, watched_at: watchedAt, idempotency_key: idempotencyKey });
+          const prompt = needsPreview(mcpReq, context)
+            ? approvalPrompt(await previewWork(client, id, signal), args) : undefined;
+          const approvalResult = approval.require(mcpReq, context, target, prompt);
+          if (approvalResult) return approvalResult;
+        } else if (isApprovalContinuation(mcpReq)) {
+          return approval.invalid();
+        }
+
         const data = type === 'movie'
           ? await client.logMovieWatch(id, { watchedAt, idempotencyKey, signal, validate: data => validMovieResult(data, id) })
           : await client.logEpisodeWatch(id, season, number, { watchedAt, signal });

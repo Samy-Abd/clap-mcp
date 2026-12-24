@@ -28,7 +28,8 @@ const titles = Object.freeze({
   get_list_items: 'Consulter les éléments d’une liste', modify_list_items: 'Modifier les éléments d’une liste',
   get_changes: 'Synchroniser les changements', export_data: 'Exporter les données',
 });
-const datasets = Object.freeze(['library', 'watchlist', 'history', 'ratings', 'lists', 'list_items']);
+export const profiles = Object.freeze(['full', 'read-only', 'read-write']);
+export const datasets = Object.freeze(['library', 'watchlist', 'history', 'ratings', 'lists', 'list_items']);
 
 function denied() {
   const output = { code: 'MCP_ACCESS_DENIED', message: 'Cette opération est interdite par la configuration MCP.' };
@@ -36,8 +37,8 @@ function denied() {
 }
 
 export function createAccessPolicy(env = process.env) {
-  const profile = env.MCP_TOOL_PROFILE ?? 'full';
-  if (!['full', 'read-only', 'read-write'].includes(profile)) {
+  const profile = env.MCP_TOOL_PROFILE ?? 'read-only';
+  if (!profiles.includes(profile)) {
     throw new Error('MCP_TOOL_PROFILE doit valoir full, read-only ou read-write.');
   }
   const configured = env.MCP_EXPORT_DATASETS;
@@ -60,6 +61,7 @@ export function createAccessPolicy(env = process.env) {
     return false;
   }
   return Object.freeze({
+    profile,
     isKnown(name) { return Object.hasOwn(toolKinds, name); },
     isVisible,
     isAllowed(name, args) {

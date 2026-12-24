@@ -161,5 +161,5 @@ export const outputSchemas = {
   modify_list_items: z.object({ data: z.union([listItemSchema, mutationResult]) }),
   get_changes: z.object({ cursor: z.string().optional(), data: z.array(changeSchema).optional(), next_cursor: z.string().optional(), has_more: z.boolean().optional() })
     .refine(value => value.cursor !== undefined ? value.data === undefined && value.next_cursor === undefined && value.has_more === undefined : value.data !== undefined && value.next_cursor !== undefined && value.has_more !== undefined),
-  export_data: z.object({ data: z.object({ dataset: z.enum(['library', 'watchlist', 'history', 'ratings', 'lists', 'list_items']), format: z.enum(['json', 'csv']), count: integerSchema, content: z.string() }) }),
+  export_data: z.object({ data: z.object({ dataset: z.enum(['library', 'watchlist', 'history', 'ratings', 'lists', 'list_items']), format: z.enum(['json', 'csv']), count: integerSchema, content: z.string() }), next_cursor: z.string().nullable(), has_more: z.boolean() }),
 };

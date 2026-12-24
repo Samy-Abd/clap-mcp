@@ -35,7 +35,7 @@ export async function exerciseUpdateListApproval(client, token) {
     await invalid(resume(state));
   }
   const { state, message } = await preview();
-  assert.match(message, /list_weekend/);
+  assert.ok(message.startsWith('Liste : "Week-end" (2 entrée(s)), ID list_weekend.'), message);
   assert.match(message, /Partagée/);
   assert.match(message, /Nouvelle description `""`/);
   assert.match(message, /visible par tous/);
@@ -55,7 +55,7 @@ export async function exerciseUpdateListApproval(client, token) {
   const longDescription = '`<>&\u2028\u2066\n' + 'z'.repeat(1993);
   const escaped = await preview({ ...args, name: longName, description: longDescription });
   const quoted = [...escaped.message.matchAll(/`([^`]*)`/g)].map(match => JSON.parse(match[1]));
-  assert.deepEqual(quoted, [args.id, longName, longDescription]);
+  assert.deepEqual(quoted, [longName, longDescription]);
   assert.ok(!/[<>&\p{Cf}\p{Zl}\p{Zp}]/u.test(escaped.message));
   assert.ok(!(await client.callTool({ name: 'get_stats', arguments: {} })).isError);
   const responses = await Promise.all([resume(state), resume(state)]);

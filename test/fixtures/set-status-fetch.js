@@ -5,7 +5,7 @@ const modern = [
   ...Array.from({ length: 7 }, () => ['GET', 'm_a']), ['PUT', 'm_a', 'completed'],
   ['GET', 'unknown'], ['PUT', 'unknown', 'completed'], ['GET', 's_a'], ['PUT', 's_a', 'completed'],
   ...['planned', 'in_progress', 'on_hold', 'dropped', 'up_to_date'].map(status => ['PUT', 's_a', status]),
-  ...['denied', 'invalid_token', 'rate', 'server', 'other404', 'invalid', 'wrong_id', 'secret_response'].map(id => ['GET', id]),
+  ...['denied', 'invalid_token', 'server', 'other404', 'invalid', 'wrong_id', 'secret_response', 'rate'].map(id => ['GET', id]),
 ];
 const legacy = [
   ['GET', 'm_a'], ['GET', 'unknown'], ['GET', 's_a'], ['PUT', 's_a', 'completed'],

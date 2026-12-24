@@ -1,4 +1,5 @@
 import * as z from 'zod/v4';
+import { needsPreview, previewList } from './approval-preview.js';
 import { listSchema } from './get-lists.js';
 import { textSchema, quoteListMetadata } from './list-fields.js';
 import { REFRACT_ID_FORMAT, RefractError } from './refract-client.js';
@@ -16,7 +17,7 @@ const inputSchema = z.strictObject({
     .describe('Nouvelle visibilité. Omise : inchangée. public et followers exigent une approbation par formulaire MCP.'),
 });
 
-function approvalPrompt({ id, name, description, visibility }) {
+function approvalPrompt(list, { name, description, visibility }) {
   const fields = [
     name === undefined ? 'Nom inchangé.' : `Nouveau nom ${quoteListMetadata(name)}.`,
     description === undefined ? 'Description inchangée.' : description === null
@@ -26,7 +27,7 @@ function approvalPrompt({ id, name, description, visibility }) {
       : `La liste sera visible ${visibility === 'public' ? 'par tous' : 'par vos abonnés'}. Le nom, la description et le contenu existant de la liste seront visibles par ce même public.`,
   ];
   return {
-    message: `Modification de la liste Refract ${quoteListMetadata(id)}.\n\n${fields.join('\n')}\n\nLes champs omis restent inchangés. Confirmez-vous ces modifications ?`,
+    message: `${list} Modification de cette liste.\n\n${fields.join('\n')}\n\nLes champs omis restent inchangés. Confirmez-vous ces modifications ?`,
     description: 'Je confirme les modifications et leurs effets affichés pour cette liste.',
   };
 }
@@ -50,7 +51,9 @@ export function createUpdateListRegistration(client, approvalStorage) {
       try {
         if (visibility === 'public' || visibility === 'followers' || description === null) {
           client.assertShareableListMetadata(metadata);
-          const approvalResult = approval.require(mcpReq, context, JSON.stringify(metadata), approvalPrompt(metadata));
+          const prompt = needsPreview(mcpReq, context)
+            ? approvalPrompt(await previewList(client, id, mcpReq.signal), metadata) : undefined;
+          const approvalResult = approval.require(mcpReq, context, JSON.stringify(metadata), prompt);
           if (approvalResult) return approvalResult;
         } else if (isApprovalContinuation(mcpReq)) {
           return approval.invalid();

@@ -1,26 +1,19 @@
 import * as z from 'zod/v4';
+import { describeList, needsPreview } from './approval-preview.js';
 import { findOwnedList } from './find-owned-list.js';
 import { REFRACT_ID_FORMAT, RefractError } from './refract-client.js';
-import { createToolApproval, isApprovalContinuation } from './tool-approval.js';
+import { createToolApproval } from './tool-approval.js';
 import { refractErrorResponse } from './tool-response.js';
 
 const inputSchema = z.strictObject({
   id: z.string().min(1).max(64).regex(REFRACT_ID_FORMAT).describe('Identifiant de liste renvoyé par get_lists.'),
 });
 
-const MAX_NAME_LENGTH = 120;
 const DELETION_EFFECT = 'La liste et toutes ses entrées seront supprimées.';
 
-function approvalPrompt(id, list) {
-  const details = [];
-  if (list) {
-    const name = list.name.slice(0, MAX_NAME_LENGTH).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]/gu, ' ').trim();
-    if (name) details.push(`Nom ${JSON.stringify(name + (list.name.length > MAX_NAME_LENGTH ? '…' : ''))}`);
-    if (list.item_count >= 0) details.push(`${list.item_count} entrée(s)`);
-  }
-  const observed = details.length ? ` Métadonnées avant confirmation (${details.join(', ')}).` : '';
+function approvalPrompt(id, list, reason) {
   return {
-    message: `Liste Refract ID ${id}. ${DELETION_EFFECT}${observed} Confirmez-vous cette suppression ?`,
+    message: `${describeList(id, list, reason)} ${DELETION_EFFECT} Confirmez-vous cette suppression ?`,
     description: 'Je confirme la suppression de cette liste et de toutes ses entrées.',
   };
 }
@@ -41,15 +34,17 @@ export function createDeleteListRegistration(client, approvalStorage) {
     const { signal } = mcpReq;
     try {
       let prompt;
-      if (!isApprovalContinuation(mcpReq) && !(context.era === 'legacy' && context.requestInfo)) {
+      if (needsPreview(mcpReq, context)) {
         let list;
+        let reason;
         try {
           list = await findOwnedList(client, id, signal);
         } catch (error) {
           if (signal?.aborted || !(error instanceof RefractError) || error.code === 'REQUEST_CANCELLED') throw error;
+          if (error.code === 'INSUFFICIENT_SCOPE') reason = 'le jeton n’a pas le scope lists:read';
         }
         if (signal?.aborted) throw new RefractError('Refract lists request cancelled.', { code: 'REQUEST_CANCELLED' });
-        prompt = approvalPrompt(id, list);
+        prompt = approvalPrompt(id, list, reason);
       }
 
       const approvalResult = approval.require(mcpReq, context, id, prompt);

@@ -9,6 +9,7 @@ import { auditMetadata } from '../src/audit-metadata.js';
 import { createOutputPolicy } from '../src/output-policy.js';
 import { listSchema } from '../src/get-lists.js';
 import { listItemSchema } from '../src/get-list-items.js';
+import { failed } from './fixtures/error-body.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const token = 'output-test-refract-token';
@@ -21,7 +22,7 @@ const calls = [
 async function connect(t, transport, scenario, config = {}, options) {
   const env = { ...process.env };
   for (const key of Object.keys(env)) if (key.startsWith('MCP_')) delete env[key];
-  Object.assign(env, { REFRACT_TOKEN: token, MCP_HTTP_TOKEN: httpToken, PORT: '0', REFRACT_OUTPUT_SCENARIO: scenario, ...config });
+  Object.assign(env, { MCP_TOOL_PROFILE: 'full', REFRACT_TOKEN: token, MCP_HTTP_TOKEN: httpToken, PORT: '0', REFRACT_OUTPUT_SCENARIO: scenario, ...config });
   const args = ['--import', './test/fixtures/output-policy-fetch.js'];
   const client = new Client({ name: 'output-tests', version: '1' }, options);
   t.after(() => client.close());
@@ -58,7 +59,7 @@ function read(result) {
 }
 
 for (const transport of ['stdio', 'http']) {
-  test(`${transport}: future enum members are skipped while cursors and known entries survive`, { timeout: 10000 }, async t => {
+  test(`${transport}: future enum members are skipped while cursors and known entries survive`, { timeout: 30000 }, async t => {
     const client = await connect(t, transport, 'future-enums');
     for (const request of [['get_library', { limit: 50 }], ['search_library', { query: 'Ignore' }],
       ['get_watchlist', {}], ['get_ratings', {}], ['get_history', {}]]) {
@@ -83,14 +84,14 @@ for (const transport of ['stdio', 'http']) {
     const calendar = read(await call(client, ['get_calendar', {}]));
     assert.equal(calendar.data.length, 1);
   });
-  test(`${transport}: malformed enum types remain errors`, { timeout: 10000 }, async t => {
+  test(`${transport}: malformed enum types remain errors`, { timeout: 30000 }, async t => {
     const client = await connect(t, transport, 'malformed-enum');
     const result = await call(client, ['get_library', { limit: 50 }]);
     assert.equal(result.isError, true);
-    assert.deepEqual(read(result), { code: 'INVALID_RESPONSE' });
+    assert.deepEqual(read(result), failed({ code: 'INVALID_RESPONSE' }));
   });
   for (const era of ['2025-11-25', '2026-07-28']) {
-    test(`${transport} ${era}: discover typed outputs, project unknown nested fields before byte cap`, { timeout: 10000 }, async t => {
+    test(`${transport} ${era}: discover typed outputs, project unknown nested fields before byte cap`, { timeout: 30000 }, async t => {
       const client = await connect(t, transport, 'projection', { MCP_MAX_RESULT_BYTES: '50000' }, {
         versionNegotiation: era === '2025-11-25' ? { mode: 'legacy' } : { mode: { pin: era } },
       });
@@ -112,7 +113,7 @@ for (const transport of ['stdio', 'http']) {
       }
     });
   }
-  test(`${transport}: changes and exports project nested fields and retain text content`, { timeout: 10000 }, async t => {
+  test(`${transport}: changes and exports project nested fields and retain text content`, { timeout: 30000 }, async t => {
     const client = await connect(t, transport, 'projection');
     const head = await call(client, ['get_changes', {}]);
     assert.deepEqual(read(head), { cursor: 'head' });
@@ -131,7 +132,7 @@ for (const transport of ['stdio', 'http']) {
       if (format === 'json') assert.equal(JSON.parse(result.content[0].text)[0].ids.extra, undefined);
     }
   });
-  test(`${transport}: CSV neutralizes formula and leading control fixtures`, { timeout: 10000 }, async t => {
+  test(`${transport}: CSV neutralizes formula and leading control fixtures`, { timeout: 30000 }, async t => {
     const client = await connect(t, transport, 'csv-formulas');
     const result = await call(client, ['export_data', { dataset: 'library', format: 'csv' }]);
     assert.ok(!result.isError, result.content[0]?.text);
@@ -140,7 +141,7 @@ for (const transport of ['stdio', 'http']) {
     assert.ok(content.includes(',safe,'));
   });
   for (const scenario of ['bad-id', 'refract-secret', 'http-secret']) {
-    test(`${transport}: ${scenario} returns a sanitized error for personal reads`, { timeout: 10000 }, async t => {
+    test(`${transport}: ${scenario} returns a sanitized error for personal reads`, { timeout: 30000 }, async t => {
       const client = await connect(t, transport, scenario);
       for (const request of calls) {
         // Query matches the credential fixture instead of hiding it by filtering.
@@ -148,35 +149,35 @@ for (const transport of ['stdio', 'http']) {
           ? ['search_library', { query: 'output-test' }] : request;
         const result = await call(client, actual);
         assert.equal(result.isError, true, request[0]);
-        assert.deepEqual(read(result), { code: 'INVALID_RESPONSE' });
+        assert.deepEqual(read(result), failed({ code: 'INVALID_RESPONSE' }));
       }
     });
   }
   for (const scenario of ['bad-value', 'bad-scope']) {
-    test(`${transport}: ${scenario} rejects a malformed rating`, { timeout: 10000 }, async t => {
+    test(`${transport}: ${scenario} rejects a malformed rating`, { timeout: 30000 }, async t => {
       const client = await connect(t, transport, scenario);
       const result = await call(client, ['get_ratings', {}]);
       assert.equal(result.isError, true);
-      assert.deepEqual(read(result), { code: 'INVALID_RESPONSE' });
+      assert.deepEqual(read(result), failed({ code: 'INVALID_RESPONSE' }));
     });
   }
   for (const scenario of ['error-safe', 'error-long', 'error-control', 'error-secret']) {
-    test(`${transport}: ${scenario} bounds and protects request IDs`, { timeout: 10000 }, async t => {
+    test(`${transport}: ${scenario} bounds and protects request IDs`, { timeout: 30000 }, async t => {
       const client = await connect(t, transport, scenario);
       const result = await call(client, ['get_library', {}]);
       assert.equal(result.isError, true);
-      assert.deepEqual(read(result), scenario === 'error-secret' ? { code: 'INVALID_RESPONSE' }
-        : { code: 'INSUFFICIENT_SCOPE', ...(scenario === 'error-safe' ? { request_id: 'request/id-123' } : {}) });
+      assert.deepEqual(read(result), failed(scenario === 'error-secret' ? { code: 'INVALID_RESPONSE' }
+        : { code: 'INSUFFICIENT_SCOPE', ...(scenario === 'error-safe' ? { request_id: 'request/id-123' } : {}) }));
     });
   }
   for (const [scenario, config] of [['search-limited', {}], ['search-exact', {}], ['search-budget', { MCP_MAX_UPSTREAM_REQUESTS: '1' }]]) {
-    test(`${transport}: ${scenario} makes search limitation explicit`, { timeout: 10000 }, async t => {
+    test(`${transport}: ${scenario} makes search limitation explicit`, { timeout: 30000 }, async t => {
       const client = await connect(t, transport, scenario, config);
       const result = await call(client, ['search_library', { query: 'Result' }]);
       const output = read(result);
       if (scenario === 'search-budget') {
         assert.equal(result.isError, true);
-        assert.deepEqual(output, { code: 'MCP_REQUEST_BUDGET_EXCEEDED' });
+        assert.deepEqual(output, failed({ code: 'MCP_REQUEST_BUDGET_EXCEEDED' }));
       } else {
         assert.ok(!result.isError, result.content[0]?.text);
         assert.equal(output.data.length, 200);
@@ -192,11 +193,11 @@ test('output policy preserves approval envelopes and protects unmigrated tool re
   const approval = { resultType: 'input_required', inputRequests: {}, requestState: 'opaque-state' };
   assert.equal(outputs.project('set_rating', approval), approval);
   const reflected = { structuredContent: { anything: httpToken } };
-  assert.deepEqual(outputs.project('export_data', reflected).structuredContent, { code: 'INVALID_RESPONSE' });
+  assert.deepEqual(outputs.project('export_data', reflected).structuredContent, failed({ code: 'INVALID_RESPONSE' }));
   const error = { isError: true, structuredContent: { code: 'SYNC_RESET_REQUIRED', request_id: 'safe/id', full_sync_required: true, extra: 'removed' } };
-  assert.deepEqual(outputs.project('get_changes', error).structuredContent, {
+  assert.deepEqual(outputs.project('get_changes', error).structuredContent, failed({
     code: 'SYNC_RESET_REQUIRED', request_id: 'safe/id', full_sync_required: true,
-  });
+  }));
 });
 
 

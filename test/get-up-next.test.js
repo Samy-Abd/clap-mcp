@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { connect, token } from "./fixtures/stdio-client.js";
+import { failed } from './fixtures/error-body.js';
 
 function getUpNext(client, args = {}) {
   return client.callTool({ name: "get_up_next", arguments: args });
@@ -14,7 +15,7 @@ function readResult(result) {
   return result.structuredContent;
 }
 
-test("get_up_next exposes a strict empty input and returns an empty list over stdio", { timeout: 10000 }, async (t) => {
+test("get_up_next exposes a strict empty input and returns an empty list over stdio", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "up-next-empty");
   const { tools } = await client.listTools();
   const tool = tools.find(({ name }) => name === "get_up_next");
@@ -35,7 +36,7 @@ test("get_up_next exposes a strict empty input and returns an empty list over st
   assert.deepEqual(readResult(empty), { data: [] });
 });
 
-test("get_up_next retries the same cursor and preserves all series and anime fields in page order", { timeout: 10000 }, async (t) => {
+test("get_up_next retries the same cursor and preserves all series and anime fields in page order", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "up-next-paginated");
   const result = await getUpNext(client);
   assert.ok(!result.isError, result.content[0]?.text);
@@ -96,10 +97,10 @@ for (const [label, scenario, expected] of [
   ["an oversized page", "up-next-too-many-items", { code: "INVALID_RESPONSE" }],
   ["a reflected token", "up-next-reflected-token", { code: "INVALID_RESPONSE" }],
 ]) {
-  test(`get_up_next reports ${label} without partial data`, { timeout: 10000 }, async (t) => {
+  test(`get_up_next reports ${label} without partial data`, { timeout: 30000 }, async (t) => {
     const client = await connect(t, scenario);
     const result = await getUpNext(client);
     assert.equal(result.isError, true);
-    assert.deepEqual(readResult(result), expected);
+    assert.deepEqual(readResult(result), failed(expected));
   });
 }

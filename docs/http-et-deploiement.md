@@ -1,0 +1,78 @@
+# HTTP et déploiement
+
+Aucun déploiement Railway ou Cloud Run n’a été essayé. L’image Docker n’a pas été construite ni lancée en local. La CI contient une étape de construction, dont le résultat n’a pas été vérifié ici.
+
+## Lancer en local
+
+```sh
+node bin/clap-mcp.js http
+```
+
+`npm run start:http` fait la même chose. Il faut l’accès à Refract et une [méthode d’authentification des clients](./securite-des-acces.md#accès-des-clients-http). Le point d’entrée est `http://127.0.0.1:8080/mcp`. Pour un accès distant, utilisez HTTPS, terminé par un proxy ou la plateforme.
+
+## Comportement
+
+- Streamable HTTP sans session MCP, avec `Cache-Control: no-store`.
+- `404` pour un autre chemin, `403` si un en-tête `Origin` est présent, `401` sans authentification valide.
+- 256 connexions au plus. Les en-têtes doivent arriver en 15 secondes et la requête en 30 secondes.
+- Les actions avec accord exigent un client compatible avec les formulaires MCP `2026-07-28`. Sans `MCP_APPROVAL_STATE_DIR`, la demande et sa reprise doivent atteindre le même processus.
+
+## Sonde de santé
+
+`GET` ou `HEAD` sur `/health`, sans authentification, répond `200 {"status":"ok"}`. Pendant l’arrêt, une requête sur une connexion déjà ouverte reçoit `503`. La sonde dit que le processus répond. Elle ne vérifie ni Refract ni le jeton.
+
+## Arrêt
+
+Sur `SIGTERM` ou `SIGINT`, le serveur refuse les nouveaux appels, attend les appels en cours pendant `MCP_SHUTDOWN_GRACE_MS` (8000 ms par défaut, 9000 au plus), puis ferme. Un second signal quitte immédiatement. Avec l’authentification OAuth de Refract, l’arrêt attend aussi la fin d’un renouvellement en cours, même au-delà de ce délai (30 s au plus pour la requête). Si la plateforme coupe avant, une nouvelle autorisation peut être nécessaire. Une écriture coupée à l’arrêt peut avoir été appliquée : vérifiez dans Refract.
+
+## Docker
+
+L’image n’est publiée nulle part. Construisez-la depuis le dépôt cloné :
+
+```sh
+docker build -t clap-mcp .
+```
+
+Exemples de lancement : [docker-run.sh](../examples/docker-run.sh).
+
+- L’image lance `node src/http.js` avec `MCP_HTTP_HOST=0.0.0.0`, en utilisateur `node`.
+- Elle contient `src/` et les dépendances de production, pas `bin/`. Générez les jetons clients depuis le dépôt.
+- Pour stdio : `docker run -i ... clap-mcp node src/index.js`, avec `--no-healthcheck`.
+- Le `HEALTHCHECK` de l’image interroge `/health` sur le port défini par `PORT`, 8080 par défaut.
+- `MCP_APPROVAL_STATE_DIR` et `REFRACT_OAUTH_STATE_DIR` demandent un volume où l’utilisateur `node` peut écrire. En OAuth, le dossier d’état doit être en `0700` : utilisez un sous-dossier que le serveur crée lui-même.
+- Montez le dossier qui contient le fichier de clients, pas le fichier seul, pour qu’un remplacement soit visible.
+
+## Railway
+
+1. Créez un service à partir du dépôt. Railway utilise le `Dockerfile`, qui fournit la commande de démarrage. [Commandes de démarrage Railway](https://docs.railway.com/builds/build-and-start-commands)
+2. Dans **Variables**, ajoutez et scellez `REFRACT_TOKEN` et `MCP_HTTP_TOKEN`. Réglez `MCP_TOOL_PROFILE` si vous voulez écrire. Le serveur utilise le `PORT` injecté. [Variables Railway](https://docs.railway.com/variables) · [Port Railway](https://docs.railway.com/networking/troubleshooting/application-failed-to-respond)
+3. Dans les réglages du service, donnez `/health` comme chemin de sonde. [Sondes Railway](https://docs.railway.com/deployments/healthchecks)
+4. Sélectionnez **Generate Domain** dans **Settings → Networking → Public Networking**, puis utilisez `https://<domaine-railway>/mcp`. [Domaine Railway](https://docs.railway.com/networking/domains/working-with-domains)
+
+Gardez une seule instance. Pour un état persistant, ajoutez un volume et vérifiez que l’utilisateur `node` peut y écrire.
+
+## Google Cloud Run
+
+Créez deux secrets dans Secret Manager et donnez au compte de service le rôle `roles/secretmanager.secretAccessor` sur chacun. [Secrets Cloud Run](https://docs.cloud.google.com/run/docs/configuring/services/secrets)
+
+Depuis la racine du dépôt, adaptez la région, les noms et les versions :
+
+```sh
+gcloud run deploy clap-mcp --source . --region europe-west1 \
+  --max-instances 1 \
+  --update-secrets "REFRACT_TOKEN=refract-token:1,MCP_HTTP_TOKEN=mcp-http-token:1" \
+  --startup-probe httpGet.path=/health,httpGet.port=8080 \
+  --liveness-probe httpGet.path=/health,httpGet.port=8080
+```
+
+`--source .` construit avec le `Dockerfile`. [Référence de `gcloud run deploy`](https://docs.cloud.google.com/sdk/gcloud/reference/run/deploy) · [Sondes Cloud Run](https://docs.cloud.google.com/run/docs/configuring/healthchecks) · [Contrat d’exécution](https://docs.cloud.google.com/run/docs/container-contract)
+
+**Pourquoi `--max-instances 1`.** Les approbations en attente, le quota Refract, les limites d’appels et les reprises d’écriture sont en mémoire, par processus. Avec plusieurs instances, une confirmation peut arriver sur une autre instance et échouer, et le quota cumulé peut dépasser la limite de Refract.
+
+**Stockage non durable.** Une instance peut être arrêtée à tout moment. Les approbations en attente sont alors perdues : relancez l’appel. N’utilisez pas l’OAuth vers Refract sans volume durable : le jeton renouvelé serait perdu et il faudrait réautoriser. L’usage d’un stockage réseau pour les dossiers d’état n’a pas été vérifié.
+
+**Expiration.** Une approbation expire après dix minutes. `MCP_HTTP_TOKEN_EXPIRES_AT` peut limiter la durée du jeton client : prévoyez son remplacement avant l’échéance.
+
+Ajoutez `/mcp` à l’URL HTTPS affichée. Si le service garde le contrôle IAM, le client envoie le jeton d’identité Google dans `X-Serverless-Authorization: Bearer <ID_TOKEN>` et le jeton MCP dans `Authorization`. [Authentification Cloud Run](https://docs.cloud.google.com/run/docs/authenticating/service-to-service)
+
+`--no-invoker-iam-check` désactive le contrôle IAM : toute requête atteint alors le serveur, protégé par sa seule authentification sur `/mcp`. [Contrôle d’accès Cloud Run](https://docs.cloud.google.com/run/docs/authenticating/public)

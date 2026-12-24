@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { connect, token } from './fixtures/stdio-client.js';
+import { failed } from './fixtures/error-body.js';
 
 const movie = { type: 'movie_play', play_id: 'play_retry' };
 const episode = { type: 'episode_watch', show_id: 's_a', season: 0, number: 2 };
@@ -25,11 +26,15 @@ function assertForm(params, target) {
   assert.match(params.message, /Confirmez-vous/);
   if (target.type === 'movie_play') {
     assert.ok(params.message.includes(target.play_id));
+    assert.match(params.message, target.play_id === 'play_retry'
+      ? /^Titre Refract : "Le Film" \(film, 2022\), ID m_a\. Séance du 2026-10-25, revisionnage/
+      : /^Titre et date de séance non vérifiés \(séance introuvable/);
     assert.match(params.message, /premier visionnage est conservé/);
     assert.match(params.message, /imports non datés à retirer dans l’application/);
     assert.match(params.message, /film revient à la liste à voir/);
   } else {
-    assert.ok(params.message.includes(`L’épisode ${target.number} de la saison ${target.season} (numérotation TMDB) de la série Refract ${target.show_id}`));
+    assert.ok(params.message.startsWith(`Titre Refract : "Une Série" (série, 2020), ID ${target.show_id}. `), params.message);
+    assert.ok(params.message.includes(`L’épisode ${target.number} de la saison ${target.season} (numérotation TMDB) de cette série`));
     assert.match(params.message, /marqué non vu/);
   }
   assert.ok(!params.requestedSchema.required?.includes("confirm"));
@@ -159,7 +164,7 @@ test('remove_watch preserves safe conflict details and request id, filters secre
     ['play_scope', { code: 'INSUFFICIENT_SCOPE', request_id: 'watch/request' }],
     ['play_wrong', { code: 'INVALID_RESPONSE' }],
   ]) {
-    assert.deepEqual(read(await call(client, { type: 'movie_play', play_id }), true), expected);
+    assert.deepEqual(read(await call(client, { type: 'movie_play', play_id }), true), failed(expected));
   }
   await checkpoint(client);
 });

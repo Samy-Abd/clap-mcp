@@ -21,10 +21,12 @@ function safeRequestId(value, tokens) {
 }
 
 export function createAuditLogger({ enabled = true, tokens = [], write = line => process.stderr.write(line) } = {}) {
-  const secrets = tokens.filter(value => typeof value === 'string' && value.length > 0);
-  return function audit({ tool, knownTool = true, operation, decision, outcome, durationMs, error, targetId, invalidField }) {
+  // `tokens` may be a function so that renewed credentials stay covered.
+  const fixed = typeof tokens === 'function' ? undefined : [...tokens];
+  return function audit({ tool, knownTool = true, operation, decision, outcome, durationMs, error, targetId, invalidField, client }) {
     if (!enabled) return;
     try {
+      const secrets = (fixed ?? tokens()).filter(value => typeof value === 'string' && value.length > 0);
       const safeTool = knownTool && typeof tool === 'string' ? tool : fallbackName;
       const event = {
         event: 'mcp_tool_call',
@@ -34,6 +36,7 @@ export function createAuditLogger({ enabled = true, tokens = [], write = line =>
         outcome,
         duration_ms: Math.max(0, Math.round(durationMs)),
       };
+      if (typeof client === 'string' && /^[A-Za-z0-9._:-]{1,64}$/.test(client)) event.client = client;
       if (['add', 'remove'].includes(operation)) event.operation = operation;
       const code = safeCode(error?.code, secrets);
       const requestId = safeRequestId(error?.request_id ?? error?.requestId, secrets);

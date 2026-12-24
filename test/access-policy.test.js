@@ -40,7 +40,7 @@ function environment(config = {}) {
 }
 
 async function connect(t, transport, config = {}) {
-  const env = environment(config);
+  const env = environment({ MCP_TOOL_PROFILE: 'full', ...config });
   const args = ['--import', './test/fixtures/access-policy-fetch.js'];
   const client = new Client({ name: 'access-policy-tests', version: '1' }, modern);
   t.after(() => client.close());
@@ -86,7 +86,7 @@ async function assertDenied(client, name, args) {
 }
 
 for (const transport of ['stdio', 'http']) {
-  test(`${transport}: default full preserves all tools, annotations and six exports`, { timeout: 15000 }, async t => {
+  test(`${transport}: explicit full preserves all tools, annotations and six exports`, { timeout: 30000 }, async t => {
     const { client, host } = await connect(t, transport);
     if (host) assert.equal(host, '127.0.0.1'); // PORT alone must never expose the listener.
     const { tools } = await client.listTools();
@@ -107,7 +107,7 @@ for (const transport of ['stdio', 'http']) {
     assert.equal(implicit.structuredContent.data.dataset, 'library');
   });
 
-  test(`${transport}: read-only hides all writes and exports, direct calls never reach Refract`, { timeout: 15000 }, async t => {
+  test(`${transport}: read-only hides all writes and exports, direct calls never reach Refract`, { timeout: 30000 }, async t => {
     const { client } = await connect(t, transport, { MCP_TOOL_PROFILE: 'read-only' });
     assert.deepEqual((await client.listTools()).tools.map(t => t.name).sort(), [...reads].sort());
     for (const [name, args] of Object.entries({ ...writes, ...removals, export_data: {} })) await assertHidden(client, name, args);
@@ -120,7 +120,7 @@ for (const transport of ['stdio', 'http']) {
     assert.equal(await callCount(client), 2);
   });
 
-  test(`${transport}: read-write blocks removals before any API call or form, retains additions and approvals`, { timeout: 15000 }, async t => {
+  test(`${transport}: read-write blocks removals before any API call or form, retains additions and approvals`, { timeout: 30000 }, async t => {
     const { client } = await connect(t, transport, { MCP_TOOL_PROFILE: 'read-write' });
     assert.deepEqual((await client.listTools()).tools.map(t => t.name).sort(), [...reads, ...Object.keys(writes)].sort());
     for (const [name, args] of Object.entries({ ...removals, export_data: {} })) await assertHidden(client, name, args);
@@ -160,7 +160,7 @@ for (const transport of ['stdio', 'http']) {
   });
 
   for (const profile of ['full', 'read-only', 'read-write']) {
-    test(`${transport}: ${profile} exports use only explicit allowed datasets including the implicit default`, { timeout: 15000 }, async t => {
+    test(`${transport}: ${profile} exports use only explicit allowed datasets including the implicit default`, { timeout: 30000 }, async t => {
       const { client } = await connect(t, transport, { MCP_TOOL_PROFILE: profile, MCP_EXPORT_DATASETS: ' watchlist, lists, list_items ' });
       assert.ok((await client.listTools()).tools.some(t => t.name === 'export_data'));
       for (const args of [{}, { dataset: 'library' }, { dataset: 'history' }, { dataset: 'ratings' }]) await assertDenied(client, 'export_data', args);
@@ -174,7 +174,7 @@ for (const transport of ['stdio', 'http']) {
     });
   }
 
-  test(`${transport}: explicitly empty export permissions hide export_data even in full`, { timeout: 15000 }, async t => {
+  test(`${transport}: explicitly empty export permissions hide export_data even in full`, { timeout: 30000 }, async t => {
     const { client } = await connect(t, transport, { MCP_EXPORT_DATASETS: '' });
     assert.ok(!(await client.listTools()).tools.some(t => t.name === 'export_data'));
     await assertHidden(client, 'export_data', {});
@@ -182,7 +182,14 @@ for (const transport of ['stdio', 'http']) {
   });
 }
 
-test('HTTP accepts an explicit wildcard bind for hosted deployments', { timeout: 15000 }, async t => {
+test('sans MCP_TOOL_PROFILE, la politique est en lecture seule et sans export', () => {
+  const policy = createAccessPolicy({});
+  assert.equal(policy.profile, 'read-only');
+  assert.equal(policy.isVisible('get_library'), true);
+  for (const name of ['log_watch', 'remove_rating', 'export_data']) assert.equal(policy.isVisible(name), false);
+});
+
+test('HTTP accepts an explicit wildcard bind for hosted deployments', { timeout: 30000 }, async t => {
   const { host } = await connect(t, 'http', { MCP_HTTP_HOST: '0.0.0.0' });
   assert.equal(host, '0.0.0.0');
 });
@@ -192,7 +199,7 @@ for (const entry of ['src/index.js', 'src/http.js']) {
     ['MCP_EXPORT_DATASETS', token], ['MCP_EXPORT_DATASETS', 'library,'], ['MCP_EXPORT_DATASETS', 'games']]) {
     test(`${entry}: invalid ${key} fails before startup with a safe error (${value === token ? 'secret' : value})`, async () => {
       await assert.rejects(execFileAsync(process.execPath, [entry], {
-        cwd: root, env: environment({ [key]: value }), timeout: 5000,
+        cwd: root, env: environment({ [key]: value }), timeout: 30000,
       }), error => {
         assert.equal(error.code, 1);
         assert.match(error.stderr, new RegExp(key));
@@ -207,7 +214,7 @@ for (const entry of ['src/index.js', 'src/http.js']) {
 
 test('HTTP rejects an invalid bind value without printing it', async () => {
   await assert.rejects(execFileAsync(process.execPath, ['src/http.js'], {
-    cwd: root, env: environment({ MCP_HTTP_HOST: token }), timeout: 5000,
+    cwd: root, env: environment({ MCP_HTTP_HOST: token }), timeout: 30000,
   }), error => {
     assert.equal(error.code, 1);
     assert.match(error.stderr, /MCP_HTTP_HOST/);

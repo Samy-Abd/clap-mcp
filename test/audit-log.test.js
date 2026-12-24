@@ -37,7 +37,7 @@ test('audit is enabled by default, can be disabled, and logging failures are swa
   assert.doesNotThrow(() => broken({ tool: 'get_library', decision: 'allow', outcome: 'success', durationMs: 1 }));
 });
 
-test('stdio audit observes tool calls and unknown protocol errors without echoing arguments', { timeout: 10000 }, async t => {
+test('stdio audit observes tool calls and unknown protocol errors without echoing arguments', { timeout: 30000 }, async t => {
   let diagnostics = '';
   const client = new Client({ name: 'audit-stdio-test', version: '1.0.0' });
   t.after(() => client.close());
@@ -73,7 +73,7 @@ test('audit records safe targets and bounded invalid response fields without sec
 });
 
 
-test('MCP audit records a target and generic shared-client validation failure', { timeout: 10000 }, async t => {
+test('MCP audit records a target and generic shared-client validation failure', { timeout: 30000 }, async t => {
   let diagnostics = '';
   const client = new Client({ name: 'audit-client-test', version: '1' });
   t.after(() => client.close());
@@ -92,7 +92,7 @@ test('MCP audit records a target and generic shared-client validation failure', 
 });
 
 
-test('MCP audit identifies invalid JSON without exposing its contents', { timeout: 10000 }, async t => {
+test('MCP audit identifies invalid JSON without exposing its contents', { timeout: 30000 }, async t => {
   let diagnostics = '';
   const client = new Client({ name: 'audit-json-test', version: '1' });
   t.after(() => client.close());

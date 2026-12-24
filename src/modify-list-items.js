@@ -1,4 +1,5 @@
 import * as z from 'zod/v4';
+import { describeList, needsPreview, previewList, previewWork } from './approval-preview.js';
 import { findOwnedList } from './find-owned-list.js';
 import { listItemSchema } from './get-list-items.js';
 import { REFRACT_ID_FORMAT, RefractError } from './refract-client.js';
@@ -11,10 +12,10 @@ const inputSchema = z.strictObject({
   action: z.enum(['add', 'remove']),
 });
 
-function approvalPrompt(id, itemId, action, visibility) {
+function approvalPrompt(work, list, action, visibility) {
   if (action === 'remove') {
     return {
-      message: `Le retrait supprime l’entrée de l’œuvre ${itemId} et sa position dans la liste ${id}. Confirmez-vous ce retrait ?`,
+      message: `${work} ${list} Retrait : l’entrée de cette œuvre et sa position dans la liste seront supprimées. Confirmez-vous ce retrait ?`,
       description: 'Je confirme le retrait de cette œuvre de cette liste.',
     };
   }
@@ -25,7 +26,7 @@ function approvalPrompt(id, itemId, action, visibility) {
   };
   const observed = Object.hasOwn(audience, visibility) ? audience[visibility] : 'La visibilité de la liste reste indéterminée.';
   return {
-    message: `Ajout de l’œuvre ${itemId} à la fin de la liste ${id}, ou maintien de sa position si elle y figure déjà. `
+    message: `${work} ${list} Ajout à la fin de cette liste, ou maintien de sa position si l’œuvre y figure déjà. `
       + `${observed} Selon la visibilité au moment de l’écriture, sa présence peut être visible des abonnés ou du public. Confirmez-vous cet ajout ?`,
     description: 'Je confirme l’ajout de cette œuvre à cette liste et sa visibilité éventuelle.',
   };
@@ -52,11 +53,16 @@ export function createModifyListItemsRegistration(client, approvalStorage) {
       const { signal } = mcpReq;
       try {
         const checkVisibility = action === 'add' && !isApprovalContinuation(mcpReq);
-        const visibility = checkVisibility ? (await findOwnedList(client, id, signal))?.visibility : undefined;
+        const list = checkVisibility ? await findOwnedList(client, id, signal) : undefined;
+        const visibility = list?.visibility;
         const privateAdd = visibility === 'private';
         if (!privateAdd) {
-          const approvalResult = approval.require(mcpReq, context, `${action}:${id}:${itemId}`,
-            approvalPrompt(id, itemId, action, visibility));
+          let prompt;
+          if (needsPreview(mcpReq, context)) {
+            const listLine = action === 'add' ? describeList(id, list) : await previewList(client, id, signal);
+            prompt = approvalPrompt(await previewWork(client, itemId, signal), listLine, action, visibility);
+          }
+          const approvalResult = approval.require(mcpReq, context, `${action}:${id}:${itemId}`, prompt);
           if (approvalResult) return approvalResult;
         }
 

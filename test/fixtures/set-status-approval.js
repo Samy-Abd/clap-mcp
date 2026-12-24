@@ -18,6 +18,7 @@ export async function exerciseStatusApproval(client, token) {
     if (code) assert.equal(result.structuredContent.code, code);
     return result.structuredContent;
   }
+  let message;
   async function preview(args = complete) {
     const result = await call(args, undefined, { allowInputRequired: true });
     assert.equal(result.resultType, 'input_required');
@@ -27,6 +28,7 @@ export async function exerciseStatusApproval(client, token) {
     assert.equal(method, 'elicitation/create');
     assert.equal(params.mode, 'form');
     assert.ok(params.message.includes(`ID ${args.id}`));
+    message = params.message;
     assert.match(params.message, /statut completed.*premier visionnage.*Confirmez-vous/);
     assert.ok(!params.requestedSchema.required?.includes("confirm"));
     assert.equal(params.requestedSchema.properties.confirm.type, 'boolean');
@@ -64,16 +66,19 @@ export async function exerciseStatusApproval(client, token) {
   for (const status of ['planned', 'in_progress', 'on_hold', 'dropped', 'up_to_date']) {
     assert.equal(read(await call({ id: 's_a', status })).data.status, status);
   }
+  // Sans library:read, le formulaire reste proposé et signale le titre non vérifié.
+  await preview({ ...complete, id: 'denied' });
+  assert.match(message, /Titre non vérifié \(le jeton n’a pas le scope library:read\)/);
   for (const [id, code] of [
-    ['denied', 'INSUFFICIENT_SCOPE'], ['invalid_token', 'INVALID_TOKEN'],
-    ['rate', 'RATE_LIMITED'], ['server', 'SERVER_ERROR'], ['other404', 'OTHER_NOT_FOUND'],
+    ['invalid_token', 'INVALID_TOKEN'],
+    ['server', 'SERVER_ERROR'], ['other404', 'OTHER_NOT_FOUND'],
     ['invalid', 'INVALID_RESPONSE'], ['wrong_id', 'INVALID_RESPONSE'], ['secret_response', 'INVALID_RESPONSE'],
+    // Last: its Retry-After pauses every later request of the process.
+    ['rate', 'RATE_LIMITED'],
   ]) {
     const result = read(await call({ ...complete, id }), code);
     if (id === 'rate') assert.equal(result.retry_after_seconds, 120);
-    if (['denied', 'invalid_token', 'server', 'other404'].includes(id)) assert.equal(result.request_id, `status/${id}`);
+    if (['invalid_token', 'server', 'other404'].includes(id)) assert.equal(result.request_id, `status/${id}`);
   }
   read(await call({ ...complete, id: token }), 'INVALID_REQUEST');
-  const checkpoint = await client.callTool({ name: 'get_stats', arguments: {} });
-  assert.ok(!checkpoint.isError, checkpoint.content[0]?.text);
 }
