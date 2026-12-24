@@ -1,5 +1,6 @@
 import * as z from 'zod/v4';
 import { refractErrorResponse } from './tool-response.js';
+import { knownReadEntry } from './read-compatibility.js';
 
 const normalize = (value) =>
   typeof value === 'string'
@@ -24,7 +25,7 @@ export function registerSearchLibrary(server, client) {
         pages:
         for await (const page of client.libraryPages({ signal: ctx.signal })) {
           for (const item of page) {
-            if (item?.type !== 'movie' && item?.type !== 'show') continue;
+            if (!knownReadEntry('search', item)) continue;
             if (!normalize(item.title).includes(needle) && !normalize(item.original_title).includes(needle)) continue;
             if (data.length === 200) { truncated = true; break pages; }
             data.push({

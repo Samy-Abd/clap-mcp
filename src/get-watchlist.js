@@ -1,5 +1,6 @@
 import * as z from 'zod/v4';
 import { refractErrorResponse } from './tool-response.js';
+import { knownReadEntry } from './read-compatibility.js';
 
 const inputSchema = z.strictObject({
   type: z.enum(['movie', 'show']).optional().describe('Films ou séries'),
@@ -19,7 +20,7 @@ export function registerGetWatchlist(server, client) {
       try {
         for await (const page of client.watchlistPages({ type, anime, signal })) {
           for (const item of page) {
-            if ((item?.type === 'movie' || item?.type === 'show') && item.status === 'planned') {
+            if (knownReadEntry('watchlist', item) && item.status === 'planned') {
               data.push(item);
             }
           }

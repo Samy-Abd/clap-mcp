@@ -1,5 +1,6 @@
 import * as z from 'zod/v4';
 import { refractErrorResponse } from './tool-response.js';
+import { compatibleLibraryDetail } from './read-compatibility.js';
 
 const inputSchema = z.strictObject({
   id: z.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/)
@@ -18,7 +19,7 @@ export function registerGetLibraryEntry(server, client) {
       try {
         const entry = await client.libraryEntry(id, { signal });
         const rating = await client.ratingForWork(id, entry.type, { signal });
-        const output = { data: { ...entry, rating } };
+        const output = { data: { ...compatibleLibraryDetail(entry), rating } };
         return { structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };
       } catch (error) {
         return refractErrorResponse(error);

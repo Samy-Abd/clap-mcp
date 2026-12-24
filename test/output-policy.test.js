@@ -57,6 +57,37 @@ function read(result) {
 }
 
 for (const transport of ['stdio', 'http']) {
+  test(`${transport}: future enum members are skipped while cursors and known entries survive`, { timeout: 10000 }, async t => {
+    const client = await connect(t, transport, 'future-enums');
+    for (const request of [['get_library', { limit: 50 }], ['search_library', { query: 'Ignore' }],
+      ['get_watchlist', {}], ['get_ratings', {}], ['get_history', {}]]) {
+      const result = await call(client, request);
+      assert.ok(!result.isError, request[0]);
+      const data = read(result).data;
+      assert.equal(data.length, request[0] === 'get_history' ? 2 : 1, request[0]);
+    }
+    const detail = read(await call(client, ['get_library_entry', { id: 'work_1' }]));
+    assert.equal(detail.data.status, undefined);
+    const changes = read(await call(client, ['get_changes', { cursor: 'head' }]));
+    assert.equal(changes.data.length, 1);
+    assert.equal(changes.next_cursor, 'next');
+    for (const dataset of ['library', 'history', 'ratings']) {
+      const result = await call(client, ['export_data', { dataset, format: 'json' }]);
+      assert.ok(!result.isError, dataset);
+      assert.equal(result.structuredContent.data.count, dataset === 'history' ? 2 : 1);
+    }
+    const analytics = read(await call(client, ['get_analytics', {}]));
+    assert.equal(analytics.data.totals.movie_first_watches, 1);
+    assert.equal(analytics.data.totals.movie_rewatches, 0);
+    const calendar = read(await call(client, ['get_calendar', {}]));
+    assert.equal(calendar.data.length, 1);
+  });
+  test(`${transport}: malformed enum types remain errors`, { timeout: 10000 }, async t => {
+    const client = await connect(t, transport, 'malformed-enum');
+    const result = await call(client, ['get_library', { limit: 50 }]);
+    assert.equal(result.isError, true);
+    assert.deepEqual(read(result), { code: 'INVALID_RESPONSE' });
+  });
   for (const era of ['2025-11-25', '2026-07-28']) {
     test(`${transport} ${era}: discover typed outputs, project unknown nested fields before byte cap`, { timeout: 10000 }, async t => {
       const client = await connect(t, transport, 'projection', { MCP_MAX_RESULT_BYTES: '50000' }, {

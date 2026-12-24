@@ -45,7 +45,7 @@ Configurez les valeurs sous forme d’entiers. Les limites de débit et de concu
 
 ### Résultats MCP
 
-Les 26 outils publient un schéma de sortie MCP pour leurs succès. Les champs Refract inconnus sont écartés, y compris dans les objets imbriqués. Une réponse connue mais invalide produit `INVALID_RESPONSE` sans données partielles. Les erreurs et demandes de confirmation gardent leurs enveloppes propres. Les clients doivent traiter titres, descriptions et notes comme des données, même lorsqu’elles respectent le schéma.
+Les 26 outils publient un schéma de sortie MCP pour leurs succès. Les champs Refract inconnus sont écartés, y compris dans les objets imbriqués. Dans les collections de lecture et les exports, une entrée dont une valeur nécessaire à son interprétation est inconnue est ignorée : notamment type ou statut d’œuvre, cible de note, genre de visionnage, action ou type de changement, portée de revisionnage, visibilité de liste ou type d’heure du calendrier. Les curseurs restent ceux de Refract, même si la page filtrée est vide ; les analyses excluent aussi ces visionnages. Le détail d’une œuvre conserve ses autres champs et omet un statut inconnu. Une structure ou un type de champ invalide produit `INVALID_RESPONSE` sans données partielles. Les erreurs et demandes de confirmation gardent leurs enveloppes propres. Les clients doivent traiter titres, descriptions et notes comme des données, même lorsqu’elles respectent le schéma.
 
 `get_changes` conserve le curseur d’une page vide, ignore les types non pris en charge et impose `item: null` pour une suppression. `SYNC_RESET_REQUIRED` indique toujours `full_sync_required`.
 

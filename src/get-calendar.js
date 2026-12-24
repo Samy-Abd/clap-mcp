@@ -2,6 +2,7 @@ import * as z from 'zod/v4';
 import { daySchema } from './history-dates.js';
 import { RefractError } from './refract-client.js';
 import { refractErrorResponse } from './tool-response.js';
+import { knownReadEntry } from './read-compatibility.js';
 
 const inputSchema = z.strictObject({
   start: daySchema.optional().describe('Premier jour (YYYY-MM-DD), aujourd’hui dans le fuseau du membre par défaut'),
@@ -46,7 +47,7 @@ const calendarSchema = z.object({
   timezone: z.string().min(1),
   data: z.array(z.looseObject({ show: z.looseObject({ type: z.string().min(1) }) }))
     .max(5000)
-    .transform((entries) => entries.filter(({ show }) => show.type === 'show'))
+    .transform((entries) => entries.filter(entry => entry.show.type === 'show' && knownReadEntry('calendar', entry)))
     .pipe(z.array(calendarEntrySchema)),
 });
 

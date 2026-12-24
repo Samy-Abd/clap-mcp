@@ -4,6 +4,7 @@ import { listPageSchema } from './get-lists.js';
 import { listItemPageSchema } from './get-list-items.js';
 import { refractErrorResponse } from './tool-response.js';
 import { exportRowSchemas } from './output-schemas.js';
+import { knownReadEntry } from './read-compatibility.js';
 
 const inputSchema = z.strictObject({
   dataset: z.enum(['library', 'watchlist', 'history', 'ratings', 'lists', 'list_items']).default('library')
@@ -76,7 +77,7 @@ async function* historyPages(client, signal) {
   ];
   for (const { collection, field, workType, type } of collections) {
     for await (const page of client.historyPages(collection, { signal })) {
-      yield page.filter((entry) => entry?.[field]?.type === workType).map((entry) => ({ ...entry, type }));
+      yield page.filter((entry) => knownReadEntry(collection, entry) && entry?.[field]?.type === workType).map((entry) => ({ ...entry, type }));
     }
   }
 }
@@ -92,6 +93,7 @@ function datasetPages(client, dataset, listId, signal) {
 }
 
 function includeEntry(dataset, entry) {
+  if (!knownReadEntry(dataset, entry)) return false;
   if (dataset === 'library' || dataset === 'watchlist') {
     return ['movie', 'show'].includes(entry?.type) && (dataset !== 'watchlist' || entry.status === 'planned');
   }

@@ -1,5 +1,6 @@
 import * as z from 'zod/v4';
 import { refractErrorResponse } from './tool-response.js';
+import { knownReadEntry } from './read-compatibility.js';
 
 const inputSchema = z.strictObject({});
 
@@ -16,7 +17,7 @@ export function registerGetUpNext(server, client) {
       try {
         for await (const page of client.upNextPages({ signal })) {
           for (const item of page) {
-            if (item?.show?.type === 'show') data.push(item);
+            if (knownReadEntry('up_next', item) && item?.show?.type === 'show') data.push(item);
           }
         }
       } catch (error) {

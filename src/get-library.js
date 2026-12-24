@@ -1,6 +1,7 @@
 import * as z from 'zod/v4';
 import { refractErrorResponse } from './tool-response.js';
 import { CURSOR_FORMAT } from './refract-client.js';
+import { knownReadEntry } from './read-compatibility.js';
 
 const titleCollator = new Intl.Collator('fr', { sensitivity: 'base' });
 
@@ -68,7 +69,7 @@ export function registerGetLibrary(server, client) {
       if (limit !== undefined || cursor !== undefined) {
         try {
           const page = await client.libraryPage({ type, status, anime, revisiting, limit: limit ?? 50, cursor, signal });
-          const output = { data: page.data.filter(item => item?.type === 'movie' || item?.type === 'show'), next_cursor: page.next_cursor, has_more: page.has_more };
+          const output = { data: page.data.filter(item => knownReadEntry('library', item)), next_cursor: page.next_cursor, has_more: page.has_more };
           return { structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };
         } catch (error) {
           return refractErrorResponse(error);
@@ -78,7 +79,7 @@ export function registerGetLibrary(server, client) {
       try {
         for await (const page of client.libraryPages({ type, status, anime, revisiting, signal })) {
           for (const item of page) {
-            if (item?.type === 'movie' || item?.type === 'show') data.push(item);
+            if (knownReadEntry('library', item)) data.push(item);
           }
         }
       } catch (error) {

@@ -1,6 +1,7 @@
 import * as z from 'zod/v4';
 import { daySchema, watchedDay } from './history-dates.js';
 import { refractErrorResponse } from './tool-response.js';
+import { knownReadEntry } from './read-compatibility.js';
 
 const inputSchema = z.strictObject({
   from: daySchema.optional().describe('Premier jour inclus, au format YYYY-MM-DD'),
@@ -36,7 +37,7 @@ export function registerGetHistory(server, client) {
         for (const { name, workField, workType, type } of collections) {
           for await (const page of client.historyPages(name, { signal })) {
             for (const item of page) {
-              if (item?.[workField]?.type !== workType) continue;
+              if (!knownReadEntry(name, item) || item?.[workField]?.type !== workType) continue;
               const day = watchedDay(item.watched_at);
               if (from !== undefined && (day === null || day < from)) continue;
               if (to !== undefined && (day === null || day > to)) continue;

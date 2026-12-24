@@ -1,6 +1,7 @@
 import * as z from 'zod/v4';
 import { CURSOR_FORMAT, PAGE_LIMIT, REFRACT_ID_FORMAT, RefractError } from './refract-client.js';
 import { refractErrorResponse } from './tool-response.js';
+import { knownReadEntry } from './read-compatibility.js';
 
 const cursorSchema = z.string().min(1).max(512).regex(CURSOR_FORMAT);
 
@@ -43,7 +44,7 @@ export function registerGetLists(server, client) {
         if (!page.success) {
           throw new RefractError('Refract returned an invalid lists page.', { code: 'INVALID_RESPONSE' });
         }
-        const output = page.data;
+        const output = { ...page.data, data: page.data.data.filter(item => knownReadEntry('lists', item)) };
         return { structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };
       } catch (error) {
         return refractErrorResponse(error);

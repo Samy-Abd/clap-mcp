@@ -1,6 +1,7 @@
 import * as z from 'zod/v4';
 import { CHANGE_CURSOR_FORMAT, RefractError } from './refract-client.js';
 import { refractErrorResponse } from './tool-response.js';
+import { knownReadEntry } from './read-compatibility.js';
 
 const inputSchema = z.strictObject({
   cursor: z.string().regex(CHANGE_CURSOR_FORMAT).optional().describe('Curseur opaque de head ou de la page précédente (1 à 200 caractères base64url)'),
@@ -8,8 +9,6 @@ const inputSchema = z.strictObject({
 }).refine(({ cursor, limit }) => cursor !== undefined || limit === undefined, {
   message: 'limit requires cursor', path: ['limit'],
 });
-
-const videoTypes = new Set(['library_item', 'episode_watch', 'movie_play', 'show_rewatch', 'rating']);
 
 export function registerGetChanges(server, client) {
   server.registerTool('get_changes', {
@@ -20,7 +19,7 @@ export function registerGetChanges(server, client) {
     try {
       const output = await client.changes({ cursor, limit, signal });
       if (cursor !== undefined) {
-        output.data = output.data.filter((change) => videoTypes.has(change?.type));
+        output.data = output.data.filter((change) => knownReadEntry('changes', change));
       }
       return { structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };
     } catch (error) {

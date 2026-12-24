@@ -2,6 +2,7 @@ import * as z from 'zod/v4';
 import { daySchema, watchedDay } from './history-dates.js';
 import { RefractError } from './refract-client.js';
 import { refractErrorResponse } from './tool-response.js';
+import { knownReadEntry } from './read-compatibility.js';
 
 const inputSchema = z.strictObject({
   from: daySchema.optional().describe('Premier jour inclus, au format YYYY-MM-DD'),
@@ -41,6 +42,7 @@ export function registerGetAnalytics(server, client) {
         if (media_type === 'show' && collection === 'movies') continue;
         for await (const page of client.historyPages(collection, { signal })) {
           for (const item of page) {
+            if (!knownReadEntry(collection, item)) continue;
             const work = workSchema.safeParse(collection === 'movies' ? item?.movie : item?.show);
             if (!work.success) throw new RefractError('Œuvre Refract invalide.', { code: 'INVALID_RESPONSE' });
             if (work.data.type !== (collection === 'movies' ? 'movie' : 'show')) continue;

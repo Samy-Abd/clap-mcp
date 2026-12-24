@@ -3,6 +3,7 @@ import { listSchema } from './get-lists.js';
 import { listItemSchema } from './get-list-items.js';
 import { calendarEntrySchema } from './get-calendar.js';
 import { statsSchema } from './get-stats.js';
+import { statuses, media, targets, actions, visibilities, movieKinds, rewatchScopes } from './read-compatibility.js';
 
 // Refract response objects are projected with z.object (unknown keys are
 // stripped recursively). Older responses may omit non-identity metadata; a
@@ -11,7 +12,7 @@ export const refractIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 export const integerSchema = z.number().int();
 const nullableText = z.string().nullable().optional();
 const nullableInteger = integerSchema.nullable().optional();
-export const libraryStatusSchema = z.enum(['in_progress', 'up_to_date', 'completed', 'planned', 'on_hold', 'dropped']);
+export const libraryStatusSchema = z.enum(statuses);
 export const idsSchema = z.object({
   refract: refractIdSchema,
   tmdb: nullableInteger,
@@ -19,7 +20,7 @@ export const idsSchema = z.object({
   tvdb: nullableInteger,
 });
 export const workSchema = z.object({
-  type: z.enum(['movie', 'show']),
+  type: z.enum(media),
   ids: idsSchema,
   is_anime: z.boolean().optional(),
   title: nullableText,
@@ -47,7 +48,7 @@ export const libraryItemSchema = workSchema.extend({
 export const searchMatchSchema = workSchema.extend({ status: libraryStatusSchema.optional() });
 export const moviePlaySchema = z.object({
   id: refractIdSchema, movie: workSchema.extend({ type: z.literal('movie') }),
-  kind: z.enum(['first_watch', 'rewatch']).optional(),
+  kind: z.enum(movieKinds).optional(),
   watched_at: calendarFactSchema.nullable().optional(),
 });
 export const episodeWatchSchema = z.object({
@@ -56,7 +57,7 @@ export const episodeWatchSchema = z.object({
   rewatch_count: integerSchema.optional(), is_special: z.boolean().optional(), runtime_minutes: nullableInteger,
 });
 export const ratingSchema = z.object({
-  target: z.enum(['show', 'movie', 'episode']), value: z.number().int().min(1).max(10),
+  target: z.enum(targets), value: z.number().int().min(1).max(10),
   work: workSchema.nullable().optional(),
   episode: z.object({
     show_tmdb_id: nullableInteger, season: nullableInteger,
@@ -86,17 +87,17 @@ export const exportRowSchemas = {
   watchlist: libraryItemSchema.extend({ status: z.literal('planned') }),
   history: historyItemSchema,
   ratings: ratingSchema,
-  lists: listSchema,
+  lists: listSchema.extend({ visibility: z.enum(visibilities) }),
   list_items: listItemSchema,
 };
 const page = item => z.object({ data: z.array(item), next_cursor: z.string().nullable(), has_more: z.boolean() });
 const countsSchema = z.object({ movie_first_watches: integerSchema, movie_rewatches: integerSchema, episode_first_watches: integerSchema });
 const rewatchSchema = z.object({
   id: z.string(), show: workSchema.extend({ type: z.literal('show') }),
-  scope: z.enum(['episode', 'season', 'show']), season: nullableInteger,
+  scope: z.enum(rewatchScopes), season: nullableInteger,
   episode: episodeRefSchema.nullable().optional(), watched_at: calendarFactSchema.nullable().optional(),
 });
-const changeBase = { action: z.enum(['upsert', 'delete']), changed_at: z.string() };
+const changeBase = { action: z.enum(actions), changed_at: z.string() };
 const change = (type, keys, item) => z.object({
   type: z.literal(type), ...changeBase, ...keys, item: item.nullable(),
 }).refine(value => {
@@ -115,7 +116,7 @@ const changeSchema = z.union([
   change('episode_watch', { show: idsSchema, episode: episodeRefSchema }, episodeWatchSchema),
   change('movie_play', { play_id: z.string(), movie: idsSchema.nullable() }, moviePlaySchema),
   change('show_rewatch', { rewatch_id: z.string(), show: idsSchema.nullable() }, rewatchSchema),
-  change('rating', { target: z.enum(['movie', 'show', 'episode']), ids: idsSchema.nullable(),
+  change('rating', { target: z.enum(targets), ids: idsSchema.nullable(),
     episode: z.object({ show_tmdb_id: nullableInteger, season: nullableInteger, number: nullableInteger }).nullable() }, ratingSchema),
 ]);
 const mutationResult = z.object({ id: z.string(), item_id: z.string(), in_list: z.literal(false) });
@@ -148,7 +149,7 @@ export const outputSchemas = {
   get_stats: z.object({ data: statsSchema }),
   get_analytics: z.object({ data: z.object({ group_by: z.enum(['day', 'month', 'year']), totals: countsSchema, periods: z.array(countsSchema.extend({ period: z.string() })), undated: countsSchema }) }),
   get_calendar: z.object({ start: z.string(), end: z.string(), timezone: z.string(), data: z.array(calendarEntrySchema) }),
-  get_lists: page(listSchema),
+  get_lists: page(exportRowSchemas.lists),
   create_list: z.object({ data: listSchema }),
   update_list: z.object({ data: listSchema }),
   reorder_list: z.object({ data: z.object({ id: z.string(), ids: z.array(z.string()) }) }),

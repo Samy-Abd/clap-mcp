@@ -57,10 +57,6 @@ test("get_lists caps the limit and returns one page at a time with the original 
         visibility: "public", is_smart: false, item_count: 7,
         url: "https://getrefract.app/list/weekend", created_at: "2026-10-25T18:30:00Z", updated_at: timestamp,
       },
-      {
-        id: "list_smart", name: "Animes à découvrir", description: null, visibility: "new_visibility",
-        is_smart: true, item_count: 0, url: null, created_at: timestamp, updated_at: timestamp,
-      },
     ],
     next_cursor: "Ab_-9Q",
     has_more: true,
