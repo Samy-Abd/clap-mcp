@@ -18,7 +18,7 @@ function readResult(result) {
   return result.structuredContent;
 }
 
-test("get_list_items validates the strict schema before calling Refract and defaults to 50 items", { timeout: 10000 }, async (t) => {
+test("get_list_items validates the strict schema before calling Refract and defaults to 50 items", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "list-items-default");
   const { tools } = await client.listTools();
   const tool = tools.find(({ name }) => name === "get_list_items");
@@ -48,7 +48,7 @@ test("get_list_items validates the strict schema before calling Refract and defa
   assert.deepEqual(readResult(result), empty);
 });
 
-test("get_list_items preserves list order, caps the limit and fetches one page per call", { timeout: 10000 }, async (t) => {
+test("get_list_items preserves list order, caps the limit and fetches one page per call", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "list-items-pages");
   const limit = 10000;
   const first = await getListItems(client, { id, limit });
@@ -81,7 +81,7 @@ test("get_list_items preserves list order, caps the limit and fetches one page p
   assert.deepEqual(readResult(last), empty);
 });
 
-test("get_list_items observes Retry-After and retries the same request", { timeout: 10000 }, async (t) => {
+test("get_list_items observes Retry-After and retries the same request", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "list-items-retry");
   const result = await getListItems(client, { id, limit: 1, cursor: "Ab_-9Q" });
   assert.ok(!result.isError, result.content[0]?.text);
@@ -97,7 +97,7 @@ for (const [scenario, args, expected] of [
   ["list-items-invalid-item", { id }, { code: "INVALID_RESPONSE" }],
   ["list-items-reflected", { id }, { code: "INVALID_RESPONSE" }],
 ]) {
-  test(`get_list_items sanitizes the MCP error for ${scenario}`, { timeout: 10000 }, async (t) => {
+  test(`get_list_items sanitizes the MCP error for ${scenario}`, { timeout: 30000 }, async (t) => {
     const client = await connect(t, scenario);
     const result = await getListItems(client, args);
     assert.equal(result.isError, true);

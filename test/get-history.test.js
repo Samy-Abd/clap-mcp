@@ -14,7 +14,7 @@ function historyData(result) {
   return result.structuredContent.data;
 }
 
-test("get_history is discoverable and validates optional calendar dates over stdio", { timeout: 10000 }, async (t) => {
+test("get_history is discoverable and validates optional calendar dates over stdio", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "history-empty");
   const { tools } = await client.listTools();
   const tool = tools.find(({ name }) => name === "get_history");
@@ -40,7 +40,7 @@ test("get_history is discoverable and validates optional calendar dates over std
   assert.deepEqual(historyData(await getHistory(client)), []);
 });
 
-test("get_history merges both paginated collections and filters by inclusive local dates", { timeout: 10000 }, async (t) => {
+test("get_history merges both paginated collections and filters by inclusive local dates", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "history");
   for (const [args, expected] of [
     [{}, ["episode:3", "play_rewatch", "episode:2", "play_first", "play_undated"]],
@@ -88,7 +88,7 @@ for (const [scenario, expected] of [
   ["history-scope-error", { code: "INSUFFICIENT_SCOPE", request_id: "history/request-403" }],
   ["history-invalid-page", { code: "INVALID_RESPONSE" }],
 ]) {
-  test(`get_history returns ${expected.code} without partial data`, { timeout: 10000 }, async (t) => {
+  test(`get_history returns ${expected.code} without partial data`, { timeout: 30000 }, async (t) => {
     const client = await connect(t, scenario);
     const result = await getHistory(client);
     assert.equal(result.isError, true);

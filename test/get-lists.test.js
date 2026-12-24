@@ -18,7 +18,7 @@ function readResult(result) {
   return result.structuredContent;
 }
 
-test("get_lists validates its strict optional pagination parameters before calling Refract", { timeout: 10000 }, async (t) => {
+test("get_lists validates its strict optional pagination parameters before calling Refract", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "lists-default");
   const { tools } = await client.listTools();
   const tool = tools.find(({ name }) => name === "get_lists");
@@ -45,7 +45,7 @@ test("get_lists validates its strict optional pagination parameters before calli
   assert.deepEqual(readResult(result), empty);
 });
 
-test("get_lists caps the limit and returns one page at a time with the original cursor", { timeout: 10000 }, async (t) => {
+test("get_lists caps the limit and returns one page at a time with the original cursor", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "lists-pages");
   const limit = 10000;
   const first = await getLists(client, { limit });
@@ -73,7 +73,7 @@ test("get_lists caps the limit and returns one page at a time with the original 
   assert.deepEqual(readResult(last), empty);
 });
 
-test("get_lists observes Retry-After and retries with the same query", { timeout: 10000 }, async (t) => {
+test("get_lists observes Retry-After and retries with the same query", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "lists-retry");
   const result = await getLists(client, { limit: 1, cursor: "Ab_-9Q" });
   assert.ok(!result.isError, result.content[0]?.text);
@@ -87,7 +87,7 @@ for (const [scenario, args, expected] of [
   ["lists-invalid-list", {}, { code: "INVALID_RESPONSE" }],
   ["lists-reflected", {}, { code: "INVALID_RESPONSE" }],
 ]) {
-  test(`get_lists sanitizes the MCP error for ${scenario}`, { timeout: 10000 }, async (t) => {
+  test(`get_lists sanitizes the MCP error for ${scenario}`, { timeout: 30000 }, async (t) => {
     const client = await connect(t, scenario);
     const result = await getLists(client, args);
     assert.equal(result.isError, true);

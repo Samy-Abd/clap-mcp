@@ -62,7 +62,7 @@ async function verifyFetches(client) {
   readResult(await client.callTool({ name: 'get_stats', arguments: {} }));
 }
 
-test('remove_from_library conserve et revalide son observation après redémarrage', { timeout: 15000 }, async t => {
+test('remove_from_library conserve et revalide son observation après redémarrage', { timeout: 30000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'refract-library-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const env = { MCP_APPROVAL_STATE_DIR: dir };

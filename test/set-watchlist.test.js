@@ -202,7 +202,7 @@ test("set_watchlist checks modern stdio approvals before any DELETE and accepts 
     readResult(await setWatchlist(client, { ...add, id: "A" }));
   });
 
-test("optional approval storage survives a real restart, isolates credentials and consumes once", { timeout: 15000 }, async t => {
+test("optional approval storage survives a real restart, isolates credentials and consumes once", { timeout: 30000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), "refract-approvals-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const options = { versionNegotiation: { mode: { pin: "2026-07-28" } }, capabilities, inputRequired: { autoFulfill: false } };

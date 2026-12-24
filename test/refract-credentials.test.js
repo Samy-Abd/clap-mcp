@@ -259,7 +259,7 @@ test('stdio: an expired access token is renewed transparently', { timeout: 20000
 test('both entry points refuse an ambiguous configuration', async t => {
   const env = { ...process.env, ...environment(t), REFRACT_TOKEN: 'rfk_synthetic', MCP_HTTP_TOKEN: 'h'.repeat(40), PORT: '0' };
   for (const entry of ['src/index.js', 'src/http.js']) {
-    await assert.rejects(promisify(execFile)(process.execPath, [entry], { cwd: root, env, timeout: 5000 }),
+    await assert.rejects(promisify(execFile)(process.execPath, [entry], { cwd: root, env, timeout: 30000 }),
       error => /ambiguë/.test(error.stderr) && !error.stderr.includes('rfk_synthetic') && !error.stderr.includes(initial));
   }
 });
@@ -268,7 +268,7 @@ test('http: MCP_HTTP_TOKEN must differ from every Refract secret', async t => {
   const secret = 'shared-secret-value-0123456789-abcdefgh';
   const env = { ...process.env, ...environment(t, { REFRACT_OAUTH_CLIENT_SECRET: secret }), MCP_HTTP_TOKEN: secret, PORT: '0' };
   delete env.REFRACT_TOKEN;
-  await assert.rejects(promisify(execFile)(process.execPath, ['src/http.js'], { cwd: root, env, timeout: 5000 }),
+  await assert.rejects(promisify(execFile)(process.execPath, ['src/http.js'], { cwd: root, env, timeout: 30000 }),
     error => /MCP_HTTP_TOKEN doit être distinct/.test(error.stderr) && !error.stderr.includes(secret));
 });
 

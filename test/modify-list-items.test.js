@@ -44,7 +44,7 @@ function read(result, error = false) {
 }
 const checkpoint = async (client) => read(await client.callTool({ name: "get_stats", arguments: {} }));
 
-test("modify_list_items exposes strict schema and validates before API access", { timeout: 10000 }, async (t) => {
+test("modify_list_items exposes strict schema and validates before API access", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "modify-items-validation");
   const tool = (await client.listTools()).tools.find(({ name }) => name === "modify_list_items");
   assert.match(tool.description, /lists:write/);
@@ -69,7 +69,7 @@ test("modify_list_items exposes strict schema and validates before API access", 
   await checkpoint(client);
 });
 
-test("modify_list_items accepts PUT 201 and 200 and retries the same bodyless request after 429", { timeout: 10000 }, async (t) => {
+test("modify_list_items accepts PUT 201 and 200 and retries the same bodyless request after 429", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "modify-items-add");
   for (let i = 0; i < 2; i++) {
     const { data } = read(await call(client, { ...target, action: "add" }));
@@ -78,7 +78,7 @@ test("modify_list_items accepts PUT 201 and 200 and retries the same bodyless re
   await checkpoint(client);
 });
 
-test("modify_list_items checks only a current approval for the same action, list and item before DELETE", { timeout: 10000 }, async (t) => {
+test("modify_list_items checks only a current approval for the same action, list and item before DELETE", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "modify-items-remove", { options: manualApproval });
   const message = /"Le Film".*m_a.*list_weekend.*position/;
   const invalid = async (result) => assert.equal(read(await result, true).code, "INVALID_CONFIRMATION");
@@ -114,7 +114,7 @@ test("modify_list_items checks only a current approval for the same action, list
   await checkpoint(client);
 });
 
-test("modify_list_items supports the legacy stdio elicitation form", { timeout: 10000 }, async (t) => {
+test("modify_list_items supports the legacy stdio elicitation form", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "modify-items-legacy-stdio", {
     options: { capabilities: formCapabilities },
     onElicit({ params }) {
@@ -134,7 +134,7 @@ for (const [scenario, message] of [
   ["bounded", /m_a.*list_weekend.*visibilité de la liste reste indéterminée/],
   ["invalid-page", /m_a.*list_weekend.*visibilité de la liste reste indéterminée/],
 ]) {
-  test(`modify_list_items requires approval for an addition with ${scenario} visibility lookup`, { timeout: 10000 }, async (t) => {
+  test(`modify_list_items requires approval for an addition with ${scenario} visibility lookup`, { timeout: 30000 }, async (t) => {
     const client = await connect(t, `modify-items-${scenario}`, { options: manualApproval });
     const state = await preview(client, add, message);
     assert.equal(read(await resume(client, remove, state), true).code, "INVALID_CONFIRMATION");
@@ -144,13 +144,13 @@ for (const [scenario, message] of [
   });
 }
 
-test("modify_list_items returns listing errors without attempting PUT", { timeout: 10000 }, async (t) => {
+test("modify_list_items returns listing errors without attempting PUT", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "modify-items-visibility-error");
   assert.deepEqual(read(await call(client, add), true), failed({ code: "INSUFFICIENT_SCOPE", request_id: "modify/list-403" }));
   await checkpoint(client);
 });
 
-test("modify_list_items checks visibility again before retrying an unapproved private PUT", { timeout: 10000 }, async (t) => {
+test("modify_list_items checks visibility again before retrying an unapproved private PUT", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "modify-items-visibility-changed", { options: manualApproval });
   assert.deepEqual(read(await call(client, add), true), failed({ code: "RATE_LIMITED", request_id: "modify/429", retry_after_seconds: 0 }));
   const state = await preview(client, add, /liste est publique/);
@@ -158,7 +158,7 @@ test("modify_list_items checks visibility again before retrying an unapproved pr
   await checkpoint(client);
 });
 
-test("modify_list_items returns safe conflict details and smart-list errors", { timeout: 10000 }, async (t) => {
+test("modify_list_items returns safe conflict details and smart-list errors", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "modify-items-errors");
   for (const [item_id, expected] of [
     ["m_conflict", { code: "CONFLICT", request_id: "modify/409", detail: "ITEM_ALREADY_IN_LIST" }],

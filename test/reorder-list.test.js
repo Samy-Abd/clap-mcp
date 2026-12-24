@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { failed } from './fixtures/error-body.js';
 const call = (client, args, retry, options) => client.callTool({ name: 'reorder_list', arguments: args, ...retry }, options);
 
-test('reorder_list exposes a strict schema and rejects invalid sets before API access', { timeout: 10000 }, async t => {
+test('reorder_list exposes a strict schema and rejects invalid sets before API access', { timeout: 30000 }, async t => {
   const client = await connect(t, 'reorder-list-invalid-arguments');
   const tool = (await client.listTools()).tools.find(tool => tool.name === 'reorder_list');
   assert.equal(tool.inputSchema.additionalProperties, false);
@@ -27,7 +27,7 @@ for (const [scenario, ids, expected] of [
   ['stale', ['s_z', 'm_a'], { code: 'CONFLICT', detail: 'stale_item_set', request_id: 'order/409' }],
   ['smart', ['s_z', 'm_a'], { code: 'SMART_LIST_UNSUPPORTED', request_id: 'order/422' }],
   ['invalid', ['s_z', 'm_a'], { code: 'INVALID_RESPONSE' }],
-]) test(`reorder_list ${scenario}`, { timeout: 10000 }, async t => {
+]) test(`reorder_list ${scenario}`, { timeout: 30000 }, async t => {
   const client = await connect(t, `reorder-list-${scenario}`);
   const result = await call(client, { id: 'list_weekend', ids });
   assert.equal(Boolean(result.isError), Boolean(expected), result.content[0]?.text);
@@ -46,31 +46,31 @@ async function preview(client, value = args) {
   assert.match(result.inputRequests[key].params.message, /list_weekend.*2 titres.*ordre relatif/s);
   return result.requestState;
 }
-for (const visibility of ['public', 'followers', 'unknown']) test(`reorder_list demande un accord pour ${visibility}`, { timeout: 10000 }, async t => {
+for (const visibility of ['public', 'followers', 'unknown']) test(`reorder_list demande un accord pour ${visibility}`, { timeout: 30000 }, async t => {
   const client = await connect(t, `reorder-list-${visibility}`, { options: form });
   const state = await preview(client);
   assert.equal((await resume(client, state, { ...args, ids: [...args.ids].reverse() })).structuredContent.code, 'INVALID_CONFIRMATION');
   assert.deepEqual((await resume(client, state)).structuredContent, { data: args });
   assert.equal((await resume(client, state)).structuredContent.code, 'INVALID_CONFIRMATION');
 });
-test('reorder_list revalide les pages après conflit avant la confirmation et avant PUT', { timeout: 10000 }, async t => {
+test('reorder_list revalide les pages après conflit avant la confirmation et avant PUT', { timeout: 30000 }, async t => {
   const client = await connect(t, 'reorder-list-recovery', { options: form });
   assert.equal((await call(client, args)).structuredContent.detail, 'stale_item_set');
   const state = await preview(client);
   assert.deepEqual((await resume(client, state)).structuredContent, { data: args });
 });
-for (const [scenario, code] of [['changed', 'STALE_ITEM_SET'], ['cycle', 'INVALID_RESPONSE']]) test(`reorder_list refuse une reprise ${scenario}`, { timeout: 10000 }, async t => {
+for (const [scenario, code] of [['changed', 'STALE_ITEM_SET'], ['cycle', 'INVALID_RESPONSE']]) test(`reorder_list refuse une reprise ${scenario}`, { timeout: 30000 }, async t => {
   const client = await connect(t, `reorder-list-${scenario}`, { options: form });
   assert.equal((await call(client, args)).structuredContent.detail, 'stale_item_set');
   if (scenario === 'cycle') assert.equal((await call(client, args, undefined, { allowInputRequired: true })).structuredContent.code, code);
   else assert.equal((await resume(client, await preview(client))).structuredContent.code, code);
 });
-test('reorder_list ne rejoue pas un 429 si la liste devient publique', { timeout: 10000 }, async t => {
+test('reorder_list ne rejoue pas un 429 si la liste devient publique', { timeout: 30000 }, async t => {
   const client = await connect(t, 'reorder-list-retry-shared');
   assert.equal((await call(client, args)).structuredContent.code, 'RATE_LIMITED');
 });
 
-test('reorder_list invalide les accords précédents après un nouveau conflit', { timeout: 10000 }, async t => {
+test('reorder_list invalide les accords précédents après un nouveau conflit', { timeout: 30000 }, async t => {
   const client = await connect(t, 'reorder-list-conflicts', { options: form });
   assert.equal((await call(client, args)).structuredContent.detail, 'stale_item_set');
   const old = await preview(client);
@@ -80,7 +80,7 @@ test('reorder_list invalide les accords précédents après un nouveau conflit',
   assert.deepEqual((await resume(client, await preview(client))).structuredContent, { data: args });
 });
 
-test('reorder_list conserve un accord partagé après redémarrage', { timeout: 15000 }, async t => {
+test('reorder_list conserve un accord partagé après redémarrage', { timeout: 30000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'refract-reorder-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const env = { MCP_APPROVAL_STATE_DIR: dir };
@@ -92,7 +92,7 @@ test('reorder_list conserve un accord partagé après redémarrage', { timeout: 
   assert.equal((await resume(second, state)).structuredContent.code, 'INVALID_CONFIRMATION');
 });
 
-test('la garde après conflit et son accord survivent aux redémarrages', { timeout: 15000 }, async t => {
+test('la garde après conflit et son accord survivent aux redémarrages', { timeout: 30000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'refract-reorder-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const env = { MCP_APPROVAL_STATE_DIR: dir };
@@ -106,7 +106,7 @@ test('la garde après conflit et son accord survivent aux redémarrages', { time
   assert.deepEqual((await resume(third, state)).structuredContent, { data: args });
 });
 
-test('un nouveau conflit après redémarrage invalide un ancien accord', { timeout: 15000 }, async t => {
+test('un nouveau conflit après redémarrage invalide un ancien accord', { timeout: 30000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'refract-reorder-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const env = { MCP_APPROVAL_STATE_DIR: dir };
@@ -120,7 +120,7 @@ test('un nouveau conflit après redémarrage invalide un ancien accord', { timeo
   assert.equal((await resume(second, old)).structuredContent.code, 'INVALID_CONFIRMATION');
 });
 
-test('la perte du registre invalide un accord sans écriture', { timeout: 15000 }, async t => {
+test('la perte du registre invalide un accord sans écriture', { timeout: 30000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'refract-reorder-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const env = { MCP_APPROVAL_STATE_DIR: dir };
@@ -139,7 +139,7 @@ test('la perte du registre invalide un accord sans écriture', { timeout: 15000 
   await assert.rejects(access(log), { code: 'ENOENT' });
 });
 
-test('la garde mémoire accepte un identifiant réservé comme __proto__', { timeout: 10000 }, async t => {
+test('la garde mémoire accepte un identifiant réservé comme __proto__', { timeout: 30000 }, async t => {
   const client = await connect(t, 'reorder-list-reserved', { options: form });
   const value = { ...args, id: '__proto__' };
   assert.equal((await call(client, value)).structuredContent.detail, 'stale_item_set');

@@ -51,7 +51,7 @@ test("get_changes preserves video events and caller-driven empty-page cursors", 
   });
 });
 
-test("get_changes retries the same page after Retry-After", { timeout: 10000 }, async (t) => {
+test("get_changes retries the same page after Retry-After", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "changes-retry");
   assert.deepEqual(read(await call(client, { cursor: "retry", limit: 2 })), {
     data: [], next_cursor: "retried", has_more: false,

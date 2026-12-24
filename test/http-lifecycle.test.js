@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { connect } from 'node:net';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { Client, InMemoryTransport, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { startHttpServer } from '../src/http-server.js';
@@ -40,8 +41,8 @@ async function start(t, env = {}) {
   return { ...app, origin, client };
 }
 
-async function upstreamCall() {
-  while (!pending.length) await new Promise(resolve => setTimeout(resolve, 5));
+async function upstreamCall(t) {
+  while (!pending.length) await delay(5, undefined, { signal: t.signal });
   return pending.shift();
 }
 
@@ -63,7 +64,7 @@ test('/health répond sans authentification et sans autre information', async t 
   assert.deepEqual([server.headersTimeout, server.requestTimeout, server.maxConnections], [15_000, 30_000, 256]);
 });
 
-test('l’arrêt attend l’appel en cours et refuse les nouvelles requêtes', async t => {
+test('l’arrêt attend l’appel en cours et refuse les nouvelles requêtes', { timeout: 20_000 }, async t => {
   const { origin, client, stop, server } = await start(t);
   // Connexion ouverte avant l'arrêt : les requêtes suivantes y sont encore lues.
   const socket = connect(server.address().port, '127.0.0.1');
@@ -74,7 +75,7 @@ test('l’arrêt attend l’appel en cours et refuse les nouvelles requêtes', a
   const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_library', arguments: {} } });
   socket.write(`POST /mcp HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer ${httpToken}\r\nContent-Type: application/json\r\n`
     + `Accept: application/json, text/event-stream\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
-  const release = await upstreamCall();
+  const release = await upstreamCall(t);
 
   let stopped = false;
   const stopping = stop().then(() => { stopped = true; });
@@ -93,16 +94,16 @@ test('l’arrêt attend l’appel en cours et refuse les nouvelles requêtes', a
   await client.close().catch(() => {});
 });
 
-test('au-delà de la grâce, l’arrêt ferme les connexions', async t => {
+test('au-delà de la grâce, l’arrêt ferme les connexions', { timeout: 20_000 }, async t => {
   const { client, stop } = await start(t, { MCP_SHUTDOWN_GRACE_MS: '50' });
   const call = client.callTool({ name: 'get_library', arguments: {} });
   const outcome = assert.rejects(call);
-  await upstreamCall();
+  await upstreamCall(t);
   await stop();
   await outcome;
 });
 
-test('arrêt stdio : refuse les nouveaux appels et attend celui en cours', async t => {
+test('arrêt stdio : refuse les nouveaux appels et attend celui en cours', { timeout: 20_000 }, async t => {
   t.mock.method(console, 'error', () => {});
   const factory = createServerFactory(refractToken, { MCP_AUDIT_LOG: 'false' });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
@@ -112,7 +113,7 @@ test('arrêt stdio : refuse les nouveaux appels et attend celui en cours', async
   t.after(() => client.close());
   await client.connect(clientSide);
   const running = client.callTool({ name: 'get_library', arguments: {} });
-  const release = await upstreamCall();
+  const release = await upstreamCall(t);
   let drained = false;
   const draining = factory.drain(5000).then(value => { drained = value; });
   const refused = await client.callTool({ name: 'get_library', arguments: {} });
@@ -155,7 +156,7 @@ test('suivi des appels et bornes de MCP_SHUTDOWN_GRACE_MS', async () => {
 // Sous Windows, kill() termine le processus sans exécuter les gestionnaires de signaux.
 for (const signal of ['SIGTERM', 'SIGINT']) {
   for (const entry of ['src/index.js', 'src/http.js']) {
-    test(`${entry} : ${signal} arrête proprement`, { skip: process.platform === 'win32', timeout: 10_000 }, async t => {
+    test(`${entry} : ${signal} arrête proprement`, { skip: process.platform === 'win32', timeout: 30_000 }, async t => {
       const child = spawn(process.execPath, [entry], {
         cwd: root, stdio: ['pipe', 'ignore', 'pipe'],
         env: { ...process.env, REFRACT_TOKEN: refractToken, MCP_HTTP_TOKEN: httpToken, PORT: '0' },

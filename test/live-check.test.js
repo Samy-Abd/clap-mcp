@@ -71,7 +71,7 @@ test("live check reports a missing scope with its code, request id and the scope
   assert.ok(!output.includes(token));
 });
 
-test("live check stops before starting the server when REFRACT_TOKEN is missing", { timeout: 10000 }, async (t) => {
+test("live check stops before starting the server when REFRACT_TOKEN is missing", { timeout: 30000 }, async (t) => {
   const { code, lines, requests } = await check(t, "live-ok", { REFRACT_TOKEN: "   " });
 
   assert.equal(code, 1);

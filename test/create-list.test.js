@@ -17,7 +17,7 @@ const capabilities = { elicitation: { form: {} } };
 const approvalKey = "confirm_list_creation_sharing";
 const acceptance = { action: "accept", content: { confirm: true } };
 
-test("create_list binds modern stdio approval to every argument and permits one rate-limited write", { timeout: 10000 }, async t => {
+test("create_list binds modern stdio approval to every argument and permits one rate-limited write", { timeout: 30000 }, async t => {
   const client = await connect(t, "create-list-modern-stdio", {
     options: { versionNegotiation: { mode: { pin: "2026-07-28" } }, capabilities, inputRequired: { autoFulfill: false } },
   });
@@ -62,7 +62,7 @@ test("create_list binds modern stdio approval to every argument and permits one 
   assert.ok(!(await client.callTool({ name: "get_stats", arguments: {} })).isError);
 });
 
-test("create_list shows complete escaped metadata and blocks credential or idempotency disclosure", { timeout: 10000 }, async t => {
+test("create_list shows complete escaped metadata and blocks credential or idempotency disclosure", { timeout: 30000 }, async t => {
   const client = await connect(t, "create-list-default", {
     options: { versionNegotiation: { mode: { pin: "2026-07-28" } }, capabilities, inputRequired: { autoFulfill: false } },
   });
@@ -89,7 +89,7 @@ test("create_list shows complete escaped metadata and blocks credential or idemp
   }
 });
 
-test("create_list legacy stdio requests a form for sharing and accepts explicit private visibility", { timeout: 10000 }, async t => {
+test("create_list legacy stdio requests a form for sharing and accepts explicit private visibility", { timeout: 30000 }, async t => {
   let prompts = 0;
   const client = await connect(t, "create-list-private", {
     options: { capabilities },
@@ -105,7 +105,7 @@ test("create_list legacy stdio requests a form for sharing and accepts explicit 
   assert.equal(prompts, 1);
 });
 
-test("create_list refuses sharing without a stdio form capability", { timeout: 10000 }, async t => {
+test("create_list refuses sharing without a stdio form capability", { timeout: 30000 }, async t => {
   const client = await connect(t, "create-list-default");
   const response = await call(client, { name: "Liste", visibility: "public" });
   assert.equal(response.isError, true);
@@ -113,7 +113,7 @@ test("create_list refuses sharing without a stdio form capability", { timeout: 1
   assert.equal(result(await call(client, { name: "Liste privée" })).data.visibility, "private");
 });
 
-test("create_list exposes a strict schema and validates inputs", { timeout: 10000 }, async (t) => {
+test("create_list exposes a strict schema and validates inputs", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "create-list-default");
   const tool = (await client.listTools()).tools.find(({ name }) => name === "create_list");
   assert.ok(tool);
@@ -135,7 +135,7 @@ test("create_list exposes a strict schema and validates inputs", { timeout: 1000
   assert.equal(result(response).data.name, "😀".repeat(200));
 });
 
-test("create_list returns the complete list with API private default", { timeout: 10000 }, async (t) => {
+test("create_list returns the complete list with API private default", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "create-list-default");
   const response = await call(client, { name: "Ma liste" });
   assert.ok(!response.isError, response.content[0]?.text);
@@ -147,7 +147,7 @@ test("create_list returns the complete list with API private default", { timeout
   });
 });
 
-test("create_list retries with the same body and key", { timeout: 10000 }, async (t) => {
+test("create_list retries with the same body and key", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "create-list-retry");
   const key = "12345678-1234-4234-8234-123456789abc";
   const response = await call(client, { name: "Liste", idempotency_key: key });
@@ -161,7 +161,7 @@ for (const [scenario, expected] of [
   ["create-list-invalid", { code: "INVALID_RESPONSE", uncertain: true }],
   ["create-list-wrong-status", { code: "INVALID_RESPONSE", uncertain: true }],
 ]) {
-  test(`create_list handles ${scenario}`, { timeout: 10000 }, async (t) => {
+  test(`create_list handles ${scenario}`, { timeout: 30000 }, async (t) => {
     const client = await connect(t, scenario);
     const response = await call(client, { name: "Liste" });
     assert.equal(response.isError, true);

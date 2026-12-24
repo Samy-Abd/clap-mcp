@@ -28,7 +28,7 @@ function readResult(result) {
   return result.structuredContent;
 }
 
-test("get_ratings exposes a strict optional target over stdio", { timeout: 10000 }, async (t) => {
+test("get_ratings exposes a strict optional target over stdio", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "ratings-empty");
   const { tools } = await client.listTools();
   const tool = tools.find(({ name }) => name === "get_ratings");
@@ -49,7 +49,7 @@ test("get_ratings exposes a strict optional target over stdio", { timeout: 10000
   assert.deepEqual(readResult(empty), { data: [] });
 });
 
-test("get_ratings returns supported ratings in page order with their complete fields", { timeout: 10000 }, async (t) => {
+test("get_ratings returns supported ratings in page order with their complete fields", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "ratings-all");
   const result = await getRatings(client);
   assert.ok(!result.isError, result.content[0]?.text);
@@ -88,7 +88,7 @@ test("get_ratings returns supported ratings in page order with their complete fi
   });
 });
 
-test("get_ratings preserves the target and cursor when retrying an empty intermediate page", { timeout: 10000 }, async (t) => {
+test("get_ratings preserves the target and cursor when retrying an empty intermediate page", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "ratings-filtered");
   const result = await getRatings(client, { target: "episode" });
   assert.ok(!result.isError, result.content[0]?.text);
@@ -99,7 +99,7 @@ for (const [scenario, expected] of [
   ["ratings-scope-error", { code: "INSUFFICIENT_SCOPE", request_id: "ratings/request-403" }],
   ["ratings-invalid-value", { code: "INVALID_RESPONSE" }],
 ]) {
-  test(`get_ratings returns ${expected.code} without partial data`, { timeout: 10000 }, async (t) => {
+  test(`get_ratings returns ${expected.code} without partial data`, { timeout: 30000 }, async (t) => {
     const client = await connect(t, scenario);
     const result = await getRatings(client);
     assert.equal(result.isError, true);

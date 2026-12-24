@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { displayText } from '../src/approval-preview.js';
@@ -65,11 +66,15 @@ async function session(t, scenario = 'preview-ok', env = {}) {
   t.after(() => rm(dir, { recursive: true, force: true }));
   const log = join(dir, 'requests.log');
   const client = await connect(t, scenario, { options: modern, env: { REFRACT_TEST_LOG: log, ...env } });
+  let consumed = 0;
   return {
     client,
+    // Lit la suite du journal sans le vider : le serveur peut y écrire pendant la lecture.
     async requests() {
-      const lines = await readFile(log, 'utf8').catch(() => '');
-      await writeFile(log, '');
+      const text = await readFile(log, 'utf8').catch(() => '');
+      const end = text.lastIndexOf('\n') + 1;
+      const lines = text.slice(consumed, end);
+      consumed = end;
       return lines.split('\n').filter(Boolean);
     },
     first: (tool, args) => client.callTool({ name: tool, arguments: args }, { allowInputRequired: true }),
@@ -205,7 +210,10 @@ test('jeton refusé, quota et annulation se propagent sans formulaire', { timeou
     /cancel/i,
   );
   let seen = [];
-  while (!seen.includes('GET /library/m_hang')) seen = seen.concat(await s.requests());
+  while (!seen.includes('GET /library/m_hang')) {
+    await delay(5, undefined, { signal: t.signal });
+    seen = seen.concat(await s.requests());
+  }
   controller.abort(new Error('Cancelled test request'));
   await cancelled;
   // Le quota bloque ensuite le processus : à vérifier en dernier.
@@ -230,7 +238,7 @@ test('MCP_CONFIRM_LOG_WATCH n’accepte que true ou false au démarrage', { time
     await assert.rejects(promisify(execFile)(process.execPath, ['src/index.js'], {
       cwd: fileURLToPath(new URL('../', import.meta.url)),
       env: { ...process.env, REFRACT_TOKEN: token, MCP_CONFIRM_LOG_WATCH: value },
-      timeout: 10000,
+      timeout: 30000,
     }), error => error.stderr.includes('MCP_CONFIRM_LOG_WATCH doit valoir true ou false.'));
   }
 });

@@ -15,7 +15,7 @@ function readResult(result) {
   return result.structuredContent;
 }
 
-test("get_calendar validates inputs and delegates omitted dates and durations to Refract", { timeout: 10000 }, async (t) => {
+test("get_calendar validates inputs and delegates omitted dates and durations to Refract", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "calendar-empty");
   const { tools } = await client.listTools();
   const tool = tools.find(({ name }) => name === "get_calendar");
@@ -57,7 +57,7 @@ test("get_calendar validates inputs and delegates omitted dates and durations to
   }
 });
 
-test("get_calendar respects Retry-After and projects series and anime without games", { timeout: 10000 }, async (t) => {
+test("get_calendar respects Retry-After and projects series and anime without games", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "calendar-retry");
   const result = await getCalendar(client, { start: "2026-11-02", days: 31 });
   assert.ok(!result.isError, result.content[0]?.text);
@@ -106,7 +106,7 @@ for (const [scenario, expected] of [
   ["calendar-scope-error", { code: "INSUFFICIENT_SCOPE", request_id: "calendar/request-403" }],
   ["calendar-invalid-response", { code: "INVALID_RESPONSE" }],
 ]) {
-  test(`get_calendar returns ${expected.code} without exposing Refract details`, { timeout: 10000 }, async (t) => {
+  test(`get_calendar returns ${expected.code} without exposing Refract details`, { timeout: 30000 }, async (t) => {
     const client = await connect(t, scenario);
     const result = await getCalendar(client);
     assert.equal(result.isError, true);

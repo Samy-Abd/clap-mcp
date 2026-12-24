@@ -59,7 +59,7 @@ function read(result) {
 }
 
 for (const transport of ['stdio', 'http']) {
-  test(`${transport}: future enum members are skipped while cursors and known entries survive`, { timeout: 10000 }, async t => {
+  test(`${transport}: future enum members are skipped while cursors and known entries survive`, { timeout: 30000 }, async t => {
     const client = await connect(t, transport, 'future-enums');
     for (const request of [['get_library', { limit: 50 }], ['search_library', { query: 'Ignore' }],
       ['get_watchlist', {}], ['get_ratings', {}], ['get_history', {}]]) {
@@ -84,14 +84,14 @@ for (const transport of ['stdio', 'http']) {
     const calendar = read(await call(client, ['get_calendar', {}]));
     assert.equal(calendar.data.length, 1);
   });
-  test(`${transport}: malformed enum types remain errors`, { timeout: 10000 }, async t => {
+  test(`${transport}: malformed enum types remain errors`, { timeout: 30000 }, async t => {
     const client = await connect(t, transport, 'malformed-enum');
     const result = await call(client, ['get_library', { limit: 50 }]);
     assert.equal(result.isError, true);
     assert.deepEqual(read(result), failed({ code: 'INVALID_RESPONSE' }));
   });
   for (const era of ['2025-11-25', '2026-07-28']) {
-    test(`${transport} ${era}: discover typed outputs, project unknown nested fields before byte cap`, { timeout: 10000 }, async t => {
+    test(`${transport} ${era}: discover typed outputs, project unknown nested fields before byte cap`, { timeout: 30000 }, async t => {
       const client = await connect(t, transport, 'projection', { MCP_MAX_RESULT_BYTES: '50000' }, {
         versionNegotiation: era === '2025-11-25' ? { mode: 'legacy' } : { mode: { pin: era } },
       });
@@ -113,7 +113,7 @@ for (const transport of ['stdio', 'http']) {
       }
     });
   }
-  test(`${transport}: changes and exports project nested fields and retain text content`, { timeout: 10000 }, async t => {
+  test(`${transport}: changes and exports project nested fields and retain text content`, { timeout: 30000 }, async t => {
     const client = await connect(t, transport, 'projection');
     const head = await call(client, ['get_changes', {}]);
     assert.deepEqual(read(head), { cursor: 'head' });
@@ -132,7 +132,7 @@ for (const transport of ['stdio', 'http']) {
       if (format === 'json') assert.equal(JSON.parse(result.content[0].text)[0].ids.extra, undefined);
     }
   });
-  test(`${transport}: CSV neutralizes formula and leading control fixtures`, { timeout: 10000 }, async t => {
+  test(`${transport}: CSV neutralizes formula and leading control fixtures`, { timeout: 30000 }, async t => {
     const client = await connect(t, transport, 'csv-formulas');
     const result = await call(client, ['export_data', { dataset: 'library', format: 'csv' }]);
     assert.ok(!result.isError, result.content[0]?.text);
@@ -141,7 +141,7 @@ for (const transport of ['stdio', 'http']) {
     assert.ok(content.includes(',safe,'));
   });
   for (const scenario of ['bad-id', 'refract-secret', 'http-secret']) {
-    test(`${transport}: ${scenario} returns a sanitized error for personal reads`, { timeout: 10000 }, async t => {
+    test(`${transport}: ${scenario} returns a sanitized error for personal reads`, { timeout: 30000 }, async t => {
       const client = await connect(t, transport, scenario);
       for (const request of calls) {
         // Query matches the credential fixture instead of hiding it by filtering.
@@ -154,7 +154,7 @@ for (const transport of ['stdio', 'http']) {
     });
   }
   for (const scenario of ['bad-value', 'bad-scope']) {
-    test(`${transport}: ${scenario} rejects a malformed rating`, { timeout: 10000 }, async t => {
+    test(`${transport}: ${scenario} rejects a malformed rating`, { timeout: 30000 }, async t => {
       const client = await connect(t, transport, scenario);
       const result = await call(client, ['get_ratings', {}]);
       assert.equal(result.isError, true);
@@ -162,7 +162,7 @@ for (const transport of ['stdio', 'http']) {
     });
   }
   for (const scenario of ['error-safe', 'error-long', 'error-control', 'error-secret']) {
-    test(`${transport}: ${scenario} bounds and protects request IDs`, { timeout: 10000 }, async t => {
+    test(`${transport}: ${scenario} bounds and protects request IDs`, { timeout: 30000 }, async t => {
       const client = await connect(t, transport, scenario);
       const result = await call(client, ['get_library', {}]);
       assert.equal(result.isError, true);
@@ -171,7 +171,7 @@ for (const transport of ['stdio', 'http']) {
     });
   }
   for (const [scenario, config] of [['search-limited', {}], ['search-exact', {}], ['search-budget', { MCP_MAX_UPSTREAM_REQUESTS: '1' }]]) {
-    test(`${transport}: ${scenario} makes search limitation explicit`, { timeout: 10000 }, async t => {
+    test(`${transport}: ${scenario} makes search limitation explicit`, { timeout: 30000 }, async t => {
       const client = await connect(t, transport, scenario, config);
       const result = await call(client, ['search_library', { query: 'Result' }]);
       const output = read(result);

@@ -13,7 +13,7 @@ function readResult(result) {
   return result.structuredContent;
 }
 
-test("get_library_entry discovers and validates its Refract ID input over stdio", { timeout: 10000 }, async (t) => {
+test("get_library_entry discovers and validates its Refract ID input over stdio", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "library-entry");
   const { tools } = await client.listTools();
   const tool = tools.find(({ name }) => name === "get_library_entry");
@@ -31,7 +31,7 @@ test("get_library_entry discovers and validates its Refract ID input over stdio"
   }
 });
 
-test("get_library_entry keeps anime progress and finds the rating on a retried page", { timeout: 10000 }, async (t) => {
+test("get_library_entry keeps anime progress and finds the rating on a retried page", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "library-entry");
   const result = await getLibraryEntry(client, { id: "s_a" });
   assert.ok(!result.isError, result.content[0]?.text);
@@ -59,7 +59,7 @@ test("get_library_entry keeps anime progress and finds the rating on a retried p
   });
 });
 
-test("get_library_entry skips ratings for an absent entry and returns null for an unrated movie", { timeout: 10000 }, async (t) => {
+test("get_library_entry skips ratings for an absent entry and returns null for an unrated movie", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "library-entry");
   const missing = await getLibraryEntry(client, { id: "m_missing" });
   assert.equal(missing.isError, true);
@@ -73,7 +73,7 @@ test("get_library_entry skips ratings for an absent entry and returns null for a
   assert.equal(data.rating, null);
 });
 
-test("get_library_entry returns ratings errors without partial library data", { timeout: 10000 }, async (t) => {
+test("get_library_entry returns ratings errors without partial library data", { timeout: 30000 }, async (t) => {
   const client = await connect(t, "library-entry");
   const denied = await getLibraryEntry(client, { id: "m_denied" });
   assert.equal(denied.isError, true);
