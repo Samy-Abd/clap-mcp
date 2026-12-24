@@ -1,5 +1,13 @@
 # Clap
 
+[![CI](https://github.com/Samy-Abd/clap-mcp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Samy-Abd/clap-mcp/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](../../LICENSE)
+[![Node.js 20+](https://img.shields.io/badge/node-%3E%3D20-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
+[![MCP server](https://img.shields.io/badge/MCP-server-blue)](https://modelcontextprotocol.io/)
+
+<a href="https://deploy.workers.cloudflare.com/?url=https://github.com/Samy-Abd/clap-mcp"><img src="https://deploy.workers.cloudflare.com/button" alt="Deploy to Cloudflare" height="40"></a>
+<a href="https://deploy.cloud.run/?git_repo=https://github.com/Samy-Abd/clap-mcp.git"><img src="https://deploy.cloud.run/button.svg" alt="Run on Google Cloud" height="40"></a>
+
 [English version](../../README.md)
 
 Clap est un serveur MCP (Model Context Protocol) pour les films, séries et animes de votre compte Refract. Il permet à un client MCP de consulter votre bibliothèque, d’enregistrer vos visionnages, de noter des œuvres, de gérer des listes, de synchroniser les changements et d’exporter vos données. Il fonctionne en local (stdio) ou à distance (Streamable HTTP).
@@ -46,6 +54,10 @@ Ajoutez ensuite le serveur à votre client MCP. Beaucoup de clients utilisent ce
 ```
 
 Redémarrez le client et demandez-lui d’afficher votre bibliothèque. Le [guide de démarrage](demarrage.md) explique comment créer la clé, choisir les scopes et vérifier que tout marche. Ne versionnez jamais un fichier qui contient votre jeton.
+
+## Déployer
+
+Les boutons en haut de cette page exigent que ce dépôt soit public. Ils démarrent en `read-only` et demandent vos jetons. Railway n’a pas besoin de bouton : créez un service à partir du dépôt. Lisez [HTTP et déploiement](http-et-deploiement.md) avant la mise en ligne.
 
 ## Choisir ce que Clap peut faire
 

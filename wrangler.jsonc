@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "clap-mcp",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-07-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "durable_objects": {
+    "bindings": [{ "name": "CLAP", "class_name": "ClapMcp" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ClapMcp"] }],
+  "vars": {
+    "MCP_TOOL_PROFILE": "read-only",
+    // Workers Free allows 50 subrequests per invocation. Raise it on a paid plan.
+    "MCP_MAX_UPSTREAM_REQUESTS": "50"
+  },
+  "observability": { "enabled": true }
+}

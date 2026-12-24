@@ -2,7 +2,7 @@
 
 [English version](../http-and-deployment.md)
 
-L’image Docker se construit en CI. Son exécution et les déploiements Railway ou Cloud Run n’ont pas été essayés.
+L’image Docker se construit en CI. Son exécution et les déploiements Railway, Cloud Run ou Cloudflare n’ont pas été essayés. Les tests exécutent le Worker dans l’environnement local de Cloudflare.
 
 ## Lancer en local
 
@@ -83,6 +83,10 @@ Gardez une seule instance. Pour un état persistant, ajoutez un volume et vérif
 
 ## Google Cloud Run
 
+[![Run on Google Cloud](https://deploy.cloud.run/button.svg)](https://deploy.cloud.run/?git_repo=https://github.com/Samy-Abd/clap-mcp.git)
+
+Le bouton exige un dépôt public. Il lit `app.json`, demande `REFRACT_TOKEN`, génère `MCP_HTTP_TOKEN` et déploie une instance au plus, avec un accès public protégé par ce jeton. Retrouvez la valeur générée dans les variables du service. Les deux jetons y sont de simples variables : toute personne qui peut consulter le service peut les lire. Pour les garder dans Secret Manager, suivez les étapes ci-dessous. [Bouton Cloud Run](https://github.com/GoogleCloudPlatform/cloud-run-button)
+
 Créez deux secrets dans Secret Manager et donnez au compte de service le rôle `roles/secretmanager.secretAccessor` sur chacun. [Secrets Cloud Run](https://docs.cloud.google.com/run/docs/configuring/services/secrets)
 
 Depuis la racine du dépôt, adaptez la région, les noms et les versions :
@@ -106,3 +110,31 @@ gcloud run deploy clap-mcp --source . --region europe-west1 \
 Ajoutez `/mcp` à l’URL HTTPS affichée. Si le service garde le contrôle IAM, le client envoie le jeton d’identité Google dans `X-Serverless-Authorization: Bearer <ID_TOKEN>` et le jeton MCP dans `Authorization`. [Authentification Cloud Run](https://docs.cloud.google.com/run/docs/authenticating/service-to-service)
 
 `--no-invoker-iam-check` désactive le contrôle IAM : toute requête atteint alors le serveur, protégé par sa seule authentification sur `/mcp`. [Contrôle d’accès Cloud Run](https://docs.cloud.google.com/run/docs/authenticating/public)
+
+## Cloudflare Workers
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Samy-Abd/clap-mcp)
+
+Le bouton exige un dépôt public. Cloudflare le copie sur votre compte GitHub ou GitLab, demande `REFRACT_TOKEN` et `MCP_HTTP_TOKEN`, crée le Durable Object et déploie. [Boutons de déploiement](https://developers.cloudflare.com/workers/platform/deploy-buttons/)
+
+Sans le bouton, utilisez Node.js 22.19 ou plus récent :
+
+```sh
+npm ci
+npx wrangler login
+npx wrangler secret put REFRACT_TOKEN
+npx wrangler secret put MCP_HTTP_TOKEN
+npm run deploy
+```
+
+Ajoutez `/mcp` à l’URL affichée. Une configuration refusée répond `503` sur toutes les routes, `/health` compris, et la raison figure dans les journaux du Worker.
+
+**État.** Un seul Durable Object traite tous les appels. Son stockage conserve les approbations en attente et les gardes de conflit de `reorder_list`, qui survivent donc aux redémarrages. Les fenêtres de débit, le quota Refract et la reprise des écritures incertaines restent en mémoire et repartent de zéro quand l’objet redémarre.
+
+**Accès des clients.** `MCP_HTTP_TOKEN` et l’OAuth avec `MCP_OAUTH_*` fonctionnent. `MCP_HTTP_CLIENTS_FILE` et l’OAuth vers Refract (`REFRACT_OAUTH_*`) demandent un disque durable et sont refusés. `MCP_APPROVAL_STATE_DIR`, `PORT`, `MCP_HTTP_HOST` et `MCP_SHUTDOWN_GRACE_MS` n’ont pas d’effet.
+
+**Variables.** Modifiez `vars` dans `wrangler.jsonc` : un déploiement remplace les valeurs réglées dans le tableau de bord. Le profil est `read-only`.
+
+**Offre gratuite.** `MCP_MAX_UPSTREAM_REQUESTS` vaut `50`, la limite de requêtes sortantes par appel. Un gros export ou une grosse analyse peut renvoyer `MCP_REQUEST_BUDGET_EXCEEDED` ; augmentez la valeur avec une offre payante. L’offre gratuite limite aussi le temps processeur, qui n’a pas été mesuré avec un vrai compte. [Limites de Workers](https://developers.cloudflare.com/workers/platform/limits/)
+
+**Essai local.** Copiez `.dev.vars.example` vers `.dev.vars`, ignoré par Git, remplissez les deux jetons et lancez `npm run dev:worker`.

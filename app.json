@@ -1,0 +1,24 @@
+{
+  "name": "clap-mcp",
+  "env": {
+    "REFRACT_TOKEN": {
+      "description": "Refract personal key",
+      "order": 1
+    },
+    "MCP_HTTP_TOKEN": {
+      "description": "Bearer token sent by your MCP client",
+      "generator": "secret",
+      "order": 2
+    },
+    "MCP_TOOL_PROFILE": {
+      "description": "read-only, read-write or full",
+      "value": "read-only",
+      "order": 3
+    }
+  },
+  "options": {
+    "allow-unauthenticated": true,
+    "max-instances": 1,
+    "port": 8080
+  }
+}

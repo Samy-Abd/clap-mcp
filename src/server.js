@@ -42,7 +42,9 @@ const instructions = t(
 );
 
 // `token` is a static bearer token or the object returned by loadRefractCredentials.
-export function createServerFactory(token, env = process.env) {
+// The options adapt the server to a platform without a disk or stderr. `approvalState`
+// is a synchronous key-value store (get, put) that replaces MCP_APPROVAL_STATE_DIR.
+export function createServerFactory(token, env = process.env, { approvalState, fetchImpl, writeAudit } = {}) {
   assertLanguage(env);
   const credentials = typeof token === 'string' ? staticCredentials(token) : token;
   const secrets = () => [...credentials.secrets(), env.MCP_HTTP_TOKEN];
@@ -50,11 +52,11 @@ export function createServerFactory(token, env = process.env) {
   const budgets = createRequestBudgets(env);
   const outputs = createOutputPolicy(secrets);
   const logAudit = auditEnabled(env);
-  const audit = createAuditLogger({ enabled: logAudit, tokens: secrets });
+  const audit = createAuditLogger({ enabled: logAudit, tokens: secrets, write: writeAudit });
   const calls = createCallTracker();
   let draining = false;
-  const client = createRefractClient({ credentials, budgets });
-  const approvalStorage = env.MCP_APPROVAL_STATE_DIR ? { dir: env.MCP_APPROVAL_STATE_DIR, secret: createHash('sha256').update(JSON.stringify([credentials.stableSecret, env.MCP_HTTP_TOKEN ?? null, 'https://getrefract.app/v1'])).digest() } : undefined;
+  const client = createRefractClient({ credentials, budgets, fetchImpl });
+  const approvalStorage = approvalState || env.MCP_APPROVAL_STATE_DIR ? { state: approvalState, dir: env.MCP_APPROVAL_STATE_DIR, secret: createHash('sha256').update(JSON.stringify([credentials.stableSecret, env.MCP_HTTP_TOKEN ?? null, 'https://getrefract.app/v1'])).digest() } : undefined;
   const registerLogWatch = createLogWatchRegistration(client, approvalStorage, env);
   const registerReorderList = createReorderListRegistration(client, approvalStorage);
   const registerCreateList = createCreateListRegistration(client, approvalStorage);
@@ -71,7 +73,7 @@ export function createServerFactory(token, env = process.env) {
   // Sur HTTP, chaque requête porte l’identité du client : profil, outils visibles et audit en dépendent.
   function clientAccess(principal) {
     if (!principal) return { policy, audit };
-    const log = createAuditLogger({ enabled: logAudit, tokens: () => [...secrets(), principal.token] });
+    const log = createAuditLogger({ enabled: logAudit, tokens: () => [...secrets(), principal.token], write: writeAudit });
     return {
       policy: createAccessPolicy({ MCP_TOOL_PROFILE: principal.profile, MCP_EXPORT_DATASETS: principal.exportDatasets }),
       audit: event => log({ ...event, client: principal.label }),

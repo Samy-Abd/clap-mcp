@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { isIP } from 'node:net';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import { createMcpHandler } from '@modelcontextprotocol/server';
+import { createAuthFailures } from './auth-failures.js';
 import { createAuthenticator } from './http-auth.js';
 import { t } from './language.js';
 import { loadRefractCredentials } from './refract-credentials.js';
@@ -57,31 +58,10 @@ export function startHttpServer(env, authOptions) {
   ] : []);
   let stopping;
 
-  // Bound memory independently of peer churn. Never trust forwarding headers.
-  const failures = new Map();
-  const windowMs = 60_000;
-  const maxPeers = 1024;
-  const maxFailures = 5;
-
-  function refuse(request, response, peer, { status, challenge }) {
-    const now = Date.now();
-    let entry = failures.get(peer);
-    if (!entry || entry.until <= now) {
-      if (!entry && failures.size >= maxPeers) failures.delete(failures.keys().next().value);
-      entry = { count: 0, until: now + windowMs };
-      failures.set(peer, entry);
-    }
-    entry.count = Math.min(maxFailures + 1, entry.count + 1);
-    if (entry.count === 1 || entry.count === maxFailures || entry.count === maxFailures + 1) {
-      const line = JSON.stringify({ event: 'mcp_http_auth_failure', timestamp: new Date().toISOString(), outcome: entry.count > maxFailures ? 'throttled' : 'denied' });
-      if (![env.MCP_HTTP_TOKEN, ...credentials.secrets()].some(secret => secret && line.includes(secret))) console.error(line);
-    }
-    if (entry.count > maxFailures) {
-      response.writeHead(429, { 'Retry-After': String(Math.max(1, Math.ceil((entry.until - now) / 1000))) }).end();
-    } else response.writeHead(status, challenge ? { 'WWW-Authenticate': challenge } : {}).end();
-  }
+  const refuse = createAuthFailures(() => [env.MCP_HTTP_TOKEN, ...credentials.secrets()]);
 
   async function serveMcp(request, response) {
+    // Never trust forwarding headers.
     const peer = request.socket.remoteAddress ?? 'unknown';
     const result = await authenticator.authenticate(request.headersDistinct.authorization);
     if (response.destroyed) return;
@@ -91,7 +71,8 @@ export function startHttpServer(env, authOptions) {
       return;
     }
     if (!result.principal) {
-      refuse(request, response, peer, result);
+      const { status, headers } = refuse(peer, result);
+      response.writeHead(status, headers).end();
       return;
     }
     request.auth = { token: '', clientId: result.principal.label, scopes: [], extra: { principal: result.principal } };

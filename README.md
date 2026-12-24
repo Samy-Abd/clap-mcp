@@ -1,5 +1,14 @@
 # Clap
 
+[![CI](https://github.com/Samy-Abd/clap-mcp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Samy-Abd/clap-mcp/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![Node.js 20+](https://img.shields.io/badge/node-%3E%3D20-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
+[![MCP server](https://img.shields.io/badge/MCP-server-blue)](https://modelcontextprotocol.io/)
+[![Visits](https://hits.sh/github.com/Samy-Abd/clap-mcp.svg?label=visits)](https://hits.sh/github.com/Samy-Abd/clap-mcp/)
+
+<a href="https://deploy.workers.cloudflare.com/?url=https://github.com/Samy-Abd/clap-mcp"><img src="https://deploy.workers.cloudflare.com/button" alt="Deploy to Cloudflare" height="40"></a>
+<a href="https://deploy.cloud.run/?git_repo=https://github.com/Samy-Abd/clap-mcp.git"><img src="https://deploy.cloud.run/button.svg" alt="Run on Google Cloud" height="40"></a>
+
 [Version française](docs/fr/README.md)
 
 Clap is an MCP (Model Context Protocol) server for the movies, series and anime in your Refract account. It lets an MCP client browse your library, log what you watch, rate titles, manage lists, sync changes and export your data. It runs locally over stdio or remotely over Streamable HTTP.
@@ -44,6 +53,10 @@ Then add the server to your MCP client. Many clients use this `mcpServers` forma
 ```
 
 Restart the client and ask it to show your library. The [getting started guide](docs/getting-started.md) covers creating the key, choosing scopes and checking that everything works. Never commit a file that contains your token.
+
+## Deploy
+
+The buttons at the top of this page need this repository to be public. They start in `read-only` and ask for your tokens. Railway needs no button: create a service from the repository. Read [HTTP and deployment](docs/http-and-deployment.md) before going online.
 
 ## Choose what Clap may do
 

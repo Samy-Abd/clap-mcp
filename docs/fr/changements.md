@@ -15,6 +15,8 @@
 
 ### Ajouts
 
+- Cloudflare Workers : `src/worker.js`, `wrangler.jsonc` et approbations conservées dans un Durable Object.
+- Boutons de déploiement pour Cloudflare et Google Cloud Run.
 - Commande `clap-mcp` : stdio, `http`, `token`, `--help`, `--version`.
 - `export_data` : bornes `from` et `to` pour l’historique.
 - OAuth vers Refract avec jeton renouvelé et état chiffré.
