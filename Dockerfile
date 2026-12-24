@@ -1,10 +1,10 @@
 # Serveur MCP HTTP (src/http.js). Image sans publication : construction locale ou en CI uniquement.
-FROM node:24.24.0-slim AS deps
+FROM node:26.15.1-slim AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
-FROM node:24.24.0-slim AS runtime
+FROM node:26.15.1-slim AS runtime
 ENV NODE_ENV=production \
     MCP_HTTP_HOST=0.0.0.0
 WORKDIR /app
