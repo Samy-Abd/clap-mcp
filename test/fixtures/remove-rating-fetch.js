@@ -1,20 +1,20 @@
 import assert from 'node:assert/strict';
 
 const episode = '/v1/ratings/episodes/show/0/2';
+const work = id => `/v1/library/${id}`;
 const writes = [
-  '/v1/ratings/movies/retry',
-  '/v1/ratings/movies/retry',
-  '/v1/ratings/shows/absent',
-  episode,
-  '/v1/ratings/movies/scope',
-  '/v1/ratings/movies/wrong',
+  work('retry'), '/v1/ratings/movies/retry', '/v1/ratings/movies/retry',
+  work('absent'), '/v1/ratings/shows/absent',
+  work('show'), episode,
+  work('scope'), '/v1/ratings/movies/scope',
+  work('wrong'), '/v1/ratings/movies/wrong',
 ];
 const expectedCalls = {
-  'remove-rating-validation': ['/v1/stats'],
-  'remove-rating-success': ['/v1/stats', ...writes, '/v1/stats'],
-  'remove-rating-continuations': ['/v1/stats', episode, '/v1/stats'],
+  'remove-rating-validation': [work('retry'), '/v1/stats'],
+  'remove-rating-success': [work('retry'), '/v1/stats', ...writes, '/v1/stats'],
+  'remove-rating-continuations': [...Array(7).fill(work('show')), '/v1/stats', episode, '/v1/stats'],
   'remove-rating-legacy-http': ['/v1/stats'],
-  'remove-rating-modern-http': ['/v1/stats', episode, '/v1/stats'],
+  'remove-rating-modern-http': [work('show'), work('show'), '/v1/stats', episode, '/v1/stats'],
 };
 let callIndex = 0;
 let rateAt;
@@ -32,6 +32,12 @@ export async function removeRatingFetch(input, options, scenario, token) {
       shows: { titles: 0, episodes_watched: 0 }, anime: { titles: 0, episodes_watched: 0 }, movies: { watched: 0 },
       streak: { current_days: 0, longest_days: 0, active_today: false }, computed_at: null, refreshing: false,
     });
+  }
+  if (url.pathname.startsWith('/v1/library/')) {
+    assert.equal(options.method, 'GET');
+    const id = url.pathname.split('/').at(-1);
+    if (id === 'absent') return Response.json({ code: 'NOT_FOUND' }, { status: 404 });
+    return Response.json({ type: id === 'show' ? 'show' : 'movie', ids: { refract: id }, title: 'Le Film', year: 2022 });
   }
   assert.equal(options.method, 'DELETE');
   assert.equal(options.body, undefined);

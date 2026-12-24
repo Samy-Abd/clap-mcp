@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { connect, token } from "./fixtures/stdio-client.js";
+import { failed } from './fixtures/error-body.js';
 
 function getLibraryEntry(client, args) {
   return client.callTool({ name: "get_library_entry", arguments: args });
@@ -62,7 +63,7 @@ test("get_library_entry skips ratings for an absent entry and returns null for a
   const client = await connect(t, "library-entry");
   const missing = await getLibraryEntry(client, { id: "m_missing" });
   assert.equal(missing.isError, true);
-  assert.deepEqual(readResult(missing), { code: "NOT_FOUND", request_id: "entry/request-404" });
+  assert.deepEqual(readResult(missing), failed({ code: "NOT_FOUND", request_id: "entry/request-404" }));
 
   const unrated = await getLibraryEntry(client, { id: "m_unrated" });
   assert.ok(!unrated.isError, unrated.content[0]?.text);
@@ -76,9 +77,9 @@ test("get_library_entry returns ratings errors without partial library data", { 
   const client = await connect(t, "library-entry");
   const denied = await getLibraryEntry(client, { id: "m_denied" });
   assert.equal(denied.isError, true);
-  assert.deepEqual(readResult(denied), { code: "INSUFFICIENT_SCOPE", request_id: "ratings/request-403" });
+  assert.deepEqual(readResult(denied), failed({ code: "INSUFFICIENT_SCOPE", request_id: "ratings/request-403" }));
 
   const malformed = await getLibraryEntry(client, { id: "s_malformed_rating" });
   assert.equal(malformed.isError, true);
-  assert.deepEqual(readResult(malformed), { code: "INVALID_RESPONSE" });
+  assert.deepEqual(readResult(malformed), failed({ code: "INVALID_RESPONSE" }));
 });

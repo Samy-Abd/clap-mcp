@@ -61,7 +61,7 @@ export function registerGetLibrary(server, client) {
   server.registerTool(
     'get_library',
     {
-      description: 'Consulte, filtre et trie les films, séries et animes de la bibliothèque personnelle Refract (scope library:read).',
+      description: 'Consulte, filtre et trie les films, séries et animes de la bibliothèque personnelle Refract. Gros volumes : limit et cursor, sans sort_by (scope library:read).',
       inputSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },

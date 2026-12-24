@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { connect, token } from "./fixtures/stdio-client.js";
+import { failed } from './fixtures/error-body.js';
 
 function read(result) {
   assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
@@ -45,6 +46,6 @@ for (const [scenario, expected] of [
     const client = await connect(t, scenario);
     const result = await client.callTool({ name: "get_stats", arguments: {} });
     assert.equal(result.isError, true);
-    assert.deepEqual(read(result), expected);
+    assert.deepEqual(read(result), failed(expected));
   });
 }

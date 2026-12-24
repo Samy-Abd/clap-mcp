@@ -26,12 +26,14 @@ export function createToolApproval({ key, invalidMessage, unavailableMessage, st
   return {
     invalid,
     // A valid continuation runs onApproved with the stored snapshot, when supplied.
-    require(mcpReq, { era, requestInfo }, target, { message, description, snapshot, onApproved } = {}) {
+    require(mcpReq, { era, requestInfo, authInfo }, target, { message, description, snapshot, onApproved } = {}) {
       if (era === 'legacy' && requestInfo) {
         return confirmationError('CONFIRMATION_UNAVAILABLE', unavailableMessage);
       }
 
-      const approvalTarget = `${era}:${requestInfo ? 'http' : 'stdio'}:${target}`;
+      // Sur HTTP, l’accord reste lié au client qui l’a demandé.
+      const principal = authInfo?.extra?.principal?.binding;
+      const approvalTarget = `${era}:${requestInfo ? 'http' : 'stdio'}:${principal ? `${principal}:` : ''}${target}`;
       if (!isApprovalContinuation(mcpReq)) {
         return inputRequired({
           inputRequests: {

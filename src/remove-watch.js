@@ -1,5 +1,6 @@
 import * as z from 'zod/v4';
-import { REFRACT_ID_FORMAT } from './refract-client.js';
+import { describeWork, displayText, needsPreview, previewWork, unverifiedReason } from './approval-preview.js';
+import { PAGE_LIMIT, REFRACT_ID_FORMAT } from './refract-client.js';
 import { createToolApproval } from './tool-approval.js';
 import { refractErrorResponse } from './tool-response.js';
 
@@ -21,17 +22,44 @@ function result(output) {
   return { structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };
 }
 
-function approvalPrompt(target) {
+// Aucune route ne lit une séance par son identifiant : elle est cherchée dans l’historique des films.
+const MAX_HISTORY_PAGES = 10;
+
+async function previewPlay(client, playId, signal) {
+  const unverified = reason => `Titre et date de séance non vérifiés (${reason}) : contrôlez l’identifiant avant d’accepter, ID de séance ${playId}.`;
+  try {
+    let cursor;
+    for (let index = 0; index < MAX_HISTORY_PAGES; index++) {
+      const page = await client.historyPage('movies', { limit: PAGE_LIMIT, cursor, signal });
+      const play = page.data.find(item => item?.id === playId);
+      if (play) {
+        const day = displayText(play.watched_at?.local);
+        const kind = { first_watch: ', premier visionnage', rewatch: ', revisionnage' }[play.kind] ?? '';
+        return `${describeWork(REFRACT_ID_FORMAT.test(play.movie?.ids?.refract ?? '') ? play.movie.ids.refract : 'inconnu', play.movie)} `
+          + `${day ? `Séance du ${day}` : 'Séance sans date'}${kind}, ID de séance ${playId}.`;
+      }
+      if (page.next_cursor === null) return unverified('séance introuvable dans l’historique des films');
+      cursor = page.next_cursor;
+    }
+    return unverified(`séance introuvable dans les ${MAX_HISTORY_PAGES} premières pages de l’historique des films`);
+  } catch (error) {
+    return unverified(unverifiedReason(error, signal, 'history:read'));
+  }
+}
+
+async function approvalPrompt(client, target, signal) {
   if (target.type === 'movie_play') {
     return {
-      message: `Suppression de la séance de film ${target.play_id}. Si c’est un revisionnage, le premier visionnage est conservé. `
+      message: `${await previewPlay(client, target.play_id, signal)} Suppression de cette séance de film. `
+        + 'Si c’est un revisionnage, le premier visionnage est conservé. '
         + 'Le premier visionnage ne peut être retiré qu’après tous les revisionnages, y compris les imports non datés à retirer dans l’application. '
         + 'Après suppression du premier visionnage, le film revient à la liste à voir. Confirmez-vous cette suppression ?',
       description: 'Je confirme la suppression de cette séance de film.',
     };
   }
   return {
-    message: `L’épisode ${target.number} de la saison ${target.season} (numérotation TMDB) de la série Refract ${target.show_id} sera marqué non vu. `
+    message: `${await previewWork(client, target.show_id, signal)} `
+      + `L’épisode ${target.number} de la saison ${target.season} (numérotation TMDB) de cette série sera marqué non vu. `
       + 'Confirmez-vous ce changement ?',
     description: 'Je confirme que cet épisode doit être marqué non vu.',
   };
@@ -52,10 +80,11 @@ export function createRemoveWatchRegistration(client, approvalStorage) {
   }, async ({ type, play_id, show_id, season, number }, { mcpReq }) => {
     const target = type === 'movie_play' ? { type, play_id } : { type, show_id, season, number };
     try {
-      const approvalResult = approval.require(mcpReq, context, JSON.stringify(target), approvalPrompt(target));
+      const { signal } = mcpReq;
+      const prompt = needsPreview(mcpReq, context) ? await approvalPrompt(client, target, signal) : undefined;
+      const approvalResult = approval.require(mcpReq, context, JSON.stringify(target), prompt);
       if (approvalResult) return approvalResult;
 
-      const { signal } = mcpReq;
       if (type === 'movie_play') await client.removeMovieWatch(play_id, { signal });
       else await client.removeEpisodeWatch(show_id, season, number, { signal });
       return result({ data: { ...target, removed: true } });

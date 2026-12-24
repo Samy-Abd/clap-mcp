@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { RefractError } from './refract-client.js';
-import { refractErrorResponse } from './tool-response.js';
+import { createQuotaLimiter } from './refract-quota.js';
+import { markUncertain, refractErrorResponse } from './tool-response.js';
 
 const configuration = Object.freeze({
   MCP_MAX_CALLS_PER_MINUTE: [300, 1_000_000],
@@ -10,7 +11,9 @@ const configuration = Object.freeze({
   MCP_MAX_UPSTREAM_REQUESTS: [128, 100_000],
   MCP_MAX_UPSTREAM_BYTES: [16 * 1024 * 1024, 1024 * 1024 * 1024],
   MCP_MAX_RESPONSE_BYTES: [4 * 1024 * 1024, 1024 * 1024 * 1024],
-  MCP_MAX_RESULT_BYTES: [4 * 1024 * 1024, 1024 * 1024 * 1024],
+  MCP_MAX_RESULT_BYTES: [1024 * 1024, 1024 * 1024 * 1024],
+  // Refract accepts 120 requests per minute and per key.
+  MCP_REFRACT_REQUESTS_PER_MINUTE: [110, 1_000_000],
 });
 
 function failure(code) {
@@ -38,6 +41,8 @@ export function createRequestBudgets(env = process.env) {
   }
 
   return Object.freeze({
+    quota: createQuotaLimiter({ limit: limits.MCP_REFRACT_REQUESTS_PER_MINUTE }),
+    maxResultBytes: limits.MCP_MAX_RESULT_BYTES,
     current: () => storage.getStore(),
     async run(name, context, handler) {
       const now = performance.now();
@@ -124,7 +129,7 @@ export function createRequestBudgets(env = process.env) {
         let hiddenWrite = false;
         for (const finalize of finalizers) hiddenWrite = finalize(!result?.isError) || hiddenWrite;
         if (hiddenWrite && result?.isError && result.structuredContent) {
-          result.structuredContent.uncertain = true;
+          markUncertain(result.structuredContent);
           result.content = [{ type: 'text', text: JSON.stringify(result.structuredContent) }];
         }
         return result;

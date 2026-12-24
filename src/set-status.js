@@ -1,4 +1,5 @@
 import * as z from 'zod/v4';
+import { describeWork, unverifiedReason, unverifiedWork } from './approval-preview.js';
 import { LIBRARY_STATUSES, RefractError } from './refract-client.js';
 import { createToolApproval, isApprovalContinuation } from './tool-approval.js';
 import { refractErrorResponse } from './tool-response.js';
@@ -34,18 +35,21 @@ export function createSetStatusRegistration(client, approvalStorage) {
         } else {
           const target = JSON.stringify({ id, status });
           let needsApproval = true;
+          let work;
           if (!isApprovalContinuation(mcpReq)) {
             try {
               // libraryEntry validates the returned type and exact ids.refract.
               const entry = await client.libraryEntry(id, { signal });
               needsApproval = entry.type !== 'show';
+              work = describeWork(id, entry);
             } catch (error) {
-              if (!(error instanceof RefractError && error.status === 404 && error.code === 'NOT_FOUND')) throw error;
+              // Type inconnu : l’accord reste exigé et le formulaire signale le titre non vérifié.
+              work = unverifiedWork(id, unverifiedReason(error, signal, 'library:read', 'œuvre absente de la bibliothèque Refract'));
             }
           }
           if (needsApproval) {
             const result = approval.require(mcpReq, context, target, {
-              message: `Passage de l’œuvre Refract ID ${id} au statut ${status}. `
+              message: `${work} Passage au statut ${status}. `
                 + 'Ce changement ajoute l’œuvre à la bibliothèque ou remplace son statut. '
                 + 'S’il s’agit d’un film, Refract peut enregistrer son premier visionnage. Confirmez-vous ce changement ?',
               description: 'Je confirme le statut completed et l’éventuel enregistrement du premier visionnage de ce film.',

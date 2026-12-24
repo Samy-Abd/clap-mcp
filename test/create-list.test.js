@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { connect, token } from "./fixtures/stdio-client.js";
+import { failed } from './fixtures/error-body.js';
 
 function call(client, args) {
   return client.callTool({ name: "create_list", arguments: args });
@@ -164,6 +165,6 @@ for (const [scenario, expected] of [
     const client = await connect(t, scenario);
     const response = await call(client, { name: "Liste" });
     assert.equal(response.isError, true);
-    assert.deepEqual(result(response), expected);
+    assert.deepEqual(result(response), failed(expected));
   });
 }

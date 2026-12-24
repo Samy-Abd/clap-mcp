@@ -4,6 +4,7 @@ import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { connect, token } from "./fixtures/stdio-client.js";
+import { failed } from './fixtures/error-body.js';
 
 const id = "m_watchlist";
 const add = { id, action: "add" };
@@ -136,7 +137,7 @@ test("set_watchlist preserves Refract conflict details and rejects inconsistent 
       [{ ...add, id: "m_wrong_status" }, { code: "INVALID_RESPONSE" }],
       [{ ...remove, id: "m_wrong_delete_status" }, { code: "INVALID_RESPONSE" }],
     ]) {
-      assert.deepEqual(readResult(await setWatchlist(client, args), true), expected, JSON.stringify(args));
+      assert.deepEqual(readResult(await setWatchlist(client, args), true), failed(expected), JSON.stringify(args));
     }
   });
 

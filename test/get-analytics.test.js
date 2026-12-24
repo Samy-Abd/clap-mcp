@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { connect, token } from "./fixtures/stdio-client.js";
+import { failed } from './fixtures/error-body.js';
 
 function call(client, args = {}) {
   return client.callTool({ name: "get_analytics", arguments: args });
@@ -95,6 +96,6 @@ for (const [scenario, expected] of [
     const client = await connect(t, scenario);
     const result = await call(client);
     assert.equal(result.isError, true);
-    assert.deepEqual(body(result), expected);
+    assert.deepEqual(body(result), failed(expected));
   });
 }

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { connect, token } from "./fixtures/stdio-client.js";
+import { failed } from './fixtures/error-body.js';
 
 function getLibrary(client, args = {}) {
   return client.callTool({ name: "get_library", arguments: args });
@@ -101,7 +102,7 @@ test("get_library returns the Refract problem when a later page fails", { timeou
   const result = await getLibrary(client, { sort_by: "title" });
   const problem = { code: "INSUFFICIENT_SCOPE", request_id: "library/request-403" };
   assert.equal(result.isError, true);
-  assert.deepEqual(JSON.parse(result.content[0].text), problem);
-  assert.deepEqual(result.structuredContent, problem);
+  assert.deepEqual(JSON.parse(result.content[0].text), failed(problem));
+  assert.deepEqual(result.structuredContent, failed(problem));
   assert.ok(!JSON.stringify(result).includes(token));
 });

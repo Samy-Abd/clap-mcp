@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { connect, token } from "./fixtures/stdio-client.js";
+import { failed } from './fixtures/error-body.js';
 
 function getCalendar(client, args = {}) {
   return client.callTool({ name: "get_calendar", arguments: args });
@@ -109,6 +110,6 @@ for (const [scenario, expected] of [
     const client = await connect(t, scenario);
     const result = await getCalendar(client);
     assert.equal(result.isError, true);
-    assert.deepEqual(readResult(result), expected);
+    assert.deepEqual(readResult(result), failed(expected));
   });
 }

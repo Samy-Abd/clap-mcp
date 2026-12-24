@@ -1,4 +1,5 @@
 import { deleteListFetch } from './delete-list-fetch.js';
+import { approvalPreviewFetch } from './approval-preview-fetch.js';
 import { statusApprovalFetch } from './set-status-fetch.js';
 import { reorderListFetch } from './reorder-list-fetch.js';
 import { removeRatingFetch } from './remove-rating-fetch.js';
@@ -1181,6 +1182,7 @@ globalThis.fetch = async (input, options) => {
     if (scenario === 'unavailable-retry' && calls === 2) return Response.json({ cursor: 'head' });
     return problem(503, 'UNAVAILABLE', `unavailable/${calls}`, { 'Retry-After': '0' });
   }
+  if (scenario?.startsWith('preview-')) return approvalPreviewFetch(input, options, scenario);
   if (scenario?.startsWith('status-approval-')) return statusApprovalFetch(input, options, scenario, token);
   if (scenario?.startsWith('delete-list-')) return deleteListFetch(input, options, scenario, token);
   if (scenario?.startsWith('reorder-list-')) return reorderListFetch(input, options, scenario, token);
@@ -1189,6 +1191,16 @@ globalThis.fetch = async (input, options) => {
   if (scenario?.startsWith('export-')) return exportFetch(input, options, scenario, token);
   if (modifyPlans[scenario]) return modifyItems(input, options);
   if (removalExpected) return removeFromLibrary(input, options);
+  // Lectures d’aperçu des formulaires : hors des séquences d’écriture vérifiées ci-dessous.
+  const previewPath = new URL(input).pathname;
+  if (/^set-(rating|watchlist)/.test(scenario) && previewPath.startsWith('/v1/library/') && (options.method ?? 'GET') === 'GET') {
+    const id = previewPath.slice('/v1/library/'.length);
+    return Response.json(libraryItem({ ids: { refract: id, tmdb: null, imdb: null, tvdb: null }, title: 'Le Film' }));
+  }
+  if (scenario?.startsWith('update-list-') && previewPath === '/v1/lists' && (options.method ?? 'GET') === 'GET') {
+    return page([{ id: 'list_weekend', name: 'Week-end', description: null, visibility: 'private', is_smart: false,
+      item_count: 2, url: null, created_at: timestamp, updated_at: timestamp }]);
+  }
   if (scenario?.startsWith("set-watchlist")) watchlistFetchCalls += 1;
   const url = new URL(input);
   const headers = new Headers(options.headers);
@@ -1461,19 +1473,19 @@ function changes(url, options, headers) {
 const modifyPlans = {
   "modify-items-validation": ["GET"],
   "modify-items-add": ["LIST", "PUT", "LIST", "PUT", "LIST", "PUT", "GET"],
-  "modify-items-remove": ["GET", "GET", "DELETE", "DELETE", "GET"],
-  "modify-items-legacy-stdio": ["DELETE", "GET"],
+  "modify-items-remove": ["LIST", "WORK", "GET", "LIST", "WORK", "LIST", "WORK", "LIST", "WORK", "LIST", "WORK", "LIST", "WORK", "GET", "DELETE", "LIST", "WORK", "DELETE", "GET"],
+  "modify-items-legacy-stdio": ["LIST", "WORK", "DELETE", "GET"],
   "modify-items-http": ["LIST", "PUT", "LIST", "GET"],
-  "modify-items-modern-http": ["LIST", "LIST", "PUT", "DELETE", "GET"],
+  "modify-items-modern-http": ["LIST", "WORK", "LIST", "WORK", "PUT", "LIST", "WORK", "DELETE", "GET"],
   "modify-items-errors": ["LIST", "PUT", "LIST", "PUT", "LIST", "PUT", "LIST", "PUT", "GET"],
-  "modify-items-public": ["LIST", "PUT", "GET"],
-  "modify-items-followers": ["LIST", "LIST", "PUT", "GET"],
-  "modify-items-unknown": ["LIST", "PUT", "GET"],
-  "modify-items-cycle": ["LIST", "LIST", "PUT", "GET"],
-  "modify-items-bounded": ["LIST", "LIST", "LIST", "LIST", "LIST", "PUT", "GET"],
-  "modify-items-invalid-page": ["LIST", "PUT", "GET"],
+  "modify-items-public": ["LIST", "WORK", "PUT", "GET"],
+  "modify-items-followers": ["LIST", "LIST", "WORK", "PUT", "GET"],
+  "modify-items-unknown": ["LIST", "WORK", "PUT", "GET"],
+  "modify-items-cycle": ["LIST", "LIST", "WORK", "PUT", "GET"],
+  "modify-items-bounded": ["LIST", "LIST", "LIST", "LIST", "LIST", "WORK", "PUT", "GET"],
+  "modify-items-invalid-page": ["LIST", "WORK", "PUT", "GET"],
   "modify-items-visibility-error": ["LIST", "GET"],
-  "modify-items-visibility-changed": ["LIST", "PUT", "LIST", "LIST", "PUT", "GET"],
+  "modify-items-visibility-changed": ["LIST", "PUT", "LIST", "LIST", "WORK", "PUT", "GET"],
 };
 let modifyCalls = 0;
 let modifyFailure;
@@ -1513,16 +1525,20 @@ function modifyItems(input, options) {
     const index = modifyCalls++;
     const url = new URL(input);
     const expected = modifyPlans[scenario][index];
-    assert.equal(options.method, expected === "LIST" ? "GET" : expected);
+    assert.equal(options.method, expected === "LIST" || expected === "WORK" ? "GET" : expected);
     assert.equal(url.origin, "https://getrefract.app");
     assert.equal(options.redirect, "error");
     assert.equal(options.body, undefined);
     assert.deepEqual([...new Headers(options.headers)], [["accept", "application/json, application/problem+json"], ["authorization", `Bearer ${token}`]]);
     if (expected === "LIST") return modifyListPage(url, index);
     assert.equal(url.search, "");
+    if (expected === "WORK") {
+      assert.equal(url.pathname, "/v1/library/m_a");
+      return Response.json(libraryItem({ ids: { refract: "m_a", tmdb: 123, imdb: null, tvdb: null }, title: "Le Film" }));
+    }
     if (options.method === "GET") {
       assert.equal(url.pathname, "/v1/stats");
-      if (scenario === "modify-items-remove" && index === 0) modifyTime += 10 * 60 * 1000;
+      if (scenario === "modify-items-remove" && modifyPlans[scenario].indexOf("GET") === index) modifyTime += 10 * 60 * 1000;
       return stats(url, options);
     }
     assert.match(url.pathname, /^\/v1\/lists\/list_weekend\/items\/m_(a|conflict|unsafe|smart|invalid)$/);

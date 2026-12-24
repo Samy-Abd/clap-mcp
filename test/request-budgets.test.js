@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { createRequestBudgets } from '../src/request-budgets.js';
+import { failed } from './fixtures/error-body.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const token = 'budget-test-refract-token';
@@ -17,7 +18,7 @@ const keys = ['MCP_MAX_CALLS_PER_MINUTE', 'MCP_MAX_TOOL_CALLS_PER_MINUTE', 'MCP_
 async function connect(t, transport, scenario = 'normal', config = {}) {
   const env = { ...process.env };
   for (const key of [...keys, 'MCP_TOOL_PROFILE', 'MCP_EXPORT_DATASETS', 'MCP_HTTP_HOST']) delete env[key];
-  Object.assign(env, { REFRACT_TOKEN: token, MCP_HTTP_TOKEN: httpToken, PORT: '0',
+  Object.assign(env, { MCP_TOOL_PROFILE: 'full', REFRACT_TOKEN: token, MCP_HTTP_TOKEN: httpToken, PORT: '0',
     REFRACT_BUDGET_SCENARIO: scenario, ...config });
   const args = ['--import', './test/fixtures/request-budgets-fetch.js'];
   const client = new Client({ name: 'budget-tests', version: '1' });
@@ -48,8 +49,8 @@ async function connect(t, transport, scenario = 'normal', config = {}) {
 const call = (client, name = 'get_library', args = {}, options) => client.callTool({ name, arguments: args }, options);
 function error(result, code) {
   assert.equal(result.isError, true, JSON.stringify(result));
-  assert.deepEqual(result.structuredContent, { code });
-  assert.deepEqual(JSON.parse(result.content[0].text), { code });
+  assert.deepEqual(result.structuredContent, failed({ code }));
+  assert.deepEqual(JSON.parse(result.content[0].text), failed({ code }));
   assert.ok(!JSON.stringify(result).includes(token));
 }
 async function stats(client) {
@@ -63,7 +64,7 @@ async function waitForConcurrencyLimit(client, message) {
   while (Date.now() < deadline) {
     const result = await call(client, 'get_stats');
     if (result.isError) {
-      assert.deepEqual(result.structuredContent, { code: 'MCP_CONCURRENCY_LIMIT' });
+      assert.deepEqual(result.structuredContent, failed({ code: 'MCP_CONCURRENCY_LIMIT' }));
       return;
     }
     await delay(40);
@@ -76,7 +77,7 @@ async function statsAfterSlotRelease(client) {
   while (Date.now() < deadline) {
     const result = await call(client, 'get_stats');
     if (!result.isError) return result.structuredContent.data;
-    assert.deepEqual(result.structuredContent, { code: 'MCP_CONCURRENCY_LIMIT' });
+    assert.deepEqual(result.structuredContent, failed({ code: 'MCP_CONCURRENCY_LIMIT' }));
     await delay(40);
   }
   assert.fail('cancelled invocation did not release its concurrency slot within 2 seconds');
@@ -126,7 +127,8 @@ for (const transport of ['stdio', 'http']) {
     test(`${transport}: elapsed budget aborts ${scenario}`, { timeout: 10000 }, async t => {
       const client = await connect(t, transport, scenario, { MCP_TOOL_TIMEOUT_MS: '50' });
       error(await call(client, 'get_library', { type: 'movie' }), 'MCP_TIME_BUDGET_EXCEEDED');
-      await delay(20);
+      // The 429 pause of one second applies to every later request.
+      await delay(scenario === 'retry-delay' ? 1000 : 20);
       const observed = await stats(client);
       assert.equal(observed.movies.watched, 1);
       assert.ok(observed.shows.episodes_watched >= 1);
@@ -175,7 +177,7 @@ for (const transport of ['stdio', 'http']) {
     const client = await connect(t, transport, 'problem');
     const result = await call(client, 'get_changes', { cursor: 'opaque_input-123' });
     assert.equal(result.isError, true);
-    assert.deepEqual(result.structuredContent, { code: 'SYNC_RESET_REQUIRED', request_id: 'budget-410', full_sync_required: true });
+    assert.deepEqual(result.structuredContent, failed({ code: 'SYNC_RESET_REQUIRED', request_id: 'budget-410', full_sync_required: true }));
   });
 
   test(`${transport}: streamed JSON preserves UTF-8 BOM handling`, { timeout: 10000 }, async t => {

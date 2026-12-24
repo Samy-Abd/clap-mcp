@@ -90,8 +90,8 @@ function containsIdempotencyKey(value, idempotencyKey) {
   return idempotencyKey !== undefined && value.toLowerCase().includes(idempotencyKey.toLowerCase());
 }
 
-function safeProblemField(value, token, idempotencyKey) {
-  if (typeof value === "string" && !value.includes(token) && !containsIdempotencyKey(value, idempotencyKey)) {
+function safeProblemField(value, secrets, idempotencyKey) {
+  if (typeof value === "string" && !secrets.some((secret) => value.includes(secret)) && !containsIdempotencyKey(value, idempotencyKey)) {
     return value;
   }
 }
@@ -142,12 +142,15 @@ function ratingUrl(id, target, season, number) {
   return url;
 }
 
-export function createRefractClient({ token, fetchImpl = globalThis.fetch, budgets }) {
-  if (typeof token !== "string" || !/^[\x21-\x7e]+$/.test(token)) {
+// `credentials` comes from loadRefractCredentials; a plain `token` stays accepted.
+export function createRefractClient({ token, credentials, fetchImpl = globalThis.fetch, budgets }) {
+  const provider = credentials ?? { token, secrets: () => [token] };
+  if (!provider.renew && (typeof provider.token !== "string" || !/^[\x21-\x7e]+$/.test(provider.token))) {
     throw new TypeError("A valid Refract bearer token is required.");
   }
-  const tokenInJson = JSON.stringify(token).slice(1, -1);
-  const containsCredential = (value) => typeof value === "string" && value.includes(token);
+  const containsCredential = (value) => typeof value === "string" && provider.secrets().some((secret) => value.includes(secret));
+  // Takes serialized JSON, so secrets are searched in their escaped form.
+  const containsSecret = (serialized) => provider.secrets().some((secret) => serialized?.includes(JSON.stringify(secret).slice(1, -1)));
 
   // Entries that might have been applied are never evicted: once their 24 h
   // replay window expires we fail closed, including when this table fills.
@@ -189,7 +192,12 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch, budge
       return !success && completed && dispatched;
     });
     try {
-      const result = await fetchJson(url, signal, resource, { ...options, method: "POST", payload, idempotencyKey, onDispatch: () => { dispatched = true; } });
+      const result = await fetchJson(url, signal, resource, {
+        ...options, method: "POST", payload, idempotencyKey,
+        onDispatch: () => { dispatched = true; },
+        // A 401 or 429 refusal proves the request was not applied.
+        onRefused: () => { dispatched = false; },
+      });
       if (validate && !validate(result)) throw protocolError(`Refract returned an invalid ${resource} response.`);
       completed = true;
       if (entry && (!budget || accepted !== undefined)) {
@@ -213,11 +221,10 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch, budge
     }
   }
 
-  async function fetchJson(url, signal, resource, { method = "GET", payload, idempotencyKey, successStatuses, conflictDetails = [], beforeRetry, onDispatch, retryUnavailable = true } = {}) {
+  async function fetchJson(url, signal, resource, { method = "GET", payload, idempotencyKey, successStatuses, conflictDetails = [], beforeRetry, onDispatch, onRefused, retryUnavailable = true } = {}) {
     const budget = budgets?.current();
     signal = budget?.signal ?? signal;
     const headers = {
-      authorization: `Bearer ${token}`,
       accept: "application/json, application/problem+json",
     };
     const request = { method, headers, redirect: "error", signal };
@@ -229,14 +236,40 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch, budge
       headers["idempotency-key"] = `"${idempotencyKey}"`;
     }
 
-    for (let attempt = 0; ; attempt += 1) {
-      budget?.beforeRequest();
+    const quota = budgets?.quota;
+    // Set once the server has been contacted and a new attempt is decided.
+    let retrying = false;
+    let renewed = false;
+    let refusal;
+    for (let attempt = 0; ; ) {
+      budget?.check();
       if (signal?.aborted) throw cancellationError(resource, signal);
 
+      let bearer = provider.token;
       let response;
+      let waited = false;
+      try {
+        const turn = quota?.acquire({ signal, remainingMs: budget?.remainingMs });
+        if (turn) {
+          await turn;
+          waited = true;
+        }
+        // The write guard must describe the state just before the real send:
+        // evaluate it again after any wait, not only before a retry.
+        if (beforeRetry && (retrying || waited) && !await beforeRetry()) {
+          throw refusal ?? new RefractError("The write precondition changed while waiting.", { code: "MCP_PRECONDITION_CHANGED" });
+        }
+        if (provider.renew) bearer = await provider.accessToken({ signal });
+      } catch (error) {
+        if (signal?.aborted) throw cancellationError(resource, signal);
+        throw error;
+      }
+
+      budget?.beforeRequest();
+      if (signal?.aborted) throw cancellationError(resource, signal);
       try {
         onDispatch?.();
-        response = await fetchImpl(url, request);
+        response = await fetchImpl(url, { ...request, headers: { ...headers, authorization: `Bearer ${bearer}` } });
       } catch {
         if (signal?.aborted) throw cancellationError(resource, signal);
         throw new RefractError(`Unable to reach the Refract ${resource} API.`, { code: "NETWORK_ERROR" });
@@ -260,29 +293,65 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch, budge
       if (method !== "GET" && (status === 200 || status === 201)) {
         const serializedBody = JSON.stringify(body);
         if (body === null || typeof body !== "object" || Array.isArray(body)
-            || serializedBody.includes(tokenInJson) || containsIdempotencyKey(serializedBody, idempotencyKey)) {
+            || containsSecret(serializedBody) || containsIdempotencyKey(serializedBody, idempotencyKey)) {
           throw protocolError(`Refract returned an invalid ${resource} response.`);
         }
         return body;
       }
 
       const retryAfter = response.headers.get("retry-after");
-      const retryAfterSeconds = /^\d{1,6}$/.test(retryAfter) && retryAfter !== token
+      const retryAfterSeconds = /^\d{1,6}$/.test(retryAfter) && !provider.secrets().includes(retryAfter)
         ? Number(retryAfter)
         : undefined;
+      const problem = () => {
+        const secrets = provider.secrets();
+        const problemCode = safeProblemField(body?.code, secrets, idempotencyKey);
+        const code = PROBLEM_CODE_FORMAT.test(problemCode ?? "") ? problemCode : "HTTP_ERROR";
+        const requestId = safeProblemField(body?.request_id, secrets, idempotencyKey);
+        const detail = safeProblemField(body?.detail, secrets, idempotencyKey);
+        return new RefractError(`Refract ${resource} request failed (HTTP ${status}, ${code}).`, {
+          status,
+          code,
+          requestId,
+          retryAfterSeconds,
+          detail: status === 409 && code === "CONFLICT" && conflictDetails.includes(detail) ? detail : undefined,
+        });
+      };
+
+      // An expired or revoked access token is refused before anything is applied.
+      if (status === 401 && body?.code === "INVALID_TOKEN" && provider.renew && !renewed) {
+        renewed = true;
+        onRefused?.();
+        refusal = problem();
+        try {
+          await provider.renew(bearer, { signal });
+        } catch (error) {
+          if (signal?.aborted) throw cancellationError(resource, signal);
+          throw error;
+        }
+        retrying = true;
+        continue;
+      }
+
+      // Every request of this process waits, not only the refused one.
+      if (status === 429 && retryAfterSeconds !== undefined) quota?.block(retryAfterSeconds);
       if (status === 429 && attempt === 0 && retryAfterSeconds <= MAX_RETRY_WAIT_SECONDS) {
+        onRefused?.();
         try {
           await delay(retryAfterSeconds * 1000, undefined, { signal });
         } catch {
           throw cancellationError(resource, signal);
         }
-        if (!beforeRetry || await beforeRetry()) continue;
+        refusal = problem();
+        retrying = true;
+        attempt += 1;
+        continue;
       }
 
       // External ID resolution can create catalog entries despite using GET.
       // Retry only ordinary reads, once, and only when the wait fits the budget.
       if (method === "GET" && retryUnavailable && status === 503 && attempt === 0) {
-        const retryDate = retryAfter !== null && retryAfterSeconds === undefined && retryAfter !== token
+        const retryDate = retryAfter !== null && retryAfterSeconds === undefined && !provider.secrets().includes(retryAfter)
           && /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT$/.test(retryAfter)
           ? Date.parse(retryAfter) : NaN;
         const waitMs = retryAfter === null ? UNAVAILABLE_RETRY_DELAY_MS
@@ -295,21 +364,13 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch, budge
           } catch {
             throw cancellationError(resource, signal);
           }
+          retrying = true;
+          attempt += 1;
           continue;
         }
       }
 
-      const problemCode = safeProblemField(body?.code, token, idempotencyKey);
-      const code = PROBLEM_CODE_FORMAT.test(problemCode ?? "") ? problemCode : "HTTP_ERROR";
-      const requestId = safeProblemField(body?.request_id, token, idempotencyKey);
-      const detail = safeProblemField(body?.detail, token, idempotencyKey);
-      throw new RefractError(`Refract ${resource} request failed (HTTP ${status}, ${code}).`, {
-        status,
-        code,
-        requestId,
-        retryAfterSeconds,
-        detail: status === 409 && code === "CONFLICT" && conflictDetails.includes(detail) ? detail : undefined,
-      });
+      throw problem();
     }
   }
 
@@ -326,7 +387,7 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch, budge
     if (cursor !== undefined) url.searchParams.set("cursor", cursor);
 
     const body = await fetchJson(url.href, signal, "lists");
-    if (JSON.stringify(body)?.includes(tokenInJson)) {
+    if (containsSecret(JSON.stringify(body))) {
       throw protocolError("Refract returned an invalid lists response.");
     }
     return body;
@@ -335,7 +396,7 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch, budge
   async function readCursorPage(url, signal, resource, { pageLimit = PAGE_LIMIT, rejectToken = false } = {}) {
     const page = await fetchJson(url.href, signal, resource);
     if (!Array.isArray(page?.data) || page.data.length > pageLimit
-        || (rejectToken && JSON.stringify(page).includes(tokenInJson))) {
+        || (rejectToken && containsSecret(JSON.stringify(page)))) {
       throw protocolError(`Refract returned an invalid ${resource} page.`);
     }
 
@@ -401,7 +462,7 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch, budge
       }
       const body = await fetchJson(url.href, signal, "changes");
       if (body === null || typeof body !== "object" || Array.isArray(body)
-          || JSON.stringify(body).includes(tokenInJson)) {
+          || containsSecret(JSON.stringify(body))) {
         throw protocolError("Refract returned an invalid changes response.");
       }
       const validCursor = (value) => typeof value === "string" && CHANGE_CURSOR_FORMAT.test(value);
@@ -532,7 +593,7 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch, budge
 
     async stats({ signal } = {}) {
       const body = await fetchJson(STATS_URL, signal, "stats");
-      if (JSON.stringify(body)?.includes(tokenInJson)) {
+      if (containsSecret(JSON.stringify(body))) {
         throw protocolError("Refract returned an invalid stats response.");
       }
       return body;
@@ -544,7 +605,7 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch, budge
       if (days !== undefined) url.searchParams.set("days", String(days));
 
       const body = await fetchJson(url.href, signal, "calendar");
-      if (JSON.stringify(body)?.includes(tokenInJson)) {
+      if (containsSecret(JSON.stringify(body))) {
         throw protocolError("Refract returned an invalid calendar response.");
       }
       return body;
@@ -628,7 +689,7 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch, budge
       validateWorkId(id);
       const item = await fetchJson(`${LIBRARY_URL}/${id}`, signal, "library");
       validateLibraryEntry(item, id);
-      if (JSON.stringify(item).includes(tokenInJson)) {
+      if (containsSecret(JSON.stringify(item))) {
         throw protocolError("Refract returned an invalid library entry.");
       }
       return item;
@@ -645,7 +706,7 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch, budge
       url.searchParams.set('type', type);
       const body = await fetchJson(url.href, signal, 'external search', { retryUnavailable: false });
       if (!body || typeof body !== 'object' || Array.isArray(body) || !Array.isArray(body.data) || body.data.length > 1
-          || JSON.stringify(body).includes(tokenInJson)) {
+          || containsSecret(JSON.stringify(body))) {
         throw protocolError('Refract returned an invalid external search response.');
       }
       if (body.data.some((item) => (item?.type === 'movie' || item?.type === 'show') && item.type !== type)) {

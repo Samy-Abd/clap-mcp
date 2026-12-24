@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { connect, token } from "./fixtures/stdio-client.js";
+import { failed } from './fixtures/error-body.js';
 
 function getUpNext(client, args = {}) {
   return client.callTool({ name: "get_up_next", arguments: args });
@@ -100,6 +101,6 @@ for (const [label, scenario, expected] of [
     const client = await connect(t, scenario);
     const result = await getUpNext(client);
     assert.equal(result.isError, true);
-    assert.deepEqual(readResult(result), expected);
+    assert.deepEqual(readResult(result), failed(expected));
   });
 }

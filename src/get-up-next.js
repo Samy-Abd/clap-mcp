@@ -9,7 +9,7 @@ export function registerGetUpNext(server, client) {
   server.registerTool(
     'get_up_next',
     {
-      description: 'Consulte les prochains épisodes des séries et animes dans Refract (scope history:read).',
+      description: 'Consulte les prochains épisodes des séries et animes dans Refract. Gros volumes : limit et cursor (scope history:read).',
       inputSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },

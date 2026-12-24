@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { connect, token } from "./fixtures/stdio-client.js";
 import { exerciseUpdateListApproval, modernApprovalOptions } from './fixtures/update-list-approval.js';
+import { failed } from './fixtures/error-body.js';
 
 test('update_list binds modern stdio approvals to exact changes and blocks disclosure', { timeout: 10000 }, async t => {
   const client = await connect(t, 'update-list-modern-stdio', { options: modernApprovalOptions });
@@ -55,5 +56,5 @@ for (const [scenario, expected] of [
   ...["invalid", "wrong-id", "wrong-status"].map(suffix => [`update-list-${suffix}`, { code: "INVALID_RESPONSE" }]),
 ]) test(`update_list handles ${scenario}`, { timeout: 10000 }, async (t) => {
   const client = await connect(t, scenario);
-  assert.deepEqual(read(await call(client, { id: "list_weekend", name: "Week-end" }), true), expected);
+  assert.deepEqual(read(await call(client, { id: "list_weekend", name: "Week-end" }), true), failed(expected));
 });

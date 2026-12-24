@@ -40,7 +40,7 @@ function environment(config = {}) {
 }
 
 async function connect(t, transport, config = {}) {
-  const env = environment(config);
+  const env = environment({ MCP_TOOL_PROFILE: 'full', ...config });
   const args = ['--import', './test/fixtures/access-policy-fetch.js'];
   const client = new Client({ name: 'access-policy-tests', version: '1' }, modern);
   t.after(() => client.close());
@@ -86,7 +86,7 @@ async function assertDenied(client, name, args) {
 }
 
 for (const transport of ['stdio', 'http']) {
-  test(`${transport}: default full preserves all tools, annotations and six exports`, { timeout: 15000 }, async t => {
+  test(`${transport}: explicit full preserves all tools, annotations and six exports`, { timeout: 15000 }, async t => {
     const { client, host } = await connect(t, transport);
     if (host) assert.equal(host, '127.0.0.1'); // PORT alone must never expose the listener.
     const { tools } = await client.listTools();
@@ -181,6 +181,13 @@ for (const transport of ['stdio', 'http']) {
     assert.equal(await callCount(client), 0);
   });
 }
+
+test('sans MCP_TOOL_PROFILE, la politique est en lecture seule et sans export', () => {
+  const policy = createAccessPolicy({});
+  assert.equal(policy.profile, 'read-only');
+  assert.equal(policy.isVisible('get_library'), true);
+  for (const name of ['log_watch', 'remove_rating', 'export_data']) assert.equal(policy.isVisible(name), false);
+});
 
 test('HTTP accepts an explicit wildcard bind for hosted deployments', { timeout: 15000 }, async t => {
   const { host } = await connect(t, 'http', { MCP_HTTP_HOST: '0.0.0.0' });

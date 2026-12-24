@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { connect, token } from './fixtures/stdio-client.js';
+import { failed } from './fixtures/error-body.js';
 
 const movie = { target: 'movie', id: 'retry' };
 const show = { target: 'show', id: 'absent' };
@@ -24,11 +25,13 @@ function read(result, error = false) {
 function assertForm(params, { target, id, season, number }) {
   assert.equal(params.mode, 'form');
   if (target === 'episode') {
-    assert.ok(params.message.includes(`l’épisode ${number} de la saison ${season} (numérotation TMDB) de la série Refract ${id}`));
+    assert.ok(params.message.includes(`l’épisode ${number} de la saison ${season} (numérotation TMDB) de cette série`));
   } else {
-    assert.ok(params.message.includes(`${target === 'movie' ? 'du film' : 'de la série'} Refract ${id}`));
+    assert.ok(params.message.includes(`La note ${target === 'movie' ? 'de ce film' : 'de cette série'}`));
     assert.match(params.message, /La critique éventuelle est conservée/);
   }
+  assert.ok(params.message.includes(`ID ${id}. `), params.message);
+  assert.match(params.message, id === 'absent' ? /^Titre non vérifié \(œuvre absente/ : /^Titre Refract : "Le Film"/);
   assert.match(params.message, /sera supprimée.*Confirmez-vous/);
   assert.ok(!params.requestedSchema.required?.includes("confirm"));
   assert.equal(params.requestedSchema.properties.confirm.type, 'boolean');
@@ -82,8 +85,8 @@ test('remove_rating deletes each approved target over stdio and preserves Refrac
   for (const args of [movie, show, episode]) {
     assert.deepEqual(read(await call(client, args)), { data: { ...args, removed: true } });
   }
-  assert.deepEqual(read(await call(client, denied), true), { code: 'INSUFFICIENT_SCOPE', request_id: 'rating/request' });
-  assert.deepEqual(read(await call(client, wrongStatus), true), { code: 'INVALID_RESPONSE' });
+  assert.deepEqual(read(await call(client, denied), true), failed({ code: 'INSUFFICIENT_SCOPE', request_id: 'rating/request' }));
+  assert.deepEqual(read(await call(client, wrongStatus), true), failed({ code: 'INVALID_RESPONSE' }));
   assert.deepEqual(prompts, []);
   await checkpoint(client);
 });

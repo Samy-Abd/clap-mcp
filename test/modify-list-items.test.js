@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { connect, token } from "./fixtures/stdio-client.js";
+import { failed } from './fixtures/error-body.js';
 
 const target = { id: "list_weekend", item_id: "m_a" };
 const add = { ...target, action: "add" };
@@ -79,7 +80,7 @@ test("modify_list_items accepts PUT 201 and 200 and retries the same bodyless re
 
 test("modify_list_items checks only a current approval for the same action, list and item before DELETE", { timeout: 10000 }, async (t) => {
   const client = await connect(t, "modify-items-remove", { options: manualApproval });
-  const message = /m_a.*position.*list_weekend/;
+  const message = /"Le Film".*m_a.*list_weekend.*position/;
   const invalid = async (result) => assert.equal(read(await result, true).code, "INVALID_CONFIRMATION");
   await invalid(resume(client, remove, undefined));
   await invalid(resume(client, remove, "wrong"));
@@ -117,7 +118,7 @@ test("modify_list_items supports the legacy stdio elicitation form", { timeout: 
   const client = await connect(t, "modify-items-legacy-stdio", {
     options: { capabilities: formCapabilities },
     onElicit({ params }) {
-      assert.match(params.message, /m_a.*position.*list_weekend/);
+      assert.match(params.message, /"Le Film".*m_a.*"Week-end".*list_weekend.*position/);
       return acceptance;
     },
   });
@@ -145,13 +146,13 @@ for (const [scenario, message] of [
 
 test("modify_list_items returns listing errors without attempting PUT", { timeout: 10000 }, async (t) => {
   const client = await connect(t, "modify-items-visibility-error");
-  assert.deepEqual(read(await call(client, add), true), { code: "INSUFFICIENT_SCOPE", request_id: "modify/list-403" });
+  assert.deepEqual(read(await call(client, add), true), failed({ code: "INSUFFICIENT_SCOPE", request_id: "modify/list-403" }));
   await checkpoint(client);
 });
 
 test("modify_list_items checks visibility again before retrying an unapproved private PUT", { timeout: 10000 }, async (t) => {
   const client = await connect(t, "modify-items-visibility-changed", { options: manualApproval });
-  assert.deepEqual(read(await call(client, add), true), { code: "RATE_LIMITED", request_id: "modify/429", retry_after_seconds: 0 });
+  assert.deepEqual(read(await call(client, add), true), failed({ code: "RATE_LIMITED", request_id: "modify/429", retry_after_seconds: 0 }));
   const state = await preview(client, add, /liste est publique/);
   assert.equal(read(await resume(client, add, state)).data.ids.refract, target.item_id);
   await checkpoint(client);
@@ -164,6 +165,6 @@ test("modify_list_items returns safe conflict details and smart-list errors", { 
     ["m_unsafe", { code: "CONFLICT", request_id: "modify/409" }],
     ["m_smart", { code: "SMART_LIST_UNSUPPORTED", request_id: "modify/422" }],
     ["m_invalid", { code: "INVALID_RESPONSE" }],
-  ]) assert.deepEqual(read(await call(client, { ...target, item_id, action: "add" }), true), expected);
+  ]) assert.deepEqual(read(await call(client, { ...target, item_id, action: "add" }), true), failed(expected));
   await checkpoint(client);
 });

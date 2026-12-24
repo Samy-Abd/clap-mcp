@@ -1,0 +1,16 @@
+{
+  "clients": [
+    {
+      "name": "exemple-lecture",
+      "token_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "profile": "read-only"
+    },
+    {
+      "name": "exemple-ecriture",
+      "token_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+      "profile": "read-write",
+      "export_datasets": ["library", "watchlist"],
+      "expires_at": "2027-06-30T23:59:59Z"
+    }
+  ]
+}

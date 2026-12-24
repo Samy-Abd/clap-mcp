@@ -1,4 +1,5 @@
 import * as z from 'zod/v4';
+import { needsPreview, previewWork } from './approval-preview.js';
 import { REFRACT_ID_FORMAT } from './refract-client.js';
 import { createToolApproval } from './tool-approval.js';
 import { refractErrorResponse } from './tool-response.js';
@@ -18,12 +19,12 @@ function result(output) {
   return { structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };
 }
 
-function approvalPrompt({ target, id, season, number }) {
+function approvalPrompt(work, { target, season, number }) {
   const message = target === 'episode'
-    ? `La note de l’épisode ${number} de la saison ${season} (numérotation TMDB) de la série Refract ${id} sera supprimée.`
-    : `La note ${target === 'movie' ? 'du film' : 'de la série'} Refract ${id} sera supprimée. La critique éventuelle est conservée.`;
+    ? `La note de l’épisode ${number} de la saison ${season} (numérotation TMDB) de cette série sera supprimée.`
+    : `La note ${target === 'movie' ? 'de ce film' : 'de cette série'} sera supprimée. La critique éventuelle est conservée.`;
   return {
-    message: `${message} Confirmez-vous cette suppression ?`,
+    message: `${work} ${message} Confirmez-vous cette suppression ?`,
     description: 'Je confirme la suppression de cette note.',
   };
 }
@@ -43,7 +44,9 @@ export function createRemoveRatingRegistration(client, approvalStorage) {
   }, async ({ target, id, season, number }, { mcpReq }) => {
     const resource = target === 'episode' ? { target, id, season, number } : { target, id };
     try {
-      const approvalResult = approval.require(mcpReq, context, JSON.stringify(resource), approvalPrompt(resource));
+      const prompt = needsPreview(mcpReq, context)
+        ? approvalPrompt(await previewWork(client, id, mcpReq.signal), resource) : undefined;
+      const approvalResult = approval.require(mcpReq, context, JSON.stringify(resource), prompt);
       if (approvalResult) return approvalResult;
 
       await client.removeRating(id, { target, season, number, signal: mcpReq.signal });

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { connect, token } from "./fixtures/stdio-client.js";
+import { failed } from './fixtures/error-body.js';
 
 const empty = { data: [], next_cursor: null, has_more: false };
 const timestamp = "2026-10-27T20:41:55.120Z";
@@ -90,6 +91,6 @@ for (const [scenario, args, expected] of [
     const client = await connect(t, scenario);
     const result = await getLists(client, args);
     assert.equal(result.isError, true);
-    assert.deepEqual(readResult(result), expected);
+    assert.deepEqual(readResult(result), failed(expected));
   });
 }

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { connect, token } from "./fixtures/stdio-client.js";
+import { failed } from './fixtures/error-body.js';
 
 const call = (client, args = {}) => client.callTool({ name: "get_changes", arguments: args });
 function read(result, error = false) {
@@ -59,14 +60,14 @@ test("get_changes retries the same page after Retry-After", { timeout: 10000 }, 
 
 test("get_changes signals a full sync without starting it automatically", async (t) => {
   const client = await connect(t, "changes-reset");
-  assert.deepEqual(read(await call(client, { cursor: "expired" }), true), {
+  assert.deepEqual(read(await call(client, { cursor: "expired" }), true), failed({
     code: "SYNC_RESET_REQUIRED", request_id: "changes/request-410", full_sync_required: true,
-  });
+  }));
 });
 
 for (const scenario of ["changes-invalid", "changes-reflected"]) {
   test(`get_changes reports INVALID_RESPONSE for ${scenario}`, async (t) => {
     const client = await connect(t, scenario);
-    assert.deepEqual(read(await call(client, { cursor: "expired" }), true), { code: "INVALID_RESPONSE" });
+    assert.deepEqual(read(await call(client, { cursor: "expired" }), true), failed({ code: "INVALID_RESPONSE" }));
   });
 }

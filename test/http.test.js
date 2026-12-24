@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { failed } from './fixtures/error-body.js';
 import { exerciseUpdateListApproval, modernApprovalOptions } from './fixtures/update-list-approval.js';
 import { exerciseStatusApproval, statusApprovalOptions } from './fixtures/set-status-approval.js';
 
@@ -97,8 +101,8 @@ test('set_rating requires separate modern HTTP approval for a public rating and 
     assert.equal(result.structuredContent.code, 'INVALID_CONFIRMATION');
   }
 
-  const publicMessage = /épisode 2 de la saison 0 \(numérotation TMDB\) de la série Refract s_a.*8\/10.*visible par tous/;
-  const followersMessage = /série ou l’anime Refract s_a.*9\/10.*visible par vos abonnés/;
+  const publicMessage = /"Le Film".*ID s_a\. Pour l’épisode 2 de la saison 0 \(numérotation TMDB\) de cette série.*8\/10.*visible par tous/;
+  const followersMessage = /"Le Film".*ID s_a\. Pour cette série ou cet anime.*9\/10.*visible par vos abonnés/;
   const declined = await preview(publicCall, publicMessage);
   await assertInvalid(resume(publicCall, declined, { action: 'decline' }));
   await assertInvalid(resume(publicCall, declined));
@@ -131,7 +135,7 @@ test('exports CSV over authenticated Streamable HTTP', { timeout: 10000 }, async
   }));
   const result = await client.callTool({ name: 'export_data', arguments: { dataset: 'lists', format: 'csv' } });
   assert.ok(!result.isError, result.content[0]?.text);
-  assert.deepEqual(result.structuredContent, { data: { dataset: 'lists', format: 'csv', count: 1, content: csv } });
+  assert.deepEqual(result.structuredContent, { data: { dataset: 'lists', format: 'csv', count: 1, content: csv }, next_cursor: null, has_more: false });
   assert.equal(result.content[0].text, csv);
   assert.equal(JSON.stringify(result).includes(refractToken), false);
 });
@@ -179,7 +183,7 @@ test('remove_rating confirms across authenticated modern HTTP requests and rejec
   const { method, params } = preview.inputRequests[key];
   assert.equal(method, 'elicitation/create');
   assert.equal(params.mode, 'form');
-  assert.match(params.message, /épisode 2 de la saison 0 \(numérotation TMDB\) de la série Refract show.*sera supprimée/);
+  assert.match(params.message, /"Le Film".*ID show\. La note de l’épisode 2 de la saison 0 \(numérotation TMDB\) de cette série sera supprimée/);
   const before = await client.callTool({ name: 'get_stats', arguments: {} });
   assert.ok(!before.isError, before.content[0]?.text);
 
@@ -264,7 +268,7 @@ test('HTTP audit observes known, unknown and disabled calls without echoing requ
 });
 
 test("serves Refract tools over authenticated Streamable HTTP", { timeout: 10000 }, async (t) => {
-  const server = await connectServer(t, "search-and-library");
+  const server = await connectServer(t, "search-and-library", undefined, { MCP_CONFIRM_LOG_WATCH: 'false' });
   const { client, endpoint } = server;
   for (const { path = endpoint, method = "POST", headers, status } of [
     { status: 401 },
@@ -684,7 +688,7 @@ for (const [scenario, args, expected] of [
     const result = await client.callTool({ name: "get_changes", arguments: args });
     assert.equal(Boolean(result.isError), scenario === "changes-reset");
     assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
-    assert.deepEqual(result.structuredContent, expected);
+    assert.deepEqual(result.structuredContent, failed(expected));
   });
 }
 
@@ -834,7 +838,7 @@ test("modify_list_items confirms shared additions and removals across modern HTT
   assert.equal(prompts.length, 3);
   assert.match(prompts[0], /m_a.*list_weekend.*liste est publique/);
   assert.equal(prompts[1], prompts[0]);
-  assert.match(prompts[2], /m_a.*position.*list_weekend/);
+  assert.match(prompts[2], /"Le Film".*m_a.*list_weekend.*position/);
   const after = await client.callTool({ name: "get_stats", arguments: {} });
   assert.ok(!after.isError, after.content[0]?.text);
 });
@@ -912,7 +916,7 @@ test('remove_watch confirms across separate authenticated modern HTTP requests a
     assert.ok(!params.requestedSchema.required?.includes("confirm"));
     assert.match(params.message, arguments_.type === 'movie_play'
       ? /play_absent.*film revient à la liste à voir/
-      : /épisode 2 de la saison 0 \(numérotation TMDB\).*s_a.*marqué non vu/);
+      : /"Une Série".*s_a.*épisode 2 de la saison 0 \(numérotation TMDB\).*marqué non vu/);
     calls.push({ ...call, requestState: preview.requestState, inputResponses: { [key]: acceptance } });
   }
   const before = await client.callTool({ name: 'get_stats', arguments: {} });
@@ -985,7 +989,7 @@ test('delete_list approves exactly one deletion across authenticated modern HTTP
   const { method, params } = preview.inputRequests[key];
   assert.equal(method, 'elicitation/create');
   assert.equal(params.mode, 'form');
-  assert.match(params.message, /list_weekend.*toutes ses entrées seront supprimées.*Nom "Week-end", 3 entrée\(s\)/);
+  assert.match(params.message, /^Liste : "Week-end" \(3 entrée\(s\)\), ID list_weekend\. .*toutes ses entrées seront supprimées/);
   assert.ok(!JSON.stringify(preview).includes(refractToken));
   assert.ok(!JSON.stringify(preview).includes(httpToken));
 
@@ -1046,4 +1050,34 @@ test('HTTP rejects short tokens at startup', async () => {
   await assert.rejects(execFileAsync(process.execPath, ['src/http.js'], {
     cwd: root, env: { ...process.env, REFRACT_TOKEN: refractToken, MCP_HTTP_TOKEN: 'short-synthetic-secret', PORT: '0' }, timeout: 5000,
   }), error => { assert.match(error.stderr, /32 caractères/); return true; });
+});
+
+test('log_watch exige un formulaire sur HTTP moderne et refuse HTTP legacy avant toute lecture', { timeout: 10000 }, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'refract-log-http-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const log = join(dir, 'requests.log');
+  const call = { name: 'log_watch', arguments: { type: 'movie', id: 'm_ok' } };
+  const transport = endpoint => new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } });
+
+  const legacy = await connectServer(t, 'preview-ok', { capabilities: { elicitation: { form: {} } } }, { REFRACT_TEST_LOG: log });
+  await legacy.client.connect(transport(legacy.endpoint));
+  const refused = await legacy.client.callTool(call);
+  assert.equal(refused.structuredContent.code, 'CONFIRMATION_UNAVAILABLE');
+  assert.match(refused.structuredContent.message, /MCP_CONFIRM_LOG_WATCH=false/);
+  await assert.rejects(readFile(log), { code: 'ENOENT' });
+
+  const modern = await connectServer(t, 'preview-ok', {
+    versionNegotiation: { mode: { pin: '2026-07-28' } },
+    capabilities: { elicitation: { form: {} } },
+    inputRequired: { autoFulfill: false },
+  }, { REFRACT_TEST_LOG: log });
+  await modern.client.connect(transport(modern.endpoint));
+  const preview = await modern.client.callTool(call, { allowInputRequired: true });
+  assert.match(preview.inputRequests.confirm_watch_log.params.message, /^Titre Refract : "Le Film" \(film, 2022\), ID m_ok\./);
+  const result = await modern.client.callTool({
+    ...call, requestState: preview.requestState,
+    inputResponses: { confirm_watch_log: { action: 'accept', content: { confirm: true } } },
+  });
+  assert.ok(!result.isError, result.content[0]?.text);
+  assert.equal(await readFile(log, 'utf8'), 'GET /library/m_ok\nPOST /history/movies\n');
 });

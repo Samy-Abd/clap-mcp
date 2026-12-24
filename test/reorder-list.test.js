@@ -4,6 +4,7 @@ import { connect, token } from './fixtures/stdio-client.js';
 import { access, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { failed } from './fixtures/error-body.js';
 const call = (client, args, retry, options) => client.callTool({ name: 'reorder_list', arguments: args, ...retry }, options);
 
 test('reorder_list exposes a strict schema and rejects invalid sets before API access', { timeout: 10000 }, async t => {
@@ -30,7 +31,7 @@ for (const [scenario, ids, expected] of [
   const client = await connect(t, `reorder-list-${scenario}`);
   const result = await call(client, { id: 'list_weekend', ids });
   assert.equal(Boolean(result.isError), Boolean(expected), result.content[0]?.text);
-  assert.deepEqual(result.structuredContent, expected ?? { data: { id: 'list_weekend', ids } });
+  assert.deepEqual(result.structuredContent, failed(expected ?? { data: { id: 'list_weekend', ids } }));
   assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
   assert.ok(!JSON.stringify(result).includes(token));
 });

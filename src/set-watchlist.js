@@ -1,4 +1,5 @@
 import * as z from 'zod/v4';
+import { needsPreview, previewWork } from './approval-preview.js';
 import { createToolApproval, isApprovalContinuation } from './tool-approval.js';
 import { refractErrorResponse } from './tool-response.js';
 
@@ -38,8 +39,9 @@ export function createSetWatchlistRegistration(client, approvalStorage) {
             return toolResult({ data: await client.addToWatchlist(id, { signal }) });
           }
 
+          const work = needsPreview(mcpReq, context) ? await previewWork(client, id, signal) : undefined;
           const approvalResult = approval.require(mcpReq, context, id, {
-            message: `Retrait de l’œuvre Refract ${id} de la liste à voir. `
+            message: `${work} Retrait de la liste à voir. `
               + 'Ce retrait enlève l’entrée de statut planned de la bibliothèque. '
               + 'Refract refuse le retrait si son statut est différent de planned ou si elle a une note, une critique ou un visionnage. '
               + 'Confirmez-vous ce retrait ?',

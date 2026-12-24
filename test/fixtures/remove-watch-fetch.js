@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 let calls = 0;
+let reads = 0;
 let deletes = 0;
 let requests = 0;
 let rateAt;
@@ -17,17 +18,36 @@ const expectedDeletes = {
   'remove-watch-modern-http': [0, 2],
 };
 
+// Lectures d’aperçu attendues à chaque point de contrôle : aucune pendant les reprises.
+const expectedReads = {
+  'remove-watch-validation': [2],
+  'remove-watch-success': [4],
+  'remove-watch-errors': [5],
+  'remove-watch-continuations': [1, 10],
+  'remove-watch-legacy-http': [0],
+  'remove-watch-modern-http': [2, 2],
+};
+
 export async function removeWatchFetch(input, options, scenario, token) {
   const url = new URL(input);
   assert.equal(url.origin, 'https://getrefract.app');
   assert.equal(new Headers(options.headers).get('authorization'), `Bearer ${token}`);
   const checkpoint = url.pathname === '/v1/stats';
   if (checkpoint) {
+    assert.equal(reads, expectedReads[scenario][checks]);
     const expected = expectedDeletes[scenario][checks++];
     assert.equal(deletes, expected);
     assert.equal(requests, expected);
     continuationTime += 10 * 60 * 1000;
     return Response.json({ watch_time: { total_minutes: 0, shows_minutes: 0, anime_minutes: 0, movies_minutes: 0 }, shows: { titles: 0, episodes_watched: 0 }, anime: { titles: 0, episodes_watched: 0 }, movies: { watched: 0 }, streak: { current_days: 0, longest_days: 0, active_today: false }, computed_at: null, refreshing: false });
+  }
+  if (options.method === 'GET') {
+    reads++;
+    if (url.pathname === '/v1/library/s_a') return Response.json({ type: 'show', ids: { refract: 's_a' }, title: 'Une Série', year: 2020 });
+    assert.equal(url.pathname, '/v1/history/movies');
+    const movie = { type: 'movie', is_anime: false, ids: { refract: 'm_a' }, title: 'Le Film', year: 2022 };
+    const plays = [{ id: 'play_retry', movie, kind: 'rewatch', watched_at: { local: '2026-10-25', tz: null } }];
+    return Response.json({ data: plays, next_cursor: null, has_more: false });
   }
   requests++;
   assert.equal(options.method, 'DELETE');

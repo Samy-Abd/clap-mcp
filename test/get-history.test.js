@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { connect, token } from "./fixtures/stdio-client.js";
+import { failed } from './fixtures/error-body.js';
 
 function getHistory(client, args = {}) {
   return client.callTool({ name: "get_history", arguments: args });
@@ -91,8 +92,8 @@ for (const [scenario, expected] of [
     const client = await connect(t, scenario);
     const result = await getHistory(client);
     assert.equal(result.isError, true);
-    assert.deepEqual(JSON.parse(result.content[0].text), expected);
-    assert.deepEqual(result.structuredContent, expected);
+    assert.deepEqual(JSON.parse(result.content[0].text), failed(expected));
+    assert.deepEqual(result.structuredContent, failed(expected));
     assert.ok(!JSON.stringify(result).includes(token));
   });
 }

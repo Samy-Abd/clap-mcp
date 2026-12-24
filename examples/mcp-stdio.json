@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "clap": {
+      "command": "node",
+      "args": ["/chemin/absolu/vers/clap-mcp/bin/clap-mcp.js"],
+      "env": {
+        "REFRACT_TOKEN": "remplacez-par-votre-jeton-refract",
+        "MCP_TOOL_PROFILE": "read-only"
+      }
+    }
+  }
+}

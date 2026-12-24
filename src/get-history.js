@@ -29,7 +29,7 @@ export function registerGetHistory(server, client) {
   server.registerTool(
     'get_history',
     {
-      description: 'Consulte l’historique des films, séries et animes Refract, par jour de visionnage décroissant (scope history:read).',
+      description: 'Consulte l’historique des films, séries et animes Refract, par jour de visionnage décroissant. Gros volumes : limit et cursor (ordre Refract) (scope history:read).',
       inputSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
