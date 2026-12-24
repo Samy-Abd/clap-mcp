@@ -1,9 +1,15 @@
+import { auditMetadata } from './audit-metadata.js';
 import { outputSchemas } from './output-schemas.js';
 import { refractErrorResponse, projectError } from './tool-response.js';
 import { RefractError } from './refract-client.js';
 
-function invalidResponse() {
-  return refractErrorResponse(new RefractError('Réponse MCP invalide.', { code: 'INVALID_RESPONSE' }));
+const fields = new Set(['data', 'id', 'ids', 'refract', 'type', 'title', 'status', 'value', 'target', 'movie', 'show', 'episode', 'season', 'number', 'watched_at', 'local', 'next_cursor', 'has_more', 'cursor', 'visibility', 'name', 'items']);
+function invalidResponse(field) {
+  return refractErrorResponse(new RefractError('Réponse MCP invalide.', { code: 'INVALID_RESPONSE', auditField: field }));
+}
+function issueField(error) {
+  const path = error?.issues?.[0]?.path;
+  return Array.isArray(path) ? path.findLast(part => typeof part === 'string' && fields.has(part)) ?? 'shape' : 'shape';
 }
 
 export function createOutputPolicy(secrets = []) {
@@ -29,10 +35,12 @@ export function createOutputPolicy(secrets = []) {
           structuredContent: value,
           content: [{ type: 'text', text: !result.isError && name === 'export_data' ? value.data.content : JSON.stringify(value) }],
         };
-        return containsSecret(projected) ? invalidResponse() : projected;
-      } catch {
+        if (containsSecret(projected)) return invalidResponse();
+        if (auditMetadata.has(result)) auditMetadata.set(projected, auditMetadata.get(result));
+        return projected;
+      } catch (error) {
         // Never expose schema diagnostics or rejected upstream field values.
-        return invalidResponse();
+        return invalidResponse(issueField(error));
       }
     },
   });

@@ -16,7 +16,7 @@ Pour les deux transports, définissez `REFRACT_TOKEN` dans l’environnement du 
 
 Réglez `MCP_TOOL_PROFILE` dans l’environnement du serveur. Le profil choisit les outils visibles et les actions que le serveur accepte. Refract continue d’appliquer les scopes de son jeton.
 
-L’audit des appels d’outils est actif par défaut sur stdio et Streamable HTTP. Chaque ligne JSON est écrite sur stderr avec le nom connu de l’outil (ou `unknown_tool`), la décision, l’issue, la durée et, si disponibles et sûrs, le code d’erreur et le `request_id`. Aucun argument, contenu de résultat, en-tête d’authentification, jeton ou état d’approbation n’est journalisé. `MCP_AUDIT_LOG=false` désactive ces lignes. Les appels admis sont journalisés au registrar partagé, y compris les refus de politique, les demandes d’approbation et les erreurs des handlers. Le middleware MCP journalise aussi les appels inconnus et les outils connus désactivés qui arrivent à `tools/call`, puis laisse le SDK produire son erreur de protocole habituelle.
+L’audit des appels d’outils est actif par défaut sur stdio et Streamable HTTP. Chaque ligne JSON est écrite sur stderr avec le nom connu de l’outil (ou `unknown_tool`), la date UTC, la décision, l’issue, la durée et, si disponibles et sûrs, le code d’erreur, le `request_id` et l’identifiant cible issu d’un paramètre d’identifiant connu. Pour une réponse invalide, un champ de diagnostic autorisé peut apparaître ; les erreurs non localisables restent génériques (`shape`). Aucun autre argument, contenu de résultat, en-tête d’authentification, jeton ou état d’approbation n’est journalisé. `MCP_AUDIT_LOG=false` désactive ces lignes. Les appels admis sont journalisés au registrar partagé, y compris les refus de politique, les demandes d’approbation et les erreurs des handlers. Le middleware MCP journalise aussi les appels inconnus et les outils connus désactivés qui arrivent à `tools/call`, puis laisse le SDK produire son erreur de protocole habituelle.
 
 | Profil | Accès |
 | --- | --- |
@@ -55,13 +55,15 @@ Utilisez `npm start` pour un lancement manuel. Si votre client MCP lance le serv
 
 ### Streamable HTTP
 
-Définissez aussi `MCP_HTTP_TOKEN` dans l’environnement du serveur. Sa valeur est un jeton Bearer brut, distinct de `REFRACT_TOKEN`. Vous pouvez générer ce secret localement avec Node.js.
+Définissez aussi `MCP_HTTP_TOKEN` dans l’environnement du serveur. Sa valeur est un jeton Bearer brut d’au moins 32 caractères, distinct de `REFRACT_TOKEN`. Vous pouvez générer ce secret localement avec Node.js.
 
 ```sh
 node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
 ```
 
 Démarrez le serveur avec `npm run start:http`. Il écoute sur `127.0.0.1` et utilise le port `8080` par défaut. `PORT` change le port. `MCP_HTTP_HOST` accepte `localhost` ou une adresse IPv4 ou IPv6. Pour qu’un proxy ou un hébergeur puisse joindre le serveur sur toutes les interfaces IPv4, configurez explicitement `MCP_HTTP_HOST=0.0.0.0`.
+
+Après cinq échecs d’authentification successifs par adresse de connexion directe pendant une minute, les tentatives invalides suivantes reçoivent `429` et `Retry-After`. Un jeton valide reste accepté sans réinitialiser le compteur. Les en-têtes de proxy ne sont pas utilisés ; derrière un proxy, les clients peuvent partager le même compteur. Le compteur est borné en mémoire et propre à chaque processus : utilisez aussi les protections du proxy pour une limite distribuée. Les événements de refus sont limités et ne contiennent ni jeton ni adresse IP.
 
 Configurez votre client en Streamable HTTP avec l’URL `http://127.0.0.1:8080/mcp` en local ou l’URL HTTPS de votre hébergement suivie de `/mcp`. Le client envoie `Authorization: Bearer <MCP_HTTP_TOKEN>` à chaque requête. Un détenteur de ce jeton utilise le compte Refract de l’instance selon le profil MCP et les scopes configurés. Réservez ce jeton à vos clients de confiance et faites terminer TLS par le proxy ou la plateforme d’hébergement pour un accès distant.
 
@@ -955,3 +957,5 @@ Les tests automatisés utilisent des réponses Refract simulées. Ils exercent l
 `remove_from_library` est couvert par cinq tests stdio et un test Streamable HTTP dédiés. La suppression et ses effets irréversibles restent à vérifier avec un compte Refract authentifié disposant des trois scopes d’écriture, après accord explicite sur l’aperçu de l’œuvre choisie.
 
 `get_changes` est couvert par six tests stdio et trois tests Streamable HTTP avec des réponses Refract simulées. La lecture du flux réel, les données accessibles selon les scopes et la reprise avec un curseur réel restent à vérifier avec un compte authentifié.
+
+Le profil `read-only` autorise `search_library` avec `query`, mais refuse le mode `id_type` : la résolution externe peut créer une entrée dans le catalogue Refract. Les profils `full` et `read-write` autorisent les deux modes ; le scope reste `library:read`.

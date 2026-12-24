@@ -16,6 +16,7 @@ test('audit emits bounded structured events without args, payloads or tokens', (
   audit({ tool: 'unknown_refract-secret_tool', knownTool: false, decision: 'allow', outcome: 'success', durationMs: 1 });
   const first = JSON.parse(lines[0]);
   assert.equal(first.tool, 'set_rating');
+  assert.match(first.timestamp, /^\d{4}-\d\d-\d\dT.*Z$/);
   assert.equal(first.error_code, 'INVALID_CONFIRMATION');
   assert.equal(first.request_id, 'req_123');
   assert.equal(Number.isFinite(first.duration_ms), true);
@@ -58,4 +59,53 @@ test('stdio audit observes tool calls and unknown protocol errors without echoin
   assert.deepEqual(lines.map(line => JSON.parse(line).tool), ['search_library', 'unknown_tool']);
   assert.equal(diagnostics.includes(secretArg), false);
   assert.equal(diagnostics.includes('refract-fake-test-token'), false);
+});
+
+
+test('audit records safe targets and bounded invalid response fields without secrets', () => {
+  const lines = [];
+  const audit = createAuditLogger({ tokens: ['private-token'], write: line => lines.push(line) });
+  audit({ tool: 'get_library_entry', decision: 'allow', outcome: 'failed', durationMs: 1, error: { code: 'INVALID_RESPONSE' }, targetId: 'm_123', invalidField: 'status' });
+  assert.equal(JSON.parse(lines[0]).target_id, 'm_123');
+  assert.equal(JSON.parse(lines[0]).invalid_field, 'status');
+  audit({ tool: 'get_library_entry', decision: 'allow', outcome: 'failed', durationMs: 1, error: { code: 'INVALID_RESPONSE' }, targetId: 'private-token', invalidField: 'status' });
+  assert.equal(lines.length, 1);
+});
+
+
+test('MCP audit records a target and generic shared-client validation failure', { timeout: 10000 }, async t => {
+  let diagnostics = '';
+  const client = new Client({ name: 'audit-client-test', version: '1' });
+  t.after(() => client.close());
+  const transport = new StdioClientTransport({ command: process.execPath,
+    args: ['--import', './test/fixtures/output-policy-fetch.js', 'src/index.js'], cwd: root,
+    env: { ...process.env, REFRACT_TOKEN: 'refract-fake-test-token', REFRACT_OUTPUT_SCENARIO: 'bad-id' }, stderr: 'pipe' });
+  transport.stderr.setEncoding('utf8').on('data', chunk => { diagnostics += chunk; });
+  await client.connect(transport);
+  const result = await client.callTool({ name: 'get_library_entry', arguments: { id: 'work_1' } });
+  assert.equal(result.structuredContent.code, 'INVALID_RESPONSE');
+  await new Promise(resolve => setTimeout(resolve, 30));
+  const event = diagnostics.split(/\r?\n/).filter(line => line.includes('mcp_tool_call')).map(JSON.parse).at(-1);
+  assert.equal(event.target_id, 'work_1');
+  assert.equal(event.invalid_field, 'shape');
+  assert.ok(!JSON.stringify(result).includes('invalid_field'));
+});
+
+
+test('MCP audit identifies invalid JSON without exposing its contents', { timeout: 10000 }, async t => {
+  let diagnostics = '';
+  const client = new Client({ name: 'audit-json-test', version: '1' });
+  t.after(() => client.close());
+  const transport = new StdioClientTransport({ command: process.execPath,
+    args: ['--import', './test/fixtures/output-policy-fetch.js', 'src/index.js'], cwd: root,
+    env: { ...process.env, REFRACT_TOKEN: 'refract-fake-test-token', REFRACT_OUTPUT_SCENARIO: 'invalid-json' }, stderr: 'pipe' });
+  transport.stderr.setEncoding('utf8').on('data', chunk => { diagnostics += chunk; });
+  await client.connect(transport);
+  const result = await client.callTool({ name: 'get_library_entry', arguments: { id: 'work_1' } });
+  assert.equal(result.structuredContent.code, 'INVALID_RESPONSE');
+  await new Promise(resolve => setTimeout(resolve, 30));
+  const event = diagnostics.split(/\r?\n/).filter(line => line.includes('mcp_tool_call')).map(JSON.parse).at(-1);
+  assert.equal(event.invalid_field, 'json');
+  assert.equal(event.target_id, 'work_1');
+  assert.ok(!diagnostics.includes('{invalid'));
 });

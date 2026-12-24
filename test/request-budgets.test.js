@@ -10,7 +10,7 @@ import { createRequestBudgets } from '../src/request-budgets.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const token = 'budget-test-refract-token';
-const httpToken = 'budget-test-http-token';
+const httpToken = 'budget-test-http-token-synthetic-secret-0123456789';
 const keys = ['MCP_MAX_CALLS_PER_MINUTE', 'MCP_MAX_TOOL_CALLS_PER_MINUTE', 'MCP_MAX_CONCURRENT_CALLS',
   'MCP_TOOL_TIMEOUT_MS', 'MCP_MAX_UPSTREAM_REQUESTS', 'MCP_MAX_UPSTREAM_BYTES', 'MCP_MAX_RESPONSE_BYTES', 'MCP_MAX_RESULT_BYTES'];
 

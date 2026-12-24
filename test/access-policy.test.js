@@ -10,7 +10,7 @@ import { createAccessPolicy } from '../src/access-policy.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const token = 'refract-policy-test-token';
-const httpToken = 'mcp-policy-test-token';
+const httpToken = 'mcp-policy-test-token-synthetic-secret-0123456789';
 const execFileAsync = promisify(execFile);
 const reads = ['search_library', 'get_library', 'get_library_entry', 'get_history', 'get_ratings',
   'get_up_next', 'get_watchlist', 'get_stats', 'get_analytics', 'get_calendar', 'get_lists', 'get_list_items', 'get_changes'];
@@ -111,10 +111,13 @@ for (const transport of ['stdio', 'http']) {
     const { client } = await connect(t, transport, { MCP_TOOL_PROFILE: 'read-only' });
     assert.deepEqual((await client.listTools()).tools.map(t => t.name).sort(), [...reads].sort());
     for (const [name, args] of Object.entries({ ...writes, ...removals, export_data: {} })) await assertHidden(client, name, args);
+    await assertDenied(client, 'search_library', { id_type: 'tmdb', id: '123', type: 'movie' });
     assert.equal(await callCount(client), 0);
+    const personal = await client.callTool({ name: 'search_library', arguments: { query: 'example' } });
+    assert.ok(!personal.isError);
     const library = await client.callTool({ name: 'get_library', arguments: {} });
     assert.deepEqual(library.structuredContent.data, []);
-    assert.equal(await callCount(client), 1);
+    assert.equal(await callCount(client), 2);
   });
 
   test(`${transport}: read-write blocks removals before any API call or form, retains additions and approvals`, { timeout: 15000 }, async t => {
@@ -227,5 +230,14 @@ test('access policy snapshots configuration independently and grants each export
     const policy = createAccessPolicy({ MCP_TOOL_PROFILE: 'read-only', MCP_EXPORT_DATASETS: dataset });
     for (const candidate of datasets) assert.equal(policy.isAllowed('export_data', { dataset: candidate }), candidate === dataset);
     assert.equal(policy.isAllowed('export_data', {}), dataset === 'library');
+  }
+});
+
+
+test('external search is available in full and read-write profiles only', () => {
+  for (const profile of ['full', 'read-write', 'read-only']) {
+    const policy = createAccessPolicy({ MCP_TOOL_PROFILE: profile });
+    assert.equal(policy.isAllowed('search_library', { id_type: 'tmdb', id: '123', type: 'movie' }), profile !== 'read-only');
+    assert.equal(policy.isAllowed('search_library', { query: 'example' }), true);
   }
 });

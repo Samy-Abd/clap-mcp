@@ -1,3 +1,4 @@
+import { auditMetadata } from './audit-metadata.js';
 import { RefractError } from './refract-client.js';
 
 const allowedDetails = ['stale_item_set', 'duplicate_list_name', 'ITEM_ALREADY_IN_LIST', 'remove_rewatches_first', 'unlisted_rewatches'];
@@ -31,5 +32,7 @@ export function refractErrorResponse(error) {
     }
   }
   const value = projectError(output);
-  return { isError: true, structuredContent: value, content: [{ type: 'text', text: JSON.stringify(value) }] };
+  const result = { isError: true, structuredContent: value, content: [{ type: 'text', text: JSON.stringify(value) }] };
+  if (error instanceof RefractError && error.auditField) auditMetadata.set(result, error.auditField);
+  return result;
 }

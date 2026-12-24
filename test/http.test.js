@@ -10,7 +10,7 @@ import { exerciseStatusApproval, statusApprovalOptions } from './fixtures/set-st
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const refractToken = "refract-fake-test-token";
-const httpToken = "http-fake-test-token";
+const httpToken = "http-fake-test-token-synthetic-secret-0123456789";
 const authorization = `Bearer ${httpToken}`;
 const execFileAsync = promisify(execFile);
 
@@ -663,12 +663,12 @@ test("confirms remove_from_library across separate authenticated modern HTTP req
 test("refuses to start with a shared HTTP and Refract token", async () => {
   await assert.rejects(execFileAsync(process.execPath, ["src/http.js"], {
     cwd: root,
-    env: { ...process.env, PORT: "0", REFRACT_TOKEN: refractToken, MCP_HTTP_TOKEN: refractToken },
+    env: { ...process.env, PORT: "0", REFRACT_TOKEN: httpToken, MCP_HTTP_TOKEN: httpToken },
     timeout: 5000,
   }), (error) => {
     assert.equal(error.code, 1);
     assert.match(error.stderr, /MCP_HTTP_TOKEN.+REFRACT_TOKEN/);
-    assert.ok(!error.stderr.includes(refractToken));
+    assert.ok(!error.stderr.includes(httpToken));
     return true;
   });
 });
@@ -1022,4 +1022,28 @@ test('reorder_list refuse une confirmation indisponible sur HTTP legacy stateles
   await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers: { authorization } } }));
   const result = await client.callTool({ name: 'reorder_list', arguments: { id: 'list_weekend', ids: ['s_z', 'm_a'] } });
   assert.equal(result.structuredContent.code, 'CONFIRMATION_UNAVAILABLE');
+});
+
+
+test('HTTP limits repeated invalid authentication but still accepts a valid token', { timeout: 10000 }, async t => {
+  const server = await connectServer(t, 'search-and-library');
+  for (let i = 0; i < 7; i++) {
+    const response = await fetch(server.endpoint, { method: 'POST', headers: { authorization: 'Bearer invalid-synthetic-token', 'x-forwarded-for': `192.0.2.${i}` } });
+    assert.equal(response.status, i < 5 ? 401 : 429);
+    if (i >= 5) assert.ok(Number(response.headers.get('retry-after')) > 0);
+  }
+  await server.client.connect(new StreamableHTTPClientTransport(server.endpoint, { requestInit: { headers: { authorization } } }));
+  assert.ok((await server.client.listTools()).tools.length > 0);
+  const afterValid = await fetch(server.endpoint, { method: 'POST', headers: { authorization: 'Bearer invalid-synthetic-token' } });
+  assert.equal(afterValid.status, 429);
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.match(server.diagnostics, /mcp_http_auth_failure/);
+  assert.ok(!server.diagnostics.includes('invalid-synthetic-token'));
+  assert.ok(!server.diagnostics.includes('192.0.2.'));
+});
+
+test('HTTP rejects short tokens at startup', async () => {
+  await assert.rejects(execFileAsync(process.execPath, ['src/http.js'], {
+    cwd: root, env: { ...process.env, REFRACT_TOKEN: refractToken, MCP_HTTP_TOKEN: 'short-synthetic-secret', PORT: '0' }, timeout: 5000,
+  }), error => { assert.match(error.stderr, /32 caractères/); return true; });
 });

@@ -23,10 +23,11 @@ export const IDEMPOTENCY_KEY_FORMAT = /^[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-
 const PROBLEM_CODE_FORMAT = /^[A-Z][A-Z0-9_]{0,127}$/;
 
 export class RefractError extends Error {
-  constructor(message, { status, code, requestId, retryAfterSeconds, detail, uncertain } = {}) {
+  constructor(message, { status, code, requestId, retryAfterSeconds, detail, uncertain, auditField } = {}) {
     super(message);
     this.name = "RefractError";
     this.code = code;
+    if (auditField) this.auditField = auditField;
     if (uncertain) this.uncertain = true;
     if (status !== undefined) this.status = status;
     if (requestId !== undefined) this.requestId = requestId;
@@ -40,9 +41,11 @@ function cancellationError(resource, signal) {
   return new RefractError(`Refract ${resource} request cancelled.`, { code: "REQUEST_CANCELLED" });
 }
 
-function protocolError(message) {
-  return new RefractError(message, { code: "INVALID_RESPONSE" });
+function protocolError(message, auditField = "shape") {
+  return new RefractError(message, { code: "INVALID_RESPONSE", auditField });
 }
+
+const invalidJson = Symbol("invalid-json");
 
 async function readJson(response, signal, resource, budget) {
   const reader = response.body?.getReader();
@@ -73,7 +76,7 @@ async function readJson(response, signal, resource, budget) {
   } catch (error) {
     if (error instanceof RefractError) throw error;
     if (signal?.aborted) throw cancellationError(resource, signal);
-    if (error instanceof SyntaxError) return undefined;
+    if (error instanceof SyntaxError) return invalidJson;
     throw new RefractError(`Unable to read the Refract ${resource} response.`, { code: 'NETWORK_ERROR' });
   } finally {
     signal?.removeEventListener('abort', onAbort);
@@ -247,7 +250,11 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch, budge
         if (status === 204) return;
       }
 
-      const body = status === 204 ? undefined : await readJson(response, signal, resource, budget);
+      let body = status === 204 ? undefined : await readJson(response, signal, resource, budget);
+      if (body === invalidJson) {
+        if (status >= 200 && status < 300) throw protocolError(`Refract returned invalid ${resource} JSON.`, "json");
+        body = undefined;
+      }
       if (method === "GET" && status === 200) return body;
       if (method !== "GET" && (status === 200 || status === 201)) {
         const serializedBody = JSON.stringify(body);
@@ -314,7 +321,7 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch, budge
     const nextCursor = page.next_cursor;
     const canContinue = typeof nextCursor === "string" && CURSOR_FORMAT.test(nextCursor);
     if (page.has_more !== canContinue || (nextCursor !== null && !canContinue)) {
-      throw protocolError(`Refract returned invalid ${resource} pagination.`);
+      throw protocolError(`Refract returned invalid ${resource} pagination.`, "pagination");
     }
     return { data: page.data, next_cursor: nextCursor, has_more: page.has_more };
   }

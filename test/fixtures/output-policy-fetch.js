@@ -29,6 +29,7 @@ globalThis.fetch = async (input, options) => {
   assert.equal(url.origin, 'https://getrefract.app');
   assert.equal(new Headers(options.headers).get('authorization'), `Bearer ${process.env.REFRACT_TOKEN}`);
   calls++;
+  if (scenario === 'invalid-json') return new Response('{invalid', { status: 200 });
   if (scenario.startsWith('error-')) {
     const request_id = scenario === 'error-safe' ? 'request/id-123'
       : scenario === 'error-long' ? 'a'.repeat(257)

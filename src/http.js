@@ -24,8 +24,8 @@ function startHttpServer(env) {
   if (!refractToken?.trim()) {
     throw new Error('REFRACT_TOKEN doit être défini dans l’environnement.');
   }
-  if (!BEARER_TOKEN.test(httpToken ?? '')) {
-    throw new Error('MCP_HTTP_TOKEN doit être un jeton Bearer valide.');
+  if (!BEARER_TOKEN.test(httpToken ?? '') || httpToken.length < 32) {
+    throw new Error('MCP_HTTP_TOKEN doit être un jeton Bearer valide d’au moins 32 caractères.');
   }
   if (httpToken === refractToken) {
     throw new Error('MCP_HTTP_TOKEN doit être distinct de REFRACT_TOKEN.');
@@ -48,6 +48,11 @@ function startHttpServer(env) {
     },
   });
 
+  // Bound memory independently of peer churn. Never trust forwarding headers.
+  const failures = new Map();
+  const windowMs = 60_000;
+  const maxPeers = 1024;
+  const maxFailures = 5;
   const server = createServer((request, response) => {
     response.setHeader('Cache-Control', 'no-store');
     if (request.url?.split('?', 1)[0] !== '/mcp') {
@@ -58,8 +63,23 @@ function startHttpServer(env) {
       response.writeHead(403).end();
       return;
     }
+    const peer = request.socket.remoteAddress ?? 'unknown';
+    const now = Date.now();
     if (!isAuthorized(request, expectedToken)) {
-      response.writeHead(401, { 'WWW-Authenticate': 'Bearer' }).end();
+      let entry = failures.get(peer);
+      if (!entry || entry.until <= now) {
+        if (!entry && failures.size >= maxPeers) failures.delete(failures.keys().next().value);
+        entry = { count: 0, until: now + windowMs };
+        failures.set(peer, entry);
+      }
+      entry.count = Math.min(maxFailures + 1, entry.count + 1);
+      if (entry.count === 1 || entry.count === maxFailures || entry.count === maxFailures + 1) {
+        const line = JSON.stringify({ event: 'mcp_http_auth_failure', timestamp: new Date().toISOString(), outcome: entry.count > maxFailures ? 'throttled' : 'denied' });
+        if (![httpToken, refractToken].some(secret => secret && line.includes(secret))) console.error(line);
+      }
+      if (entry.count > maxFailures) {
+        response.writeHead(429, { 'Retry-After': String(Math.max(1, Math.ceil((entry.until - now) / 1000))) }).end();
+      } else response.writeHead(401, { 'WWW-Authenticate': 'Bearer' }).end();
       return;
     }
     handleMcp(request, response).catch(() => {

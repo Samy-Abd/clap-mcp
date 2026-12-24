@@ -1,4 +1,5 @@
 import { performance } from 'node:perf_hooks';
+import { auditMetadata } from './audit-metadata.js';
 
 // This deployment policy restricts the single configured Refract principal.
 // It neither grants Refract scopes nor replaces the tools' approval forms.
@@ -48,6 +49,7 @@ export function createAccessPolicy(env = process.env) {
     isVisible,
     isAllowed(name, args) {
       if (!isVisible(name)) return false;
+      if (profile === 'read-only' && name === 'search_library' && args.id_type !== undefined) return false;
       if (name === 'export_data') return exports.has(args.dataset ?? 'library');
       if (profile === 'read-write') {
         if ((name === 'set_watchlist' || name === 'modify_list_items') && args.action === 'remove') return false;
@@ -70,7 +72,7 @@ export function createPolicyRegistrar(server, policy, budgets, outputs, audit = 
         const started = performance.now();
         if (!policy.isAllowed(name, args)) {
           const result = denied();
-          audit({ tool: name, operation: safeOperation(name, args), decision: 'deny', outcome: 'denied', durationMs: performance.now() - started, error: result.structuredContent });
+          audit({ tool: name, operation: safeOperation(name, args), decision: 'deny', outcome: 'denied', durationMs: performance.now() - started, error: result.structuredContent, targetId: safeTarget(name, args) });
           return result;
         }
         try {
@@ -79,10 +81,10 @@ export function createPolicyRegistrar(server, policy, budgets, outputs, audit = 
             return outputs.project(name, value);
           });
           const approval = result?.resultType === 'input_required' || result?.inputRequests !== undefined;
-          audit({ tool: name, operation: safeOperation(name, args), decision: 'allow', outcome: approval ? 'approval_required' : result?.isError ? 'failed' : 'success', durationMs: performance.now() - started, error: result?.structuredContent });
+          audit({ tool: name, operation: safeOperation(name, args), decision: 'allow', outcome: approval ? 'approval_required' : result?.isError ? 'failed' : 'success', durationMs: performance.now() - started, error: result?.structuredContent, targetId: safeTarget(name, args), invalidField: auditMetadata.get(result) });
           return result;
         } catch (error) {
-          audit({ tool: name, operation: safeOperation(name, args), decision: 'allow', outcome: 'failed', durationMs: performance.now() - started, error });
+          audit({ tool: name, operation: safeOperation(name, args), decision: 'allow', outcome: 'failed', durationMs: performance.now() - started, error, targetId: safeTarget(name, args), invalidField: error.auditField });
           throw error;
         }
       });
@@ -96,4 +98,10 @@ function safeOperation(name, args) {
   return ['set_watchlist', 'modify_list_items'].includes(name) && ['add', 'remove'].includes(args?.action)
     ? args.action
     : undefined;
+}
+
+const idTools = new Set(['get_library_entry', 'get_list_items', 'log_watch', 'set_rating', 'set_status', 'set_watchlist', 'remove_from_library', 'remove_rating', 'update_list', 'reorder_list', 'delete_list', 'modify_list_items']);
+function safeTarget(name, args) {
+  const value = idTools.has(name) || (name === 'search_library' && args?.id_type !== undefined) ? args?.id : name === 'export_data' ? args?.list_id : name === 'remove_watch' ? (args?.show_id ?? args?.play_id) : undefined;
+  return typeof value === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(value) ? value : undefined;
 }

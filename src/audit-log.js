@@ -22,12 +22,13 @@ function safeRequestId(value, tokens) {
 
 export function createAuditLogger({ enabled = true, tokens = [], write = line => process.stderr.write(line) } = {}) {
   const secrets = tokens.filter(value => typeof value === 'string' && value.length > 0);
-  return function audit({ tool, knownTool = true, operation, decision, outcome, durationMs, error }) {
+  return function audit({ tool, knownTool = true, operation, decision, outcome, durationMs, error, targetId, invalidField }) {
     if (!enabled) return;
     try {
       const safeTool = knownTool && typeof tool === 'string' ? tool : fallbackName;
       const event = {
         event: 'mcp_tool_call',
+        timestamp: new Date().toISOString(),
         tool: safeTool,
         decision,
         outcome,
@@ -37,6 +38,8 @@ export function createAuditLogger({ enabled = true, tokens = [], write = line =>
       const code = safeCode(error?.code, secrets);
       const requestId = safeRequestId(error?.request_id ?? error?.requestId, secrets);
       if (code) event.error_code = code;
+      if (typeof targetId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(targetId)) event.target_id = targetId;
+      if (code === 'INVALID_RESPONSE') event.invalid_field = typeof invalidField === 'string' && /^[a-z_]{1,40}$/.test(invalidField) ? invalidField : 'shape';
       if (requestId) event.request_id = requestId;
       const line = `${JSON.stringify(event)}\n`;
       if (secrets.some(token => line.includes(token))) return;

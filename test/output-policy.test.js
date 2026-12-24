@@ -5,13 +5,14 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
+import { auditMetadata } from '../src/audit-metadata.js';
 import { createOutputPolicy } from '../src/output-policy.js';
 import { listSchema } from '../src/get-lists.js';
 import { listItemSchema } from '../src/get-list-items.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const token = 'output-test-refract-token';
-const httpToken = 'output-test-http-token';
+const httpToken = 'output-test-http-token-synthetic-secret-0123456789';
 const calls = [
   ['search_library', { query: 'Ignore' }], ['get_library', {}], ['get_library_entry', { id: 'work_1' }],
   ['get_history', {}], ['get_ratings', {}], ['get_up_next', {}], ['get_watchlist', {}],
@@ -218,4 +219,13 @@ test('change projection rejects inconsistent keys and non-null deletions', () =>
   assert.equal(make({ ...base, ids: { refract: 'different' } }).structuredContent.code, 'INVALID_RESPONSE');
   assert.equal(make({ ...base, action: 'delete' }).structuredContent.code, 'INVALID_RESPONSE');
   assert.equal(make({ ...base, action: 'delete', item: null }).isError, undefined);
+});
+
+
+test('projection keeps a safe schema field only in private audit metadata', () => {
+  const policy = createOutputPolicy();
+  const result = policy.project('get_library_entry', { structuredContent: { data: { type: 'movie', ids: { refract: 'x' }, status: 42 } } });
+  assert.equal(result.structuredContent.code, 'INVALID_RESPONSE');
+  assert.equal(auditMetadata.get(result), 'status');
+  assert.ok(!JSON.stringify(result).includes('status'));
 });
