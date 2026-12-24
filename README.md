@@ -15,7 +15,7 @@ Clap is an MCP (Model Context Protocol) server for the movies, series and anime 
 
 Clap is an independent project. It is not affiliated with or endorsed by Refract.
 
-**Status.** Tests run against simulated Refract responses. Clap has not been verified with a real Refract account or a real OAuth provider yet. You can run the [read-only live check](docs/live-check.md) on your own account.
+**Status.** Tests run against simulated Refract responses. Reading has been tried with a real Refract account, on Cloudflare Workers with Meta Muse. Writes and a real OAuth provider have not been verified. You can run the [read-only live check](docs/live-check.md) on your own account.
 
 ## What you can ask
 

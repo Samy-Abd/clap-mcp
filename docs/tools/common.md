@@ -10,7 +10,7 @@ Tool pages: [browse](./browse.md) · [library](./library.md) · [watches and rat
 
 ## Verification status
 
-Tests use simulated responses. The server has not yet been verified with a real Refract account or a real OAuth provider. CI builds the Docker image. Running the image and deploying to Railway or Cloud Run have not been tried.
+Tests use simulated responses. Reading has been tried with a real Refract account, on Cloudflare Workers with Meta Muse. Writes and a real OAuth provider have not been verified. CI builds the Docker image. Running the image and deploying to Railway or Cloud Run have not been tried.
 
 ## Identifiers
 

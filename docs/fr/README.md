@@ -14,7 +14,7 @@ Clap est un serveur MCP (Model Context Protocol) pour les films, séries et anim
 
 Clap est un projet indépendant, non affilié à Refract ni approuvé par Refract.
 
-**État.** Les tests utilisent des réponses Refract simulées. Clap n’a pas encore été vérifié avec un vrai compte Refract ni un vrai fournisseur OAuth. Vous pouvez lancer l’[essai en lecture seule](essai-reel.md) sur votre compte.
+**État.** Les tests utilisent des réponses Refract simulées. La lecture a été essayée avec un vrai compte Refract, sur Cloudflare Workers avec Meta Muse. Les écritures et un vrai fournisseur OAuth n’ont pas été vérifiés. Vous pouvez lancer l’[essai en lecture seule](essai-reel.md) sur votre compte.
 
 La documentation principale est en anglais. Ces pages en sont l’équivalent français.
 

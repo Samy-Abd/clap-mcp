@@ -10,7 +10,7 @@ Pages des outils : [consultation](./consultation.md) · [bibliothèque](./biblio
 
 ## État des vérifications
 
-Les tests utilisent des réponses simulées. Le serveur n’a pas encore été vérifié avec un vrai compte Refract ni un vrai fournisseur OAuth. L’image Docker se construit en CI. Son exécution et les déploiements Railway ou Cloud Run n’ont pas été essayés.
+Les tests utilisent des réponses simulées. La lecture a été essayée avec un vrai compte Refract, sur Cloudflare Workers avec Meta Muse. Les écritures et un vrai fournisseur OAuth n’ont pas été vérifiés. L’image Docker se construit en CI. Son exécution et les déploiements Railway ou Cloud Run n’ont pas été essayés.
 
 ## Identifiants
 
