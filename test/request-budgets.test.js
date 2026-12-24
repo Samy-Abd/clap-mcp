@@ -58,6 +58,30 @@ async function stats(client) {
   return result.structuredContent.data;
 }
 
+async function waitForConcurrencyLimit(client, message) {
+  const deadline = Date.now() + 2000;
+  while (Date.now() < deadline) {
+    const result = await call(client, 'get_stats');
+    if (result.isError) {
+      assert.deepEqual(result.structuredContent, { code: 'MCP_CONCURRENCY_LIMIT' });
+      return;
+    }
+    await delay(40);
+  }
+  assert.fail(message);
+}
+
+async function statsAfterSlotRelease(client) {
+  const deadline = Date.now() + 2000;
+  while (Date.now() < deadline) {
+    const result = await call(client, 'get_stats');
+    if (!result.isError) return result.structuredContent.data;
+    assert.deepEqual(result.structuredContent, { code: 'MCP_CONCURRENCY_LIMIT' });
+    await delay(40);
+  }
+  assert.fail('cancelled invocation did not release its concurrency slot within 2 seconds');
+}
+
 test('budget configuration rejects invalid values without echoing credentials', () => {
   for (const key of keys) {
     for (const invalid of ['', '0', '-1', '1.1', 'Infinity', ' 2', token, 1, '999999999999999999']) {
@@ -166,11 +190,10 @@ test('stdio: MCP cancellation reaches legacy handler fetch and stream and releas
     const controller = new AbortController();
     const pending = call(client, 'get_library', {}, { signal: controller.signal });
     const rejected = assert.rejects(pending, /cancelled|aborted/i);
-    await delay(60);
+    await waitForConcurrencyLimit(client, 'invocation did not occupy its concurrency slot within 2 seconds');
     controller.abort();
     await rejected;
-    await delay(30);
-    const observed = await stats(client);
+    const observed = await statsAfterSlotRelease(client);
     assert.equal(observed.movies.watched, 1);
     assert.ok(observed.shows.episodes_watched >= 1);
   }
