@@ -31,7 +31,7 @@ const inputSchema = z.strictObject({
     .optional().describe('Statut de la bibliothèque'),
   anime: z.boolean().optional().describe('Inclure uniquement les animes avec true, les exclure avec false'),
   revisiting: z.boolean().optional().describe('Filtre Refract sur les revisionnages. true garde ceux en cours'),
-  limit: z.number().int().min(1).max(200).optional().describe('Nombre maximal d’entrées pour une page explicite'),
+  limit: z.number().int().min(1).max(200).optional().describe('Nombre maximal d’entrées par page, 50 par défaut ; incompatible avec sort_by'),
   cursor: z.string().regex(CURSOR_FORMAT).optional().describe('Curseur opaque renvoyé par la page précédente'),
   sort_by: z.enum(['title', 'year', 'added_at', 'updated_at']).optional().describe('Champ de tri. Par défaut, ordre Refract'),
   sort_order: z.enum(['asc', 'desc']).optional().describe('Sens du tri. Requiert sort_by, asc par défaut'),
@@ -66,7 +66,7 @@ export function registerGetLibrary(server, client) {
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async ({ type, status, anime, revisiting, limit, cursor, sort_by, sort_order }, { signal }) => {
-      if (limit !== undefined || cursor !== undefined) {
+      if (sort_by === undefined) {
         try {
           const page = await client.libraryPage({ type, status, anime, revisiting, limit: limit ?? 50, cursor, signal });
           const output = { data: page.data.filter(item => knownReadEntry('library', item)), next_cursor: page.next_cursor, has_more: page.has_more };

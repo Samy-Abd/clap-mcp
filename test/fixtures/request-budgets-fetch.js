@@ -36,7 +36,7 @@ globalThis.fetch = async (input, options) => {
   }
   if (scenario === 'retry' || scenario === 'retry-delay') {
     assert.equal(url.searchParams.get('type'), 'movie');
-    assert.equal(url.searchParams.get('limit'), '200');
+    assert.equal(url.searchParams.get('limit'), '50');
     if (calls === 1) return Response.json({ code: 'RATE_LIMITED', request_id: 'budget-429' }, {
       status: 429, headers: { 'Retry-After': scenario === 'retry-delay' ? '1' : '0' },
     });

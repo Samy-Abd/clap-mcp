@@ -120,6 +120,9 @@ const changeSchema = z.union([
     episode: z.object({ show_tmdb_id: nullableInteger, season: nullableInteger, number: nullableInteger }).nullable() }, ratingSchema),
 ]);
 const mutationResult = z.object({ id: z.string(), item_id: z.string(), in_list: z.literal(false) });
+const pagedOrComplete = (item) => z.object({ data: z.array(item), next_cursor: z.string().nullable().optional(), has_more: z.boolean().optional() })
+  .refine(value => (value.next_cursor === undefined && value.has_more === undefined)
+    || (value.next_cursor !== undefined && value.has_more !== undefined), 'La pagination doit fournir ses deux champs.');
 // Success schemas only: the MCP SDK explicitly exempts isError and
 // InputRequiredResult from outputSchema validation in both protocol eras.
 export const outputSchemas = {
@@ -132,10 +135,10 @@ export const outputSchemas = {
   }).refine(value => (value.next_cursor === undefined && value.has_more === undefined)
     || (value.next_cursor !== undefined && value.has_more !== undefined), 'La pagination doit fournir ses deux champs.'),
   get_library_entry: z.object({ data: libraryItemSchema.extend({ rating: z.number().int().min(1).max(10).nullable() }) }),
-  get_history: dataArraySchema(historyItemSchema),
-  get_ratings: dataArraySchema(ratingSchema),
-  get_up_next: dataArraySchema(upNextItemSchema),
-  get_watchlist: dataArraySchema(libraryItemSchema.extend({ status: z.literal('planned') })),
+  get_history: pagedOrComplete(historyItemSchema),
+  get_ratings: pagedOrComplete(ratingSchema),
+  get_up_next: pagedOrComplete(upNextItemSchema),
+  get_watchlist: pagedOrComplete(libraryItemSchema.extend({ status: z.literal('planned') })),
   log_watch: z.object({ data: z.union([z.object({ result: z.enum(['watched', 'rewatched', 'duplicate']), play: moviePlaySchema.nullable() }), episodeWatchSchema]) }),
   set_rating: z.object({ data: ratingSchema }),
   set_status: z.object({ data: libraryItemSchema }),

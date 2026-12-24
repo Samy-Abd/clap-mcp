@@ -22,11 +22,11 @@ test("get_up_next exposes a strict empty input and returns an empty list over st
   assert.equal(tool.annotations.readOnlyHint, true);
   assert.equal(tool.annotations.destructiveHint, false);
   assert.equal(tool.inputSchema.type, "object");
-  assert.deepEqual(tool.inputSchema.properties ?? {}, {});
+  assert.deepEqual(Object.keys(tool.inputSchema.properties).sort(), ["cursor", "limit"]);
   assert.deepEqual(tool.inputSchema.required ?? [], []);
   assert.equal(tool.inputSchema.additionalProperties, false);
 
-  const invalid = await getUpNext(client, { limit: 1 });
+  const invalid = await getUpNext(client, { limit: 0 });
   assert.equal(invalid.isError, true);
   assert.match(invalid.content[0].text, /invalid arguments|validation error/i);
 

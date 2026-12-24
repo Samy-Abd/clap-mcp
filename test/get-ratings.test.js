@@ -33,12 +33,12 @@ test("get_ratings exposes a strict optional target over stdio", { timeout: 10000
   const tool = tools.find(({ name }) => name === "get_ratings");
   assert.ok(tool);
   assert.equal(tool.annotations.readOnlyHint, true);
-  assert.deepEqual(Object.keys(tool.inputSchema.properties), ["target"]);
+  assert.deepEqual(Object.keys(tool.inputSchema.properties), ["limit", "cursor", "target"]);
   assert.deepEqual(tool.inputSchema.required ?? [], []);
   assert.equal(tool.inputSchema.additionalProperties, false);
   assert.deepEqual([...tool.inputSchema.properties.target.enum].sort(), ["episode", "movie", "show"]);
 
-  for (const args of [{ target: "game" }, { target: null }, { target: "movie", limit: 1 }]) {
+  for (const args of [{ target: "game" }, { target: null }, { target: "movie", limit: 0 }]) {
     const result = await getRatings(client, args);
     assert.equal(result.isError, true, JSON.stringify(args));
     assert.match(result.content[0].text, /invalid arguments|validation error/i);

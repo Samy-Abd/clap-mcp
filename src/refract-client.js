@@ -318,6 +318,18 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch, budge
     return { data: page.data, next_cursor: nextCursor, has_more: page.has_more };
   }
 
+  async function singlePage(endpoint, resource, { limit, cursor, signal, filters = {}, max = PAGE_LIMIT }) {
+    if (!Number.isInteger(limit) || limit < 1 || limit > max) throw new TypeError("Invalid page limit.");
+    if (cursor !== undefined && (typeof cursor !== "string" || !CURSOR_FORMAT.test(cursor))) throw new TypeError("Invalid page cursor.");
+    const url = new URL(endpoint);
+    url.searchParams.set("limit", String(limit));
+    if (cursor !== undefined) url.searchParams.set("cursor", cursor);
+    for (const [key, value] of Object.entries(filters)) if (value !== undefined) url.searchParams.set(key, String(value));
+    const page = await readCursorPage(url, signal, resource, { pageLimit: limit, rejectToken: true });
+    if (cursor !== undefined && page.next_cursor === cursor) throw protocolError(`Refract returned a repeated ${resource} cursor.`);
+    return page;
+  }
+
   async function* cursorPages(url, signal, resource, { pageLimit = PAGE_LIMIT, rejectToken = false } = {}) {
     const seenCursors = new Set();
 
@@ -395,6 +407,21 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch, budge
         method: "PUT",
         payload: { watched_at: watchedAt },
       });
+    },
+
+    async historyPage(collection, { limit = 50, cursor, signal } = {}) {
+      if (collection !== "movies" && collection !== "episodes") throw new TypeError("Invalid history collection.");
+      return singlePage(`${HISTORY_URL}/${collection}`, "history", { limit, cursor, signal });
+    },
+    async ratingsPage({ target, limit = 50, cursor, signal } = {}) {
+      if (target !== undefined) validateRatingTarget(target);
+      return singlePage(RATINGS_URL, "ratings", { limit, cursor, signal, filters: { target } });
+    },
+    async watchlistPage({ type, anime, limit = 50, cursor, signal } = {}) {
+      return singlePage(WATCHLIST_URL, "watchlist", { limit, cursor, signal, filters: { type, anime } });
+    },
+    async upNextPage({ limit = 20, cursor, signal } = {}) {
+      return singlePage(UP_NEXT_URL, "up-next", { limit, cursor, signal, max: UP_NEXT_PAGE_LIMIT });
     },
 
     async *historyPages(collection, { signal } = {}) {

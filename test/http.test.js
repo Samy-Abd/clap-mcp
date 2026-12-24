@@ -430,7 +430,7 @@ test("serves Refract tools over authenticated Streamable HTTP", { timeout: 10000
   assert.deepEqual(JSON.parse(lists.content[0].text), lists.structuredContent);
   const { data: listEntries, next_cursor: cursor, has_more: hasMoreLists } = lists.structuredContent;
   assert.deepEqual(listEntries.map(({ id, is_smart }) => [id, is_smart]), [
-    ["list_weekend", false], ["list_smart", true],
+    ["list_weekend", false],
   ]);
   assert.equal(cursor, "Ab_-9Q");
   assert.equal(hasMoreLists, true);

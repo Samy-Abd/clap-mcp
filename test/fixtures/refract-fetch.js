@@ -229,7 +229,7 @@ function upNext(url, options, headers) {
     assert.equal(cursor, null);
     if (scenario === "up-next-empty") return page([]);
     if (scenario === "search-and-library") return page([seriesUpNext]);
-    return page([seriesUpNext, { ...seriesUpNext, show: historyMovie }], "up_next_empty");
+    return page([seriesUpNext, { ...seriesUpNext, show: { ...historyMovie, type: "game" } }], "up_next_empty");
   }
   if (upNextCalls === 2) {
     assert.equal(cursor, "up_next_empty");
@@ -1181,6 +1181,38 @@ globalThis.fetch = async (input, options) => {
   assert.equal(url.origin, "https://getrefract.app");
   assert.equal(options.redirect, "error");
   assert.ok(headers.get("authorization") === `Bearer ${token}`);
+  if (scenario === "read-pages") {
+    const cursor = url.searchParams.get("cursor");
+    const limit = url.searchParams.get("limit");
+    if (url.pathname === "/v1/history/movies") {
+      assert.equal(limit, "2");
+      return cursor === null ? page([firstPlay], "movie_next") : page([replay]);
+    }
+    if (url.pathname === "/v1/history/episodes") {
+      assert.equal(limit, "2");
+      assert.equal(cursor, null);
+      return page([episodeWatch]);
+    }
+    if (url.pathname === "/v1/ratings") {
+      assert.equal(url.searchParams.get("target"), "movie");
+      assert.equal(limit, "2");
+      return cursor === null ? page([movieRating], "next") : page([]);
+    }
+    if (url.pathname === "/v1/watchlist") {
+      assert.equal(url.searchParams.get("type"), "show");
+      assert.equal(url.searchParams.get("anime"), "false");
+      assert.equal(limit, "2");
+      return cursor === null ? page([plannedSeries], "next") : page([]);
+    }
+    if (url.pathname === "/v1/up-next") {
+      assert.equal(limit, "2");
+      return cursor === null ? page([seriesUpNext], "next") : page([]);
+    }
+    if (url.pathname === "/v1/library") {
+      assert.equal(limit, "50");
+      return page([], "next");
+    }
+  }
   if (ratingApprovalPlans[scenario]) return ratingApprovalRequest(url, options, headers);
   if (createListApprovalPlans[scenario]) return createListApprovalRequest(url, options, headers);
   if (updateApprovalPlans[scenario]) return updateApprovalRequest(url, options, headers);
@@ -1230,9 +1262,10 @@ globalThis.fetch = async (input, options) => {
       ? page([], "opaque_cursor_3")
       : page([libraryItem({ ids: { refract: "s_a", tmdb: 123, imdb: null, tvdb: null }, type: "show", title: "Alpha" })], "opaque_cursor_2");
   }
-  assert.equal(url.searchParams.get("limit"), "200");
+  const libraryLimit = url.searchParams.get("limit");
+  assert.ok(["50", "200"].includes(libraryLimit));
   const cursor = url.searchParams.get("cursor");
-  const expectedParams = { limit: "200" };
+  const expectedParams = { limit: libraryLimit };
   if (cursor !== null) expectedParams.cursor = cursor;
   if (scenario === "library-filtered") {
     Object.assign(expectedParams, { type: "show", status: "completed", anime: "false", revisiting: "true" });

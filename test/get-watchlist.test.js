@@ -22,13 +22,13 @@ test("get_watchlist exposes strict optional filters and accepts an empty call ov
   assert.equal(tool.annotations.readOnlyHint, true);
   assert.equal(tool.annotations.destructiveHint, false);
   assert.equal(tool.inputSchema.type, "object");
-  assert.deepEqual(Object.keys(tool.inputSchema.properties).sort(), ["anime", "type"]);
+  assert.deepEqual(Object.keys(tool.inputSchema.properties).sort(), ["anime", "cursor", "limit", "type"]);
   assert.deepEqual(tool.inputSchema.properties.type.enum, ["movie", "show"]);
   assert.equal(tool.inputSchema.properties.anime.type, "boolean");
   assert.deepEqual(tool.inputSchema.required ?? [], []);
   assert.equal(tool.inputSchema.additionalProperties, false);
 
-  for (const args of [{ type: "game" }, { anime: "false" }, { cursor: "watchlist_next" }]) {
+  for (const args of [{ type: "game" }, { anime: "false" }, { cursor: "invalid cursor" }]) {
     const invalid = await getWatchlist(client, args);
     assert.equal(invalid.isError, true);
     assert.match(invalid.content[0].text, /invalid arguments|validation error/i);

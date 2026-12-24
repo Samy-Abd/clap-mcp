@@ -61,7 +61,7 @@ test("get_library applies filters to every request and sorts titles across pages
 test("get_library preserves API order by default and sorts precise UTC dates", { timeout: 10000 }, async (t) => {
   const client = await connect(t, "library");
   for (const [args, expectedIds] of [
-    [{}, ["s_null", "s_z", "s_a", "s_z2"]],
+    [{}, ["s_null", "s_z"]],
     [{ sort_by: "year" }, ["s_z", "s_z2", "s_a", "s_null"]],
     [{ sort_by: "added_at" }, ["s_z2", "s_z", "s_a", "s_null"]],
   ]) {
@@ -98,7 +98,7 @@ test("get_library rejects invalid explicit pagination and sorting before Refract
 
 test("get_library returns the Refract problem when a later page fails", { timeout: 10000 }, async (t) => {
   const client = await connect(t, "library-page-error");
-  const result = await getLibrary(client);
+  const result = await getLibrary(client, { sort_by: "title" });
   const problem = { code: "INSUFFICIENT_SCOPE", request_id: "library/request-403" };
   assert.equal(result.isError, true);
   assert.deepEqual(JSON.parse(result.content[0].text), problem);

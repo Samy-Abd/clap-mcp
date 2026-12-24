@@ -69,7 +69,7 @@ test('budget configuration rejects invalid values without echoing credentials', 
 for (const transport of ['stdio', 'http']) {
   test(`${transport}: request budget counts every page, retains filters and returns no partial library`, { timeout: 10000 }, async t => {
     const client = await connect(t, transport, 'pages', { MCP_MAX_UPSTREAM_REQUESTS: '2', REFRACT_CHECK_FILTERS: '1' });
-    error(await call(client, 'get_library', { type: 'movie', anime: false }), 'MCP_REQUEST_BUDGET_EXCEEDED');
+    error(await call(client, 'get_library', { type: 'movie', anime: false, sort_by: 'title' }), 'MCP_REQUEST_BUDGET_EXCEEDED');
     assert.equal((await stats(client)).movies.watched, 2);
   });
 
@@ -89,7 +89,7 @@ for (const transport of ['stdio', 'http']) {
 
   test(`${transport}: aggregate bytes span multiple pages`, { timeout: 10000 }, async t => {
     const client = await connect(t, transport, 'aggregate', { MCP_MAX_RESPONSE_BYTES: '400', MCP_MAX_UPSTREAM_BYTES: '500' });
-    error(await call(client), 'MCP_UPSTREAM_BYTES_EXCEEDED');
+    error(await call(client, 'get_library', { sort_by: 'title' }), 'MCP_UPSTREAM_BYTES_EXCEEDED');
     assert.equal((await stats(client)).movies.watched, 3);
   });
 

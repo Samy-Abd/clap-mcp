@@ -19,7 +19,7 @@ test("get_history is discoverable and validates optional calendar dates over std
   const tool = tools.find(({ name }) => name === "get_history");
   assert.ok(tool);
   assert.equal(tool.annotations.readOnlyHint, true);
-  assert.deepEqual(Object.keys(tool.inputSchema.properties).sort(), ["from", "to"]);
+  assert.deepEqual(Object.keys(tool.inputSchema.properties).sort(), ["cursor", "from", "limit", "to"]);
   assert.deepEqual(tool.inputSchema.required ?? [], []);
   assert.equal(tool.inputSchema.additionalProperties, false);
 
