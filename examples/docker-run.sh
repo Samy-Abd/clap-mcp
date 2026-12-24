@@ -1,14 +1,14 @@
 #!/bin/sh
-# Exemples non essayés avec une image construite. Lancez-les depuis la racine du dépôt.
-# REFRACT_TOKEN et MCP_HTTP_TOKEN doivent déjà être exportés : "-e NOM" les transmet sans les écrire ici.
+# These examples have not been run with a built image. Run them from the repository root.
+# Export REFRACT_TOKEN and MCP_HTTP_TOKEN first: "-e NAME" passes them without writing them here.
 docker build -t clap-mcp .
 
-# Serveur HTTP, accessible depuis cette machine seulement, en lecture seule.
+# HTTP server, reachable from this machine only, read-only.
 docker run --rm -p 127.0.0.1:8080:8080 \
   -e REFRACT_TOKEN \
   -e MCP_HTTP_TOKEN \
   -e MCP_TOOL_PROFILE=read-only \
   clap-mcp
 
-# Stdio (commande à donner à un client MCP) :
+# Stdio (command for an MCP client):
 # docker run --rm -i --no-healthcheck -e REFRACT_TOKEN clap-mcp node src/index.js

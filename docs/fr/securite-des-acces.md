@@ -1,8 +1,8 @@
 # Sécurité des accès
 
-Une instance agit pour **un seul compte Refract**. Tout client autorisé utilise ce compte. Voir aussi le [modèle de menace](../SECURITY.md).
+[English version](../access-security.md)
 
-Rien de ce qui suit n’a été vérifié avec un vrai compte Refract ni un vrai fournisseur OAuth.
+Une instance agit pour **un seul compte Refract**. Tout client autorisé utilise ce compte. Voir aussi le [modèle de menace](politique-de-securite.md).
 
 ## Profils
 
@@ -14,13 +14,30 @@ Rien de ce qui suit n’a été vérifié avec un vrai compte Refract ni un vrai
 
 `export_data` suit `MCP_EXPORT_DATASETS`. Sans cette variable, seul `full` l’expose.
 
-Un outil hors profil est masqué et son appel direct échoue. Une action refusée dans un outil visible renvoie `MCP_ACCESS_DENIED`. Les profils ne donnent aucun scope : Refract applique ceux de son jeton.
+Un outil hors profil est masqué et son appel direct échoue. Une action refusée dans un outil visible renvoie `MCP_ACCESS_DENIED`. Les profils ne donnent aucun scope : Refract applique ceux de son jeton. Actions soumises à accord : [approbations](outils/commun.md#approbations).
+
+## Scopes recommandés par profil
+
+Un scope `:write` inclut le `:read` correspondant. Retirez les scopes des domaines que vous n’utilisez pas.
+
+| Profil | Scopes Refract |
+| --- | --- |
+| `read-only` | `library:read`, `history:read`, `ratings:read`, `lists:read` |
+| `read-write` | `library:write`, `history:write`, `ratings:write`, `lists:write` |
+| `full` | `library:write`, `history:write`, `ratings:write`, `lists:write` |
+
+| Jeu exporté | Scope |
+| --- | --- |
+| `library`, `watchlist` | `library:read` |
+| `history` | `history:read` |
+| `ratings` | `ratings:read` |
+| `lists`, `list_items` | `lists:read` |
 
 ## Scopes Refract
 
 | Scope | Outils |
 | --- | --- |
-| `library:read` | consultation de la bibliothèque, `get_watchlist`, `get_calendar`, `get_changes`, titres des formulaires |
+| `library:read` | `search_library`, `get_library`, `get_library_entry`, `get_watchlist`, `get_calendar`, `get_changes`, titres des formulaires |
 | `library:write` | `set_status`, `set_watchlist`, `remove_from_library` |
 | `history:read` | `get_history`, `get_up_next`, `get_stats`, `get_analytics` |
 | `history:write` | `log_watch`, `remove_watch`, `remove_from_library` |
@@ -33,7 +50,7 @@ Un outil hors profil est masqué et son appel direct échoue. Une action refusé
 
 ## Accès des clients HTTP
 
-Trois méthodes, qui peuvent se combiner. Le client envoie `Authorization: Bearer <jeton>` à chaque requête.
+Trois méthodes, qui peuvent se combiner. Le client envoie `Authorization: Bearer <token>` à chaque requête.
 
 ### Jeton unique
 
@@ -53,17 +70,17 @@ Chaque client a son jeton, son profil et son nom dans l’audit. Le fichier ne c
 node bin/clap-mcp.js token
 ```
 
-La commande affiche le jeton une seule fois et son `token_sha256`. Remettez le jeton au client, inscrivez l’empreinte dans le fichier. Modèle : [clients.example.json](../examples/clients.example.json).
+La commande affiche le jeton une seule fois et son `token_sha256`. Remettez le jeton au client, inscrivez l’empreinte dans le fichier. Modèle : [clients.example.json](../../examples/clients.example.json).
 
 | Champ | Règle |
 | --- | --- |
 | `name` | Requis, unique, 1 à 64 caractères parmi lettres ASCII, chiffres, `.`, `_`, `-`. `default` est réservé. |
-| `token_sha256` | Requis, unique, 64 caractères hexadécimaux en minuscules. |
+| `token_sha256` | Requis, unique, 64 caractères hexadécimaux en minuscules. Ce ne peut pas être l’empreinte de `MCP_HTTP_TOKEN` ni d’un secret Refract. |
 | `profile` | Requis : `read-only`, `read-write` ou `full`. |
 | `export_datasets` | Facultatif, liste de jeux. Absent : un client `full` suit `MCP_EXPORT_DATASETS` (tous si la variable est absente), les autres n’exportent rien. `[]` désactive l’export. |
 | `expires_at` | Facultatif, date RFC 3339 avec secondes et fuseau. |
 
-Limites : 100 clients, 64 Kio. `MCP_TOOL_PROFILE` ne s’applique pas à ces clients.
+Limites : 100 clients, 64 Kio. Aucun autre champ n’est accepté. `MCP_TOOL_PROFILE` ne s’applique pas à ces clients.
 
 Le fichier est relu à chaque requête. Retirer une entrée ou avancer son `expires_at` révoque l’accès dès la requête suivante, sans redémarrage. Un appel déjà en cours se termine. Si le fichier devient absent ou invalide, **tous** ses clients sont refusés et `mcp_http_clients_file_invalid` est écrit sur stderr. Au démarrage, un fichier invalide empêche le serveur de démarrer. Remplacez le fichier en une fois (écriture à côté, puis renommage).
 
@@ -94,10 +111,10 @@ Après cinq refus par adresse de connexion directe en une minute, les tentatives
 Ce mode remplace `REFRACT_TOKEN`. Le serveur ne réalise pas l’autorisation initiale : obtenez vous-même le jeton de rafraîchissement, puis réglez :
 
 ```text
-REFRACT_OAUTH_CLIENT_ID=<identifiant de l'application>
-REFRACT_OAUTH_REFRESH_TOKEN=<jeton de rafraîchissement initial>
-REFRACT_OAUTH_CLIENT_SECRET=<facultatif>
-REFRACT_OAUTH_STATE_DIR=<chemin absolu persistant>
+REFRACT_OAUTH_CLIENT_ID=<client-id>
+REFRACT_OAUTH_REFRESH_TOKEN=<initial-refresh-token>
+REFRACT_OAUTH_CLIENT_SECRET=<optional>
+REFRACT_OAUTH_STATE_DIR=<absolute-persistent-path>
 ```
 
 Le secret client est envoyé dans le corps de la demande (`client_secret_post`). Ce choix reste à confirmer avec Refract.

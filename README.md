@@ -1,41 +1,41 @@
 # Clap
 
-Serveur MCP (Model Context Protocol) pour les films, séries et animes de votre compte Refract : consulter, noter, enregistrer des visionnages, gérer des listes, synchroniser et exporter. Il fonctionne en local (stdio) ou à distance (Streamable HTTP).
+[Version française](docs/fr/README.md)
 
-Projet indépendant, non affilié à Refract ni approuvé par Refract.
+Clap is an MCP (Model Context Protocol) server for the movies, series and anime in your Refract account. It lets an MCP client browse your library, log what you watch, rate titles, manage lists, sync changes and export your data. It runs locally over stdio or remotely over Streamable HTTP.
 
-Les tests utilisent des réponses simulées. Rien n’a été vérifié avec un vrai compte Refract, un vrai fournisseur OAuth ou une image Docker construite et lancée en local.
+Clap is an independent project. It is not affiliated with or endorsed by Refract.
 
-## Installation
+**Status.** Tests run against simulated Refract responses. Clap has not been verified with a real Refract account or a real OAuth provider yet. You can run the [read-only live check](docs/live-check.md) on your own account.
 
-Node.js 20 ou plus récent est requis. Le paquet n’est pas publié sur npm : clonez le dépôt.
+## What you can ask
+
+- "What should I watch next?"
+- "Log the movie I watched last night and rate it 8, privately."
+- "Create a private list called Weekend and add these three movies."
+- "How much did I watch each month this year?"
+- "Export my ratings as CSV."
+
+## Quick start
+
+You need Node.js 20 or later and a Refract personal key. The package is not published on npm, so clone the repository:
 
 ```sh
 git clone https://github.com/Samy-Abd/clap-mcp
 cd clap-mcp
 npm ci
-node bin/clap-mcp.js --help
 ```
 
-| Commande | Rôle |
-| --- | --- |
-| `node bin/clap-mcp.js` | Serveur stdio (`npm start`). |
-| `node bin/clap-mcp.js http` | Serveur HTTP (`npm run start:http`). |
-| `node bin/clap-mcp.js token` | Génère un jeton client HTTP et son empreinte. |
-| `node bin/clap-mcp.js --help` | Aide. `--version` affiche la version. |
-
-## Démarrage rapide en stdio
-
-Ajoutez le serveur à la configuration de votre client MCP. Beaucoup de clients utilisent la forme `mcpServers` ; vérifiez celle du vôtre.
+Then add the server to your MCP client. Many clients use this `mcpServers` format; check your client's documentation.
 
 ```json
 {
   "mcpServers": {
     "clap": {
       "command": "node",
-      "args": ["/chemin/absolu/vers/clap-mcp/bin/clap-mcp.js"],
+      "args": ["/absolute/path/to/clap-mcp/bin/clap-mcp.js"],
       "env": {
-        "REFRACT_TOKEN": "remplacez-par-votre-jeton-refract",
+        "REFRACT_TOKEN": "replace-with-your-refract-token",
         "MCP_TOOL_PROFILE": "read-only"
       }
     }
@@ -43,81 +43,69 @@ Ajoutez le serveur à la configuration de votre client MCP. Beaucoup de clients 
 }
 ```
 
-Le même exemple : [examples/mcp-stdio.json](examples/mcp-stdio.json). Ne versionnez pas un fichier qui contient votre jeton.
+Restart the client and ask it to show your library. The [getting started guide](docs/getting-started.md) covers creating the key, choosing scopes and checking that everything works. Never commit a file that contains your token.
 
-## Configuration minimale
+## Choose what Clap may do
 
-- Stdio : `REFRACT_TOKEN` (ou les variables [`REFRACT_OAUTH_*`](docs/securite-des-acces.md#oauth-vers-refract)).
-- HTTP : la même chose, plus une authentification des clients, par exemple `MCP_HTTP_TOKEN` (32 caractères au moins).
+`MCP_TOOL_PROFILE` defaults to **`read-only`**.
 
-Donnez au jeton Refract les seuls [scopes](docs/securite-des-acces.md#scopes-refract) utiles. Toutes les variables : [configuration](docs/configuration.md).
-
-## Choisir un profil
-
-`MCP_TOOL_PROFILE` vaut **`read-only` par défaut**. Pour écrire, choisissez `read-write` ou `full`.
-
-| Profil | Accès |
+| Profile | Access |
 | --- | --- |
-| `read-only` | Consultation, synchronisation, analyses. |
-| `read-write` | Ajoute les écritures, sans suppression ni retrait. |
-| `full` | Tous les outils, export compris. |
+| `read-only` | Browse, analyze and sync. |
+| `read-write` | Adds writes, without deletions or removals. |
+| `full` | Every tool, including deletions and export. |
 
-L’export se règle avec `MCP_EXPORT_DATASETS`. `log_watch` demande une confirmation par défaut (`MCP_CONFIRM_LOG_WATCH=false` la supprime). Les confirmations affichent les titres et exigent un client qui gère les formulaires MCP.
+Sensitive actions ask for your approval in a form that shows the title or list concerned. This needs an MCP client that supports forms. See [approvals](docs/tools/common.md#approvals).
 
-## Outils
+The server speaks French: tool descriptions, forms, error messages and command-line help. Codes and field names are in English.
 
-| Outil | Usage |
+## Tools
+
+| Tool | Use |
 | --- | --- |
-| [`search_library`](docs/outils/consultation.md#outil-search_library) | Chercher par titre ou identifiant externe. |
-| [`get_library`](docs/outils/consultation.md#outil-get_library) | Lire la bibliothèque. |
-| [`get_library_entry`](docs/outils/consultation.md#outil-get_library_entry) | Lire une œuvre et sa note. |
-| [`get_watchlist`](docs/outils/consultation.md#outil-get_watchlist) | Lire la liste à voir. |
-| [`get_up_next`](docs/outils/consultation.md#outil-get_up_next) | Prochains épisodes. |
-| [`get_calendar`](docs/outils/consultation.md#outil-get_calendar) | Calendrier des épisodes. |
-| [`get_stats`](docs/outils/consultation.md#outil-get_stats) | Statistiques du profil. |
-| [`get_analytics`](docs/outils/consultation.md#outil-get_analytics) | Analyses des visionnages. |
-| [`get_history`](docs/outils/visionnages-notes.md#outil-get_history) | Historique des visionnages. |
-| [`log_watch`](docs/outils/visionnages-notes.md#outil-log_watch) | Enregistrer un visionnage. |
-| [`remove_watch`](docs/outils/visionnages-notes.md#outil-remove_watch) | Supprimer un visionnage. |
-| [`get_ratings`](docs/outils/visionnages-notes.md#outil-get_ratings) | Lire les notes. |
-| [`set_rating`](docs/outils/visionnages-notes.md#outil-set_rating) | Attribuer une note. |
-| [`remove_rating`](docs/outils/visionnages-notes.md#outil-remove_rating) | Supprimer une note. |
-| [`set_status`](docs/outils/bibliotheque.md#outil-set_status) | Changer un statut. |
-| [`set_watchlist`](docs/outils/bibliotheque.md#outil-set_watchlist) | Modifier la liste à voir. |
-| [`remove_from_library`](docs/outils/bibliotheque.md#outil-remove_from_library) | Retirer une œuvre et ses données. |
-| [`get_lists`](docs/outils/listes.md#outil-get_lists) | Lire les listes. |
-| [`get_list_items`](docs/outils/listes.md#outil-get_list_items) | Lire le contenu d’une liste. |
-| [`create_list`](docs/outils/listes.md#outil-create_list) | Créer une liste. |
-| [`update_list`](docs/outils/listes.md#outil-update_list) | Modifier une liste. |
-| [`modify_list_items`](docs/outils/listes.md#outil-modify_list_items) | Ajouter ou retirer une œuvre. |
-| [`reorder_list`](docs/outils/listes.md#outil-reorder_list) | Réordonner une liste. |
-| [`delete_list`](docs/outils/listes.md#outil-delete_list) | Supprimer une liste. |
-| [`get_changes`](docs/outils/synchronisation-export.md#outil-get_changes) | Synchroniser les changements. |
-| [`export_data`](docs/outils/synchronisation-export.md#outil-export_data) | Exporter en JSON ou CSV. |
+| [`search_library`](docs/tools/browse.md#search_library) | Find a title by name or external ID. |
+| [`get_library`](docs/tools/browse.md#get_library) | Read the library. |
+| [`get_library_entry`](docs/tools/browse.md#get_library_entry) | Read one title and its rating. |
+| [`get_watchlist`](docs/tools/browse.md#get_watchlist) | Read the watchlist. |
+| [`get_up_next`](docs/tools/browse.md#get_up_next) | See the next episodes to watch. |
+| [`get_calendar`](docs/tools/browse.md#get_calendar) | See upcoming episodes. |
+| [`get_stats`](docs/tools/browse.md#get_stats) | Read profile statistics. |
+| [`get_analytics`](docs/tools/browse.md#get_analytics) | Analyze watches over time. |
+| [`get_history`](docs/tools/watches-and-ratings.md#get_history) | Read the watch history. |
+| [`log_watch`](docs/tools/watches-and-ratings.md#log_watch) | Log a movie or mark an episode watched. |
+| [`remove_watch`](docs/tools/watches-and-ratings.md#remove_watch) | Delete a watch. |
+| [`get_ratings`](docs/tools/watches-and-ratings.md#get_ratings) | Read ratings. |
+| [`set_rating`](docs/tools/watches-and-ratings.md#set_rating) | Rate a title or an episode. |
+| [`remove_rating`](docs/tools/watches-and-ratings.md#remove_rating) | Delete a rating. |
+| [`set_status`](docs/tools/library.md#set_status) | Change a title's status. |
+| [`set_watchlist`](docs/tools/library.md#set_watchlist) | Add to or remove from the watchlist. |
+| [`remove_from_library`](docs/tools/library.md#remove_from_library) | Remove a title and its data. |
+| [`get_lists`](docs/tools/lists.md#get_lists) | Read your lists. |
+| [`get_list_items`](docs/tools/lists.md#get_list_items) | Read the content of a list. |
+| [`create_list`](docs/tools/lists.md#create_list) | Create a list. |
+| [`update_list`](docs/tools/lists.md#update_list) | Edit a list. |
+| [`modify_list_items`](docs/tools/lists.md#modify_list_items) | Add or remove a title. |
+| [`reorder_list`](docs/tools/lists.md#reorder_list) | Reorder a list. |
+| [`delete_list`](docs/tools/lists.md#delete_list) | Delete a list. |
+| [`get_changes`](docs/tools/sync-and-export.md#get_changes) | Sync changes. |
+| [`export_data`](docs/tools/sync-and-export.md#export_data) | Export as JSON or CSV. |
 
 ## Documentation
 
-- [Comportements communs](docs/outils/commun.md) : approbations, résultats, reprises.
-- [Configuration](docs/configuration.md)
-- [HTTP et déploiement](docs/http-et-deploiement.md) : Docker, Railway, Cloud Run, `/health`.
-- [Sécurité des accès](docs/securite-des-acces.md)
-- [Dépannage](docs/depannage.md)
-- [Politique de sécurité](SECURITY.md) · [Changements](CHANGELOG.md)
-- Exemples : [stdio](examples/mcp-stdio.json), [fichier de clients](examples/clients.example.json), [Docker](examples/docker-run.sh)
+| Goal | Page |
+| --- | --- |
+| Install Clap and make a first call | [Getting started](docs/getting-started.md) |
+| Understand approvals, pagination and errors | [Common behavior](docs/tools/common.md) |
+| Look up an environment variable | [Configuration](docs/configuration.md) |
+| Host the server | [HTTP and deployment](docs/http-and-deployment.md) |
+| Manage profiles, scopes and client access | [Access security](docs/access-security.md) |
+| Fix a problem | [Troubleshooting](docs/troubleshooting.md) |
+| Try it on a real account | [Live check](docs/live-check.md) |
+| Understand the code | [Architecture](docs/architecture.md) |
+| Contribute | [Contributing](CONTRIBUTING.md) |
 
-## Développement
+See also the [security policy](SECURITY.md), the [changelog](CHANGELOG.md) and the examples: [stdio client](examples/mcp-stdio.json), [HTTP clients file](examples/clients.example.json), [Docker](examples/docker-run.sh).
 
-```sh
-npm ci
-npm run lint
-npm test
-npm run test:coverage
-```
+## License
 
-`npm run check:live` vérifie les outils de lecture sur un vrai compte Refract, sans rien écrire. Suivez d’abord [le guide d’essai](docs/essai-reel.md).
-
-`npm run lint` vérifie la syntaxe (`scripts/lint.js`), puis lance ESLint. `npm test` exécute les fichiers `test/*.test.js`, deux au plus en parallèle. La CI GitHub Actions lance lint et tests avec Node.js 20, 22 et 24 sur Linux et Windows, un audit des dépendances, la couverture sur Node 24 et la construction de l’image Docker sans publication.
-
-## Licence
-
-Le code est distribué sous [licence MIT](LICENSE). Cette licence ne couvre ni la marque, ni l’API, ni les données de Refract. L’usage de l’API reste soumis aux [conditions de l’API Refract](https://getrefract.app/developers/terms). Contrat de l’API : [OpenAPI Refract](https://getrefract.app/v1/openapi.json).
+The code is released under the [MIT license](LICENSE). The license does not cover the Refract brand, API or data. Use of the API is subject to the [Refract API terms](https://getrefract.app/developers/terms).

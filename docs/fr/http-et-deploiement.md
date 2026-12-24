@@ -1,6 +1,8 @@
 # HTTP et déploiement
 
-Aucun déploiement Railway ou Cloud Run n’a été essayé. L’image Docker n’a pas été construite ni lancée en local. La CI contient une étape de construction, dont le résultat n’a pas été vérifié ici.
+[English version](../http-and-deployment.md)
+
+L’image Docker se construit en CI. Son exécution et les déploiements Railway ou Cloud Run n’ont pas été essayés.
 
 ## Lancer en local
 
@@ -8,7 +10,7 @@ Aucun déploiement Railway ou Cloud Run n’a été essayé. L’image Docker n�
 node bin/clap-mcp.js http
 ```
 
-`npm run start:http` fait la même chose. Il faut l’accès à Refract et une [méthode d’authentification des clients](./securite-des-acces.md#accès-des-clients-http). Le point d’entrée est `http://127.0.0.1:8080/mcp`. Pour un accès distant, utilisez HTTPS, terminé par un proxy ou la plateforme.
+`npm run start:http` fait la même chose. Il faut l’accès à Refract et une [méthode d’authentification des clients](securite-des-acces.md#accès-des-clients-http). Le point d’entrée est `http://127.0.0.1:8080/mcp`. Pour un accès distant, utilisez HTTPS, terminé par un proxy ou la plateforme.
 
 ## Comportement
 
@@ -19,7 +21,35 @@ node bin/clap-mcp.js http
 
 ## Sonde de santé
 
-`GET` ou `HEAD` sur `/health`, sans authentification, répond `200 {"status":"ok"}`. Pendant l’arrêt, une requête sur une connexion déjà ouverte reçoit `503`. La sonde dit que le processus répond. Elle ne vérifie ni Refract ni le jeton.
+`GET` ou `HEAD` sur `/health`, sans authentification, répond `200 {"status":"ok"}`. Une autre méthode répond `405`. Pendant l’arrêt, une requête sur une connexion déjà ouverte reçoit `503`. La sonde dit que le processus répond. Elle ne vérifie ni Refract ni le jeton.
+
+## Vérifier avec curl
+
+Lancez ces commandes en bash, avec `MCP_HTTP_TOKEN` réglé comme pour le serveur. Attendu : `200` avec `{"status":"ok"}`, puis `401`, puis `200`. En PowerShell, appelez `curl.exe`, remplacez `/dev/null` par `NUL`, utilisez `$env:MCP_HTTP_TOKEN` et mettez le corps JSON dans un fichier passé par `-d "@body.json"`.
+
+```sh
+curl -i http://127.0.0.1:8080/health
+curl -s -o /dev/null -w "%{http_code}\n" -X POST http://127.0.0.1:8080/mcp
+curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8080/mcp \
+  -H "Authorization: Bearer $MCP_HTTP_TOKEN" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"curl","version":"1"}}}'
+```
+
+La dernière commande affiche seulement le statut. Un antivirus ou un proxy qui réécrit les réponses peut faire signaler à curl une erreur d’encodage sur `/mcp` ; le statut reste exploitable.
+
+## Liste de contrôle avant mise en ligne
+
+- [ ] HTTPS seul, terminé par un proxy ou la plateforme.
+- [ ] Un jeton par client (`MCP_HTTP_CLIENTS_FILE`) ou OAuth, avec des dates d’expiration.
+- [ ] [Profil et scopes Refract](securite-des-acces.md#scopes-recommandés-par-profil) au plus juste.
+- [ ] `MCP_EXPORT_DATASETS` limité au nécessaire.
+- [ ] Secrets dans le coffre de la plateforme, jamais dans le dépôt ni l’image.
+- [ ] Une seule instance.
+- [ ] Dossiers d’état sur un volume persistant s’ils sont utilisés.
+- [ ] `/health` répond `200`, et `/mcp` sans jeton répond `401`.
+- [ ] Journal d’audit actif et collecté ; protection de débit sur le proxy.
 
 ## Arrêt
 
@@ -33,7 +63,7 @@ L’image n’est publiée nulle part. Construisez-la depuis le dépôt cloné :
 docker build -t clap-mcp .
 ```
 
-Exemples de lancement : [docker-run.sh](../examples/docker-run.sh).
+Exemples de lancement : [docker-run.sh](../../examples/docker-run.sh).
 
 - L’image lance `node src/http.js` avec `MCP_HTTP_HOST=0.0.0.0`, en utilisateur `node`.
 - Elle contient `src/` et les dépendances de production, pas `bin/`. Générez les jetons clients depuis le dépôt.
@@ -47,7 +77,7 @@ Exemples de lancement : [docker-run.sh](../examples/docker-run.sh).
 1. Créez un service à partir du dépôt. Railway utilise le `Dockerfile`, qui fournit la commande de démarrage. [Commandes de démarrage Railway](https://docs.railway.com/builds/build-and-start-commands)
 2. Dans **Variables**, ajoutez et scellez `REFRACT_TOKEN` et `MCP_HTTP_TOKEN`. Réglez `MCP_TOOL_PROFILE` si vous voulez écrire. Le serveur utilise le `PORT` injecté. [Variables Railway](https://docs.railway.com/variables) · [Port Railway](https://docs.railway.com/networking/troubleshooting/application-failed-to-respond)
 3. Dans les réglages du service, donnez `/health` comme chemin de sonde. [Sondes Railway](https://docs.railway.com/deployments/healthchecks)
-4. Sélectionnez **Generate Domain** dans **Settings → Networking → Public Networking**, puis utilisez `https://<domaine-railway>/mcp`. [Domaine Railway](https://docs.railway.com/networking/domains/working-with-domains)
+4. Sélectionnez **Generate Domain** dans **Settings → Networking → Public Networking**, puis utilisez `https://<railway-domain>/mcp`. [Domaine Railway](https://docs.railway.com/networking/domains/working-with-domains)
 
 Gardez une seule instance. Pour un état persistant, ajoutez un volume et vérifiez que l’utilisateur `node` peut y écrire.
 

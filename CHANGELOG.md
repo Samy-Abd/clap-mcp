@@ -1,24 +1,26 @@
-# Changements
+# Changelog
 
-## Non publié
+[Version française](docs/fr/changements.md)
 
-### Ruptures
+## Unreleased
 
-- Le profil par défaut passe de `full` à `read-only`. Pour écrire, réglez `MCP_TOOL_PROFILE=read-write` ou `full`. `export_data` est masqué par défaut.
-- `log_watch` demande une confirmation par formulaire. Un client HTTP 2025 sans état reçoit `CONFIRMATION_UNAVAILABLE`. `MCP_CONFIRM_LOG_WATCH=false` rétablit l’écriture directe.
-- `export_data` est paginé : `limit` (500 par défaut), `cursor`, `has_more`, `next_cursor`. Un client doit assembler les pages.
-- `MCP_MAX_RESULT_BYTES` passe de 4 Mio à 1 Mio.
-- Les requêtes vers Refract sont limitées à 110 par minute (`MCP_REFRACT_REQUESTS_PER_MINUTE`).
+### Breaking changes
 
-### Ajouts
+- The default profile is now `read-only` instead of `full`. To write, set `MCP_TOOL_PROFILE=read-write` or `full`. `export_data` is hidden by default.
+- `log_watch` asks for approval in a form. A stateless HTTP 2025 client gets `CONFIRMATION_UNAVAILABLE`. `MCP_CONFIRM_LOG_WATCH=false` restores direct writes.
+- `export_data` is paginated: `limit` (500 by default), `cursor`, `has_more`, `next_cursor`. Clients must assemble the pages.
+- `MCP_MAX_RESULT_BYTES` drops from 4 MiB to 1 MiB.
+- Requests to Refract are limited to 110 per minute (`MCP_REFRACT_REQUESTS_PER_MINUTE`).
 
-- Commande `clap-mcp` : stdio, `http`, `token`, `--help`, `--version`.
-- `export_data` : bornes `from` et `to` pour l’historique.
-- OAuth vers Refract avec jeton renouvelé et état chiffré.
-- Accès HTTP : expiration de `MCP_HTTP_TOKEN`, fichier de clients avec révocation à chaud, OAuth entrant, profil et audit par client.
-- `/health` sans authentification, arrêt propre (`MCP_SHUTDOWN_GRACE_MS`).
-- Titres et noms de listes dans les formulaires de confirmation.
-- Messages d’erreur en français selon le code.
-- `Dockerfile`, ESLint, couverture de tests, audit des dépendances et construction de l’image en CI, Dependabot.
-- Documentation réorganisée sous `docs/`, exemples sous `examples/`.
-- `npm run check:live` : essai en lecture seule sur un vrai compte, sans afficher de données personnelles.
+### Added
+
+- `clap-mcp` command: stdio, `http`, `token`, `--help`, `--version`.
+- `export_data`: `from` and `to` bounds for history.
+- OAuth to Refract, with token renewal and encrypted state.
+- HTTP access: `MCP_HTTP_TOKEN` expiry, a clients file with live revocation, incoming OAuth, a profile and audit label per client.
+- Unauthenticated `/health` and graceful shutdown (`MCP_SHUTDOWN_GRACE_MS`).
+- Titles and list names in approval forms.
+- French error messages for each code.
+- `Dockerfile`, ESLint, test coverage, dependency audit, image build in CI and Dependabot.
+- `npm run check:live`: read-only check on a real account that prints no personal data.
+- Documentation in English, with a French version in `docs/fr/`. New guides: getting started, architecture and contributing.
