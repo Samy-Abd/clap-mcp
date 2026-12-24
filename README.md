@@ -45,6 +45,12 @@ Then add the server to your MCP client. Many clients use this `mcpServers` forma
 
 Restart the client and ask it to show your library. The [getting started guide](docs/getting-started.md) covers creating the key, choosing scopes and checking that everything works. Never commit a file that contains your token.
 
+## Deploy
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Samy-Abd/clap-mcp) [![Run on Google Cloud](https://deploy.cloud.run/button.svg)](https://deploy.cloud.run/?git_repo=https://github.com/Samy-Abd/clap-mcp.git)
+
+The buttons need this repository to be public. They start in `read-only` and ask for your tokens. Railway needs no button: create a service from the repository. Read [HTTP and deployment](docs/http-and-deployment.md) before going online.
+
 ## Choose what Clap may do
 
 `MCP_TOOL_PROFILE` defaults to **`read-only`**.

@@ -2,7 +2,7 @@
 
 [Version française](fr/http-et-deploiement.md)
 
-The Docker image is built in CI. Running it, and deploying to Railway or Cloud Run, have not been tried.
+The Docker image is built in CI. Running it, and deploying to Railway, Cloud Run or Cloudflare, have not been tried. Tests run the Worker in Cloudflare's local runtime.
 
 ## Run locally
 
@@ -83,6 +83,10 @@ Keep a single instance. For persistent state, add a volume and check that the `n
 
 ## Google Cloud Run
 
+[![Run on Google Cloud](https://deploy.cloud.run/button.svg)](https://deploy.cloud.run/?git_repo=https://github.com/Samy-Abd/clap-mcp.git)
+
+The button needs a public repository. It reads `app.json`, asks for `REFRACT_TOKEN`, generates `MCP_HTTP_TOKEN` and deploys at most one instance, with public access protected by that token. Read the generated value in the variables of the service. Both tokens are stored there as plain variables: anyone who can view the service can read them. To keep them in Secret Manager, use the steps below. [Cloud Run button](https://github.com/GoogleCloudPlatform/cloud-run-button)
+
 Create two secrets in Secret Manager and give the service account the `roles/secretmanager.secretAccessor` role on each. [Cloud Run secrets](https://docs.cloud.google.com/run/docs/configuring/services/secrets)
 
 From the repository root, adapt the region, names and versions:
@@ -106,3 +110,31 @@ gcloud run deploy clap-mcp --source . --region europe-west1 \
 Add `/mcp` to the displayed HTTPS URL. If the service keeps IAM control, the client sends the Google identity token in `X-Serverless-Authorization: Bearer <ID_TOKEN>` and the MCP token in `Authorization`. [Cloud Run authentication](https://docs.cloud.google.com/run/docs/authenticating/service-to-service)
 
 `--no-invoker-iam-check` disables IAM control: every request then reaches the server, protected only by its own authentication on `/mcp`. [Cloud Run access control](https://docs.cloud.google.com/run/docs/authenticating/public)
+
+## Cloudflare Workers
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Samy-Abd/clap-mcp)
+
+The button needs a public repository. Cloudflare copies it to your GitHub or GitLab account, asks for `REFRACT_TOKEN` and `MCP_HTTP_TOKEN`, creates the Durable Object and deploys. [Deploy buttons](https://developers.cloudflare.com/workers/platform/deploy-buttons/)
+
+Without the button, use Node.js 22.19 or later:
+
+```sh
+npm ci
+npx wrangler login
+npx wrangler secret put REFRACT_TOKEN
+npx wrangler secret put MCP_HTTP_TOKEN
+npm run deploy
+```
+
+Add `/mcp` to the displayed URL. A refused configuration answers `503` on every route, `/health` included, and the reason is in the Worker logs.
+
+**State.** One Durable Object handles every call. Its storage keeps pending approvals and the conflict guards of `reorder_list`, so they survive restarts. Rate windows, the Refract quota and the recovery of uncertain writes stay in memory and start again when the object restarts.
+
+**Client access.** `MCP_HTTP_TOKEN` and OAuth with `MCP_OAUTH_*` work. `MCP_HTTP_CLIENTS_FILE` and OAuth to Refract (`REFRACT_OAUTH_*`) need a durable disk and are refused. `MCP_APPROVAL_STATE_DIR`, `PORT`, `MCP_HTTP_HOST` and `MCP_SHUTDOWN_GRACE_MS` have no effect.
+
+**Variables.** Edit `vars` in `wrangler.jsonc`: a deployment replaces values set in the dashboard. The profile is `read-only`.
+
+**Free plan.** `MCP_MAX_UPSTREAM_REQUESTS` is set to `50`, the limit of outgoing requests per call. A large export or analysis can return `MCP_REQUEST_BUDGET_EXCEEDED`; raise the value on a paid plan. The free plan also limits CPU time, which has not been measured with a real account. [Workers limits](https://developers.cloudflare.com/workers/platform/limits/)
+
+**Local trial.** Copy `.dev.vars.example` to `.dev.vars`, which Git ignores, fill in both tokens and run `npm run dev:worker`.

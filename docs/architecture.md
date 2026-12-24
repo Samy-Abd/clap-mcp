@@ -9,6 +9,7 @@ Clap is a thin adapter between MCP and the Refract API. It has no database. It k
 ```text
 MCP client
   → src/index.js (stdio)  or  src/http.js → http-server.js → http-auth.js
+                          or  src/worker.js → http-auth.js (Cloudflare)
   → src/server.js         one MCP server per connection or HTTP request
   → access-policy.js      profile check, audit
   → request-budgets.js    rate, concurrency, time and size limits
@@ -43,6 +44,8 @@ MCP client
 | `src/tool-response.js` | Error messages by code. |
 | `src/language.js` | Language chosen with `MCP_LANGUAGE`; `t(english, french)` for every text shown to people. |
 | `src/http-server.js`, `src/http-auth.js` | HTTP routes, client tokens, clients file, OAuth. |
+| `src/worker.js` | Cloudflare Worker and its Durable Object: same routes, approvals kept in the object's storage. |
+| `src/auth-failures.js` | Limit on refused authentications, shared by Node and the Worker. |
 | `src/audit-log.js`, `src/shutdown.js` | JSON audit lines, graceful shutdown. |
 
 Each tool has its own file, named after it: `get_library` lives in `src/get-library.js`.

@@ -47,6 +47,12 @@ Ajoutez ensuite le serveur à votre client MCP. Beaucoup de clients utilisent ce
 
 Redémarrez le client et demandez-lui d’afficher votre bibliothèque. Le [guide de démarrage](demarrage.md) explique comment créer la clé, choisir les scopes et vérifier que tout marche. Ne versionnez jamais un fichier qui contient votre jeton.
 
+## Déployer
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Samy-Abd/clap-mcp) [![Run on Google Cloud](https://deploy.cloud.run/button.svg)](https://deploy.cloud.run/?git_repo=https://github.com/Samy-Abd/clap-mcp.git)
+
+Les boutons exigent que ce dépôt soit public. Ils démarrent en `read-only` et demandent vos jetons. Railway n’a pas besoin de bouton : créez un service à partir du dépôt. Lisez [HTTP et déploiement](http-et-deploiement.md) avant la mise en ligne.
+
 ## Choisir ce que Clap peut faire
 
 `MCP_TOOL_PROFILE` vaut **`read-only`** par défaut.

@@ -16,7 +16,7 @@ function stored(action) {
 }
 
 export function createPendingConfirmations(storage) {
-  if (storage) return createFileConfirmations(storage);
+  if (storage) return createStoredConfirmations(storage);
   const pending = new Map();
   return {
     issue(target, snapshot) {
@@ -36,12 +36,43 @@ export function createPendingConfirmations(storage) {
   };
 }
 
+function createSigner(secret, key) {
+  const mac = value => createHmac('sha256', secret).update(value).digest('hex');
+  return { mac, namespace: mac(`refract-mcp-approvals-v1:${key}`) };
+}
+
+function createTransaction(storage, initial, validate) {
+  return storage.state
+    ? createStateTransaction(storage, initial, validate)
+    : createFileTransaction(storage, initial, validate);
+}
+
+// For a synchronous store owned by a single thread, such as the storage of a
+// Durable Object. No lock is needed: fn never yields.
+function createStateTransaction({ state: store, secret, key }, initial, validate) {
+  const { mac, namespace } = createSigner(secret, key);
+  function transact(fn) {
+    let state = initial();
+    const before = stored(() => {
+      const value = store.get(namespace);
+      if (value === undefined) return value;
+      state = JSON.parse(value);
+      if (!validate(state)) throw new Error();
+      return value;
+    });
+    const result = fn(state);
+    const payload = JSON.stringify(state);
+    if (payload !== before) stored(() => store.put(namespace, payload));
+    return result;
+  }
+  return { transact, mac };
+}
+
 // The lock is deliberately fail-closed, including after a crash. An administrator
 // can remove a stranded lock after ensuring no server still uses the directory.
 function createFileTransaction({ dir, secret, key }, initial, validate) {
   if (!isAbsolute(dir) || !secret) throw new Error(t('MCP_APPROVAL_STATE_DIR must be a private absolute path.', 'MCP_APPROVAL_STATE_DIR doit être un chemin absolu privé.'));
-  const mac = value => createHmac('sha256', secret).update(value).digest('hex');
-  const namespace = mac(`refract-mcp-approvals-v1:${key}`);
+  const { mac, namespace } = createSigner(secret, key);
   const file = join(dir, `${namespace}.json`);
   const lock = join(dir, `${namespace}.lock`);
   try {
@@ -90,8 +121,8 @@ function createFileTransaction({ dir, secret, key }, initial, validate) {
   return { transact, mac };
 }
 
-function createFileConfirmations(storage) {
-  const { transact, mac } = createFileTransaction(storage, () => [], entries => Array.isArray(entries) && entries.length <= MAX_PENDING_CONFIRMATIONS);
+function createStoredConfirmations(storage) {
+  const { transact, mac } = createTransaction(storage, () => [], entries => Array.isArray(entries) && entries.length <= MAX_PENDING_CONFIRMATIONS);
   const active = entries => {
     for (let i = entries.length - 1; i >= 0; i--) {
       if (!entries[i] || !Number.isSafeInteger(entries[i].expiresAt) || entries[i].expiresAt <= Date.now()) entries.splice(i, 1);
@@ -133,6 +164,6 @@ export function createReorderConflictStore(storage) {
     const state = initial();
     return { transact: fn => fn(state), identify: id => id };
   }
-  const { transact, mac } = createFileTransaction({ ...storage, key: 'reorder_list_conflicts' }, initial, valid);
+  const { transact, mac } = createTransaction({ ...storage, key: 'reorder_list_conflicts' }, initial, valid);
   return { transact, identify: id => mac(`reorder-list:${id}`) };
 }
