@@ -38,7 +38,7 @@ export async function runLiveCheck({
 } = {}) {
   const token = env.REFRACT_TOKEN;
   if (typeof token !== 'string' || token.trim() === '') {
-    write('REFRACT_TOKEN est absent de l’environnement. Définissez-le avant de lancer ce script (voir docs/essai-reel.md).');
+    write('REFRACT_TOKEN est absent de l’environnement. Définissez-le avant de lancer ce script (voir docs/fr/essai-reel.md).');
     return 1;
   }
 

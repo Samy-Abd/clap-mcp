@@ -1,27 +1,29 @@
-# Politique de sécurité
+# Security policy
 
-## Modèle de menace
+[Version française](docs/fr/politique-de-securite.md)
 
-- **Un seul compte.** Une instance agit avec un seul compte Refract. Il n’y a pas de séparation des données entre ses clients.
-- **Le client MCP est de confiance.** Celui qui détient un jeton MCP peut appeler les outils de son profil et répondre lui-même aux demandes d’approbation. L’approbation évite les erreurs d’un client honnête. Elle n’arrête pas un client malveillant.
-- **Le contenu Refract est une donnée.** Titres, descriptions et notes peuvent contenir un texte qui ressemble à une consigne. Le client et le modèle ne doivent pas l’exécuter. Le serveur borne et cite ce texte dans les formulaires, mais ne peut pas empêcher un modèle de le suivre.
-- **Secrets.** Les jetons viennent de l’environnement. Le serveur les écarte des journaux et des réponses. Ce filtrage ne protège pas contre un accès à la machine, à l’environnement du processus ou à ses dossiers d’état.
-- **Hors périmètre.** Machine hôte compromise, proxy ou TLS mal configuré, client MCP compromis.
+## Threat model
 
-## Réglages conseillés
+- **One account.** An instance acts for a single Refract account. Its clients are not isolated from each other's data.
+- **The MCP client is trusted.** Anyone who holds an MCP token can call the tools in its profile and answer approval forms. Approvals prevent mistakes by an honest client. They do not stop a malicious one.
+- **Refract content is data.** Titles, descriptions and notes can contain text that looks like instructions. The client and the model must not follow it. The server quotes and limits this text in forms, but cannot stop a model from obeying it.
+- **Secrets.** Tokens come from the environment. The server keeps them out of logs and responses. This does not protect against someone with access to the machine, the process environment or the state directories.
+- **Out of scope.** A compromised host, a misconfigured proxy or TLS setup, a compromised MCP client.
 
-- Gardez le profil `read-only` tant que vous n’écrivez pas.
-- Donnez au jeton Refract les seuls scopes nécessaires.
-- Laissez `MCP_CONFIRM_LOG_WATCH` et `MCP_AUDIT_LOG` actifs.
-- Limitez `MCP_EXPORT_DATASETS`.
-- En HTTP : un jeton par client avec `MCP_HTTP_CLIENTS_FILE` ou OAuth, des dates d’expiration, HTTPS obligatoire.
-- Ne versionnez aucun secret. Protégez les dossiers d’état et le fichier de clients.
-- Révoquez tout de suite un jeton exposé.
+## Recommended settings
 
-Détails : [sécurité des accès](docs/securite-des-acces.md).
+- Keep the `read-only` profile until you need to write.
+- Give the Refract token only the scopes it needs.
+- Keep `MCP_CONFIRM_LOG_WATCH` and `MCP_AUDIT_LOG` on.
+- Restrict `MCP_EXPORT_DATASETS`.
+- Over HTTP, use HTTPS, expiry dates and one token per client with `MCP_HTTP_CLIENTS_FILE`, or OAuth.
+- Never commit secrets. Protect state directories and the clients file.
+- Revoke an exposed token immediately.
 
-## Signaler une faille
+Details: [access security](docs/access-security.md).
 
-N’ouvrez pas de ticket public avec les détails. Utilisez le signalement privé de GitHub : onglet **Security** du dépôt, puis **Report a vulnerability**. Le propriétaire du dépôt doit l’activer (**Settings → Code security → Private vulnerability reporting**). Si le bouton est absent, ouvrez un ticket qui demande un canal privé, sans détail technique.
+## Report a vulnerability
 
-N’envoyez jamais de jeton réel.
+Do not open a public issue with details. Use GitHub private reporting: open the repository's **Security** tab, then **Report a vulnerability**. The repository owner must enable it in **Settings → Code security → Private vulnerability reporting**. If the button is missing, open an issue that asks for a private channel, without technical details.
+
+Never send a real token.
