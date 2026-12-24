@@ -2,7 +2,7 @@
 
 [English version](../http-and-deployment.md)
 
-L’image Docker se construit en CI. Son exécution et les déploiements Railway, Cloud Run ou Cloudflare n’ont pas été essayés. Les tests exécutent le Worker dans l’environnement local de Cloudflare.
+L’image Docker se construit en CI. Le déploiement Cloudflare a été essayé sur un vrai compte, avec Meta Muse comme client. L’exécution de l’image Docker et les déploiements Railway et Cloud Run n’ont pas été essayés. Les tests exécutent le Worker dans l’environnement local de Cloudflare.
 
 ## Lancer en local
 
@@ -129,6 +129,25 @@ npm run deploy
 
 Ajoutez `/mcp` à l’URL affichée. Une configuration refusée répond `503` sur toutes les routes, `/health` compris, et la raison figure dans les journaux du Worker.
 
+### Depuis votre propre dépôt
+
+1. Reliez le dépôt GitHub au Worker. Laissez la commande de build vide et gardez `npx wrangler deploy`. Désactivez les previews et Cloudflare Access.
+2. Générez `MCP_HTTP_TOKEN` et gardez-le dans un gestionnaire de mots de passe. Votre client MCP a besoin de la même valeur.
+
+```sh
+node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
+```
+
+3. Après le déploiement, ajoutez `REFRACT_TOKEN` et `MCP_HTTP_TOKEN` dans **Settings → Variables and Secrets**, avec le type **Secret**. Les variables du formulaire de build ne sont pas transmises au serveur.
+4. Dans **Domains**, activez `workers.dev` s’il est désactivé.
+5. Ouvrez `/health`, qui doit répondre `{"status":"ok"}`. Sur une nouvelle adresse, le HTTPS peut échouer pendant quelques minutes.
+
+### Changer de compte Refract
+
+Remplacez `REFRACT_TOKEN` par une clé de l’autre compte, puis déployez. L’URL et `MCP_HTTP_TOKEN` ne changent pas. Un serveur utilise un seul compte Refract à la fois.
+
+### Comportement et limites
+
 **État.** Un seul Durable Object traite tous les appels. Son stockage conserve les approbations en attente et les gardes de conflit de `reorder_list`, qui survivent donc aux redémarrages. Les fenêtres de débit, le quota Refract et la reprise des écritures incertaines restent en mémoire et repartent de zéro quand l’objet redémarre.
 
 **Accès des clients.** `MCP_HTTP_TOKEN` et l’OAuth avec `MCP_OAUTH_*` fonctionnent. `MCP_HTTP_CLIENTS_FILE` et l’OAuth vers Refract (`REFRACT_OAUTH_*`) demandent un disque durable et sont refusés. `MCP_APPROVAL_STATE_DIR`, `PORT`, `MCP_HTTP_HOST` et `MCP_SHUTDOWN_GRACE_MS` n’ont pas d’effet.
@@ -138,3 +157,18 @@ Ajoutez `/mcp` à l’URL affichée. Une configuration refusée répond `503` su
 **Offre gratuite.** `MCP_MAX_UPSTREAM_REQUESTS` vaut `50`, la limite de requêtes sortantes par appel. Un gros export ou une grosse analyse peut renvoyer `MCP_REQUEST_BUDGET_EXCEEDED` ; augmentez la valeur avec une offre payante. L’offre gratuite limite aussi le temps processeur, qui n’a pas été mesuré avec un vrai compte. [Limites de Workers](https://developers.cloudflare.com/workers/platform/limits/)
 
 **Essai local.** Copiez `.dev.vars.example` vers `.dev.vars`, ignoré par Git, remplissez les deux jetons et lancez `npm run dev:worker`.
+
+## Connecter Meta Muse
+
+Le serveur doit être accessible en HTTPS public. Commencez avec le profil `read-only`.
+
+1. Dans une nouvelle conversation Muse, envoyez ce message avec votre propre URL :
+
+```text
+Create a custom connector named Clap. It's a remote MCP server: transport Streamable HTTP, URL https://<your-worker-url>/mcp. It authenticates with a bearer token sent as "Authorization: Bearer <token>". Ask me for the token through your secure prompt. Once connected, list the available tools and don't take any action yet.
+```
+
+2. Saisissez `MCP_HTTP_TOKEN` uniquement dans la fenêtre sécurisée de Muse, sans le mot `Bearer`. Ne le collez jamais dans la conversation.
+3. Vérifiez une lecture : « Avec Clap, montre-moi 5 titres de ma bibliothèque, sans rien modifier. »
+
+Avec `read-write` ou `full`, le serveur ne demande pas d’accord pour certaines écritures, comme une note privée ou un ajout à la liste à voir. Voir les [approbations](outils/commun.md#approbations) et les [profils](securite-des-acces.md#profils).
