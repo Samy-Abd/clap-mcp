@@ -11,6 +11,7 @@ const STATS_URL = "https://getrefract.app/v1/stats";
 const CALENDAR_URL = "https://getrefract.app/v1/calendar";
 const LISTS_URL = "https://getrefract.app/v1/lists";
 const CHANGES_URL = "https://getrefract.app/v1/changes";
+const SEARCH_URL = "https://getrefract.app/v1/search";
 export const CHANGE_CURSOR_FORMAT = /^[A-Za-z0-9_-]{1,200}$/;
 export const PAGE_LIMIT = 200;
 const UP_NEXT_PAGE_LIMIT = 50;
@@ -603,6 +604,26 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch, budge
         throw protocolError("Refract returned an invalid library entry.");
       }
       return item;
+    },
+
+    async searchByExternalId(idType, id, type, { signal } = {}) {
+      if (!['tmdb', 'imdb', 'tvdb'].includes(idType)) throw new TypeError('A supported Refract external id type is required.');
+      if (typeof id !== 'string' || !/^[A-Za-z0-9-]{1,36}$/.test(id)) throw new TypeError('A valid external id is required.');
+      if (type !== 'movie' && type !== 'show') throw new TypeError('External search type must be movie or show.');
+      if (idType === 'tvdb' && type !== 'show') throw new TypeError('TheTVDB ids are supported for shows only.');
+      if ((idType === 'tmdb' || idType === 'tvdb') && !/^\d+$/.test(id)) throw new TypeError('TMDB and TheTVDB ids must be numeric.');
+      if (idType === 'imdb' && !/^tt\d+$/.test(id)) throw new TypeError('IMDb ids must start with tt and contain digits.');
+      const url = new URL(`${SEARCH_URL}/${encodeURIComponent(idType)}/${encodeURIComponent(id)}`);
+      url.searchParams.set('type', type);
+      const body = await fetchJson(url.href, signal, 'external search');
+      if (!body || typeof body !== 'object' || Array.isArray(body) || !Array.isArray(body.data) || body.data.length > 1
+          || JSON.stringify(body).includes(tokenInJson)) {
+        throw protocolError('Refract returned an invalid external search response.');
+      }
+      if (body.data.some((item) => (item?.type === 'movie' || item?.type === 'show') && item.type !== type)) {
+        throw protocolError('Refract returned a title of the wrong media type.');
+      }
+      return body.data;
     },
 
     async removeMovieWatch(playId, { signal } = {}) {

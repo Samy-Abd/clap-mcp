@@ -1181,6 +1181,32 @@ globalThis.fetch = async (input, options) => {
   assert.equal(url.origin, "https://getrefract.app");
   assert.equal(options.redirect, "error");
   assert.ok(headers.get("authorization") === `Bearer ${token}`);
+  if (scenario === 'external-search' || scenario === 'external-search-empty' || scenario === 'external-search-error' || scenario === 'external-search-mismatch') {
+    assert.equal(options.method, 'GET');
+    assert.equal(options.body, undefined);
+    const type = url.searchParams.get('type');
+    assert.ok(['movie', 'show'].includes(type));
+    assert.deepEqual([...url.searchParams], [['type', type]]);
+    const expected = {
+      '/v1/search/tmdb/123': ['movie', 'tmdb'],
+      '/v1/search/tmdb/789': ['show', 'tmdb'],
+      '/v1/search/imdb/tt1234567': ['movie', 'imdb'],
+      '/v1/search/imdb/tt7654321': ['show', 'imdb'],
+      '/v1/search/tvdb/456': ['show', 'tvdb'],
+    }[url.pathname];
+    assert.ok(expected);
+    assert.equal(type, expected[0]);
+    if (scenario === 'external-search-empty') return Response.json({ data: [] });
+    if (scenario === 'external-search-error') return problem(403, 'INSUFFICIENT_SCOPE', 'external/request-403');
+    if (scenario === 'external-search-mismatch') return Response.json({ data: [{
+      type: 'show', is_anime: false, ids: { refract: 'r_wrong', tmdb: 123, imdb: null, tvdb: null },
+      title: 'Wrong type', original_title: null, year: 2020,
+    }] });
+    return Response.json({ data: [{
+      type, is_anime: type === 'show', ids: { refract: `r_${expected[1]}`, tmdb: 123, imdb: 'tt1234567', tvdb: 456 },
+      title: 'Resolved title', original_title: null, year: 2020,
+    }] });
+  }
   if (scenario === "read-pages") {
     const cursor = url.searchParams.get("cursor");
     const limit = url.searchParams.get("limit");

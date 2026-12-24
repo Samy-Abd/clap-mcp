@@ -295,7 +295,11 @@ Les tests stdio et HTTP vérifient les ajouts, les retraits confirmés et les er
 
 ## Outil `search_library`
 
-Le seul paramètre est `query`, requis et sans valeur par défaut. Fournissez tout ou partie du titre sous forme de chaîne non vide, de 512 caractères au maximum après retrait des espaces aux extrémités. L’outil compare cette sous-chaîne aux titres localisé et original en ignorant la casse et les accents latins. Il parcourt la bibliothèque personnelle avec `GET /v1/library` et le scope `library:read`, en suivant les curseurs avec une limite de 200 entrées par page. Si plus de 200 œuvres correspondent, le résultat contient les 200 premières et `truncated: true`. [Contrat OpenAPI Refract](https://getrefract.app/v1/openapi.json)
+L’outil propose deux formes strictes et exclusives. La forme titre accepte uniquement `query`, requis, chaîne non vide hors espaces et de 512 caractères au maximum. Le texte fourni est conservé dans les arguments; la comparaison normalise casse, accents latins et espaces de bord. L’outil parcourt la bibliothèque personnelle avec `GET /v1/library` et le scope `library:read`, en suivant les curseurs avec une limite de 200 entrées par page. Si plus de 200 œuvres correspondent, le résultat contient les 200 premières et `truncated: true`. [Contrat OpenAPI Refract](https://getrefract.app/v1/openapi.json)
+
+La forme identifiant exige ensemble `id_type`, `id` et `type`, sans `query` ni champ supplémentaire. `id_type` vaut `tmdb`, `imdb` ou `tvdb`; `id` est une chaîne conforme au format Refract (TMDB et TheTVDB numériques, IMDb `tt` suivi de chiffres); `type` vaut `movie` ou `show`. TMDB et IMDb sont acceptés pour les films et séries/animes; TheTVDB est accepté pour les séries/animes seulement. Cette forme appelle `GET /v1/search/{id_type}/{id}?type=…`, renvoie au plus un objet du type demandé avec `ids.refract`, et ignore les types futurs inconnus. Un objet connu du mauvais type est une erreur `INVALID_RESPONSE`. Utilisez ensuite `ids.refract` avec `set_watchlist` ou `set_status`. Elle ne modifie pas votre bibliothèque et n’ajoute pas automatiquement le titre à celle-ci. [Recherche par identifiant Refract](https://getrefract.app/developers/search.html)
+
+La recherche par identifiant peut toutefois ajouter une œuvre absente au catalogue partagé de Refract, comme le précise l’API. L’outil annonce donc `readOnlyHint: false`. Le profil MCP `read-only` conserve l’accès à l’outil et à la recherche personnelle par titre; il autorise aussi ce lookup catalogue, car la politique classe l’outil dans les lectures personnelles. Les profils d’accès MCP ne remplacent pas les scopes Refract.
 
 Appelez `search_library` depuis votre client MCP avec les arguments `{"query":"Severance"}`. Le message JSON-RPC suivant illustre l’appel après `initialize` pour un client dont la version du protocole prévoit cet échange. En HTTP, laissez le client ajouter les en-têtes et les métadonnées requis par sa version du protocole.
 
@@ -313,9 +317,22 @@ Appelez `search_library` depuis votre client MCP avec les arguments `{"query":"S
 
 Le résultat contient `structuredContent.data` et une copie JSON dans le contenu texte MCP. Chaque correspondance fournit les champs disponibles parmi `ids.refract`, `ids.tmdb`, `ids.imdb`, `ids.tvdb`, `type`, `is_anime`, `title`, `original_title`, `year` et `status`. `type` vaut `movie` ou `show`. Un anime est signalé par `is_anime: true`.
 
-Si aucun titre ne correspond, `data` est vide et `message` invite à fournir un identifiant Refract ou externe. Pour les films, Refract accepte un identifiant TMDB ou IMDb. Pour les séries, il accepte aussi TheTVDB. La résolution d’un identifiant externe passe séparément par `GET /v1/search/{id_type}/{id}`. [Recherche par identifiant Refract](https://getrefract.app/developers/search)
+Si aucun titre ne correspond, `data` est vide et `message` indique d’appeler la forme externe avec `id_type`, `id` et `type`. Si vous connaissez déjà l’identifiant Refract, transmettez-le à `set_watchlist` ou `set_status`.
 
 Les erreurs d’appel sont signalées par `isError`. Un jeton Refract invalide peut produire `INVALID_TOKEN` (`401`) et un scope manquant `INSUFFICIENT_SCOPE` (`403`). En cas de `429 RATE_LIMITED`, le serveur réessaie une fois par page si `Retry-After` indique au plus 60 secondes. Les erreurs de lecture renvoient un `code` et, quand disponibles, `request_id` et `retry_after_seconds`. `NETWORK_ERROR`, `REQUEST_CANCELLED` et `INVALID_RESPONSE` signalent respectivement un problème de connexion à Refract, une annulation et une page ou une pagination invalide. [Limites de l’API Refract](https://getrefract.app/developers/rate-limits)
+
+Exemple d’appel par identifiant de série :
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "method": "tools/call",
+  "params": { "name": "search_library", "arguments": { "id_type": "tvdb", "id": "456", "type": "show" } }
+}
+```
+
+La résolution renvoie `{ data: [...] }`; une absence de correspondance donne `data: []` et un message explicatif. Les erreurs Refract conservent leur code et, si fourni, `request_id`. `400 INVALID_REQUEST` signale un identifiant ou type refusé, `401 INVALID_TOKEN` un jeton invalide, `403 INSUFFICIENT_SCOPE` le scope `library:read` manquant et `429 RATE_LIMITED` le quota. Une réponse de succès hors contrat donne `INVALID_RESPONSE`.
 
 ## Outil `get_library`
 
