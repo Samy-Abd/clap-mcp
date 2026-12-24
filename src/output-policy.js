@@ -1,3 +1,4 @@
+import * as z from 'zod/v4';
 import { auditMetadata } from './audit-metadata.js';
 import { outputSchemas } from './output-schemas.js';
 import { refractErrorResponse, projectError } from './tool-response.js';
@@ -20,8 +21,13 @@ export function createOutputPolicy(secrets = []) {
     const serialized = JSON.stringify(value);
     return credentials.some(secret => serialized?.includes(JSON.stringify(secret).slice(1, -1)));
   };
+  const discoverySchemas = Object.fromEntries(Object.entries(outputSchemas).map(([name, schema]) => {
+    const original = schema['~standard'];
+    const compact = z.toJSONSchema(schema, { target: 'draft-2020-12', io: 'output', reused: 'ref' });
+    return [name, { '~standard': { ...original, jsonSchema: { ...original.jsonSchema, output: () => compact } } }];
+  }));
   return Object.freeze({
-    schema: name => outputSchemas[name],
+    schema: name => discoverySchemas[name],
     project(name, result) {
       try {
         // The SDK drives approvals after this callback. Their requestState and

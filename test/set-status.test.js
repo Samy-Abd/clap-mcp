@@ -41,7 +41,7 @@ test("set_status publishes a strict input schema and rejects invalid arguments b
     assert.match(tool.description, /library:write/);
     assert.match(tool.description, /completed.*premier visionnage/);
     assert.deepEqual(tool.annotations, {
-      readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true,
+      readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true,
     });
 
     const { properties, required, additionalProperties } = tool.inputSchema;

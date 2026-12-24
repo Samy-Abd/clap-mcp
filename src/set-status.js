@@ -21,7 +21,7 @@ export function createSetStatusRegistration(client, approvalStorage) {
     {
       description: 'Ajoute une œuvre à la bibliothèque Refract ou modifie son statut (scope library:write). Le statut planned place l’œuvre dans la liste à voir. Le statut completed peut enregistrer le premier visionnage d’un film. Un formulaire MCP exige un accord explicite pour un film ou une œuvre dont le type est inconnu.',
       inputSchema,
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     },
     async ({ id, status }, { mcpReq }) => {
       const { signal } = mcpReq;

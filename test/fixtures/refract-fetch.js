@@ -1176,6 +1176,11 @@ function updateList(url, options, headers) {
 }
 
 globalThis.fetch = async (input, options) => {
+  if (scenario?.startsWith('unavailable-')) {
+    calls++;
+    if (scenario === 'unavailable-retry' && calls === 2) return Response.json({ cursor: 'head' });
+    return problem(503, 'UNAVAILABLE', `unavailable/${calls}`, { 'Retry-After': '0' });
+  }
   if (scenario?.startsWith('status-approval-')) return statusApprovalFetch(input, options, scenario, token);
   if (scenario?.startsWith('delete-list-')) return deleteListFetch(input, options, scenario, token);
   if (scenario?.startsWith('reorder-list-')) return reorderListFetch(input, options, scenario, token);

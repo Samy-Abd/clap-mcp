@@ -12,7 +12,7 @@ test('reorder_list exposes a strict schema and rejects invalid sets before API a
   assert.equal(tool.inputSchema.additionalProperties, false);
   assert.deepEqual(tool.inputSchema.required, ['id', 'ids']);
   assert.match(tool.description, /lists:write/);
-  assert.equal(tool.annotations.destructiveHint, false);
+  assert.equal(tool.annotations.destructiveHint, true);
   for (const fields of [{ id: '' }, { id: 'a'.repeat(65) }, { id: '../x' }, { ids: [] }, { ids: Array.from({ length: 20001 }, (_, i) => `m_${i}`) }, { ids: ['m', 'm'] }, { ids: [''] }, { ids: ['a'.repeat(65)] }, { ids: ['../x'] }, { ids: [1] }, { ids: null }, { extra: true }, { confirm: true }]) {
     const result = await call(client, { id: 'list_weekend', ids: ['s_z', 'm_a'], ...fields });
     assert.equal(result.isError, true);

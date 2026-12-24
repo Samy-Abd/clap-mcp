@@ -30,7 +30,7 @@ test("set_rating publishes its strict input schema and rejects invalid arguments
     assert.ok(tool);
     assert.match(tool.description, /ratings:write/);
     assert.deepEqual(tool.annotations, {
-      readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true,
+      readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true,
     });
     const { properties, required, additionalProperties } = tool.inputSchema;
     assert.deepEqual(Object.keys(properties).sort(), ["id", "number", "season", "target", "value", "visibility"]);

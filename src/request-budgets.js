@@ -76,6 +76,8 @@ export function createRequestBudgets(env = process.env) {
         signal: controller.signal,
         onFinalize(fn) { finalizers.push(fn); },
         check,
+        remainingMs: () => Math.max(0, deadline - performance.now()),
+        canRequest: () => requests < limits.MCP_MAX_UPSTREAM_REQUESTS,
         beforeRequest() {
           check();
           if (++requests > limits.MCP_MAX_UPSTREAM_REQUESTS) throw stop('MCP_REQUEST_BUDGET_EXCEEDED');

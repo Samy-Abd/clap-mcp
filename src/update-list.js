@@ -43,7 +43,7 @@ export function createUpdateListRegistration(client, approvalStorage) {
     {
       description: 'Modifie les champs fournis d’une liste Refract (scope lists:write). Le nom doit rester unique parmi vos listes. Le partage public ou followers et l’effacement de description par null exigent une approbation par formulaire MCP.',
       inputSchema,
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     },
     async ({ id, name, description, visibility }, { mcpReq }) => {
       const metadata = { id, name, description, visibility };

@@ -62,7 +62,7 @@ export function createSetRatingRegistration(client, approvalStorage) {
     {
       description: `Attribue ou modifie une note de film, série, anime ou épisode dans Refract (scope ratings:write). Aucun visionnage préalable requis. ${visibilityDescription}`,
       inputSchema,
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     },
     async ({ id, target, value, visibility, season, number }, { mcpReq }) => {
       const rating = { target, value, visibility, season, number };

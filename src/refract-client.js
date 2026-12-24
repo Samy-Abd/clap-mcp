@@ -16,6 +16,7 @@ export const CHANGE_CURSOR_FORMAT = /^[A-Za-z0-9_-]{1,200}$/;
 export const PAGE_LIMIT = 200;
 const UP_NEXT_PAGE_LIMIT = 50;
 const MAX_RETRY_WAIT_SECONDS = 60;
+const UNAVAILABLE_RETRY_DELAY_MS = 200;
 export const CURSOR_FORMAT = /^[A-Za-z0-9_-]{1,512}$/;
 export const REFRACT_ID_FORMAT = /^[A-Za-z0-9_-]{1,64}$/;
 export const LIBRARY_STATUSES = Object.freeze(["in_progress", "up_to_date", "completed", "planned", "on_hold", "dropped"]);
@@ -212,7 +213,7 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch, budge
     }
   }
 
-  async function fetchJson(url, signal, resource, { method = "GET", payload, idempotencyKey, successStatuses, conflictDetails = [], beforeRetry, onDispatch } = {}) {
+  async function fetchJson(url, signal, resource, { method = "GET", payload, idempotencyKey, successStatuses, conflictDetails = [], beforeRetry, onDispatch, retryUnavailable = true } = {}) {
     const budget = budgets?.current();
     signal = budget?.signal ?? signal;
     const headers = {
@@ -276,6 +277,26 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch, budge
           throw cancellationError(resource, signal);
         }
         if (!beforeRetry || await beforeRetry()) continue;
+      }
+
+      // External ID resolution can create catalog entries despite using GET.
+      // Retry only ordinary reads, once, and only when the wait fits the budget.
+      if (method === "GET" && retryUnavailable && status === 503 && attempt === 0) {
+        const retryDate = retryAfter !== null && retryAfterSeconds === undefined && retryAfter !== token
+          && /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT$/.test(retryAfter)
+          ? Date.parse(retryAfter) : NaN;
+        const waitMs = retryAfter === null ? UNAVAILABLE_RETRY_DELAY_MS
+          : retryAfterSeconds !== undefined ? retryAfterSeconds * 1000
+            : Number.isFinite(retryDate) ? Math.max(0, retryDate - Date.now()) : undefined;
+        if (waitMs !== undefined && waitMs <= MAX_RETRY_WAIT_SECONDS * 1000
+            && (!budget || (budget.canRequest() && waitMs < budget.remainingMs()))) {
+          try {
+            await delay(waitMs, undefined, { signal });
+          } catch {
+            throw cancellationError(resource, signal);
+          }
+          continue;
+        }
       }
 
       const problemCode = safeProblemField(body?.code, token, idempotencyKey);
@@ -622,7 +643,7 @@ export function createRefractClient({ token, fetchImpl = globalThis.fetch, budge
       if (idType === 'imdb' && !/^tt\d+$/.test(id)) throw new TypeError('IMDb ids must start with tt and contain digits.');
       const url = new URL(`${SEARCH_URL}/${encodeURIComponent(idType)}/${encodeURIComponent(id)}`);
       url.searchParams.set('type', type);
-      const body = await fetchJson(url.href, signal, 'external search');
+      const body = await fetchJson(url.href, signal, 'external search', { retryUnavailable: false });
       if (!body || typeof body !== 'object' || Array.isArray(body) || !Array.isArray(body.data) || body.data.length > 1
           || JSON.stringify(body).includes(tokenInJson)) {
         throw protocolError('Refract returned an invalid external search response.');

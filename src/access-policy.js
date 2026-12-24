@@ -13,6 +13,21 @@ const toolKinds = Object.freeze({
   remove_from_library: 'remove', remove_watch: 'remove', remove_rating: 'remove', delete_list: 'remove',
   export_data: 'export',
 });
+const titles = Object.freeze({
+  search_library: 'Rechercher dans la bibliothèque', get_library: 'Consulter la bibliothèque',
+  get_library_entry: 'Consulter une œuvre', get_history: 'Consulter les visionnages',
+  get_ratings: 'Consulter les notes', get_up_next: 'Voir les prochains épisodes',
+  get_watchlist: 'Consulter la liste à voir', log_watch: 'Enregistrer un visionnage',
+  set_rating: 'Définir une note', set_status: 'Modifier le statut',
+  set_watchlist: 'Modifier la liste à voir', remove_from_library: 'Retirer de la bibliothèque',
+  remove_watch: 'Supprimer un visionnage', remove_rating: 'Supprimer une note',
+  get_stats: 'Consulter les statistiques', get_analytics: 'Analyser les visionnages',
+  get_calendar: 'Consulter le calendrier', get_lists: 'Consulter les listes',
+  create_list: 'Créer une liste', update_list: 'Modifier une liste',
+  reorder_list: 'Réordonner une liste', delete_list: 'Supprimer une liste',
+  get_list_items: 'Consulter les éléments d’une liste', modify_list_items: 'Modifier les éléments d’une liste',
+  get_changes: 'Synchroniser les changements', export_data: 'Exporter les données',
+});
 const datasets = Object.freeze(['library', 'watchlist', 'history', 'ratings', 'lists', 'list_items']);
 
 function denied() {
@@ -68,7 +83,7 @@ export function createPolicyRegistrar(server, policy, budgets, outputs, audit = 
     registerTool(name, config, handler) {
       if (!Object.hasOwn(toolKinds, name)) throw new Error('Outil MCP sans politique d’accès explicite.');
       const schema = outputs.schema(name);
-      const registration = server.registerTool(name, { ...config, ...(schema ? { outputSchema: schema } : {}) }, async (args, context) => {
+      const registration = server.registerTool(name, { ...config, title: titles[name], ...(schema ? { outputSchema: schema } : {}) }, async (args, context) => {
         const started = performance.now();
         if (!policy.isAllowed(name, args)) {
           const result = denied();

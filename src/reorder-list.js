@@ -59,7 +59,7 @@ export function createReorderListRegistration(client, approvalStorage) {
   return (server, context) => server.registerTool('reorder_list', {
     description: 'Réordonne une liste personnalisée (lists:write). Fournir tous les titres de get_list_items après pagination complète. Une liste partagée ou de visibilité indéterminée exige un formulaire MCP. Les titres non exposés gardent leur ordre relatif après les autres.',
     inputSchema,
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
   }, async ({ id, ids }, { mcpReq }) => {
     const { signal } = mcpReq;
     try {

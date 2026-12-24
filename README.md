@@ -969,3 +969,9 @@ Les tests automatisés utilisent des réponses Refract simulées. Ils exercent l
 `get_changes` est couvert par six tests stdio et trois tests Streamable HTTP avec des réponses Refract simulées. La lecture du flux réel, les données accessibles selon les scopes et la reprise avec un curseur réel restent à vérifier avec un compte authentifié.
 
 Le profil `read-only` autorise `search_library` avec `query`, mais refuse le mode `id_type` : la résolution externe peut créer une entrée dans le catalogue Refract. Les profils `full` et `read-write` autorisent les deux modes ; le scope reste `library:read`.
+
+## Découverte MCP et reprise des lectures
+
+Les 26 outils exposent un titre et un schéma de sortie JSON Schema avec des références locales. Les annotations `destructiveHint` signalent notamment les modifications susceptibles de remplacer des données ; elles ne remplacent pas les confirmations décrites pour chaque outil. Les instructions MCP rappellent les identifiants, les approbations et la pagination.
+
+Sur `503`, une lecture GET ordinaire est rejouée une seule fois après `Retry-After` (secondes ou date HTTP), dans la limite de 60 secondes et des budgets de temps et de requêtes. Sans en-tête, le délai est de 200 ms ; un en-tête invalide ou un délai incompatible empêche la reprise. La résolution d’identifiant externe peut créer une entrée de catalogue et n’est donc pas rejouée sur `503`, pas plus que les écritures. En l’absence de reprise, le code et le `request_id` reçus sont conservés. Le traitement de `429` reste distinct. [Erreurs Refract](https://getrefract.app/developers/errors)
