@@ -117,7 +117,7 @@ REFRACT_OAUTH_CLIENT_SECRET=<optional>
 REFRACT_OAUTH_STATE_DIR=<absolute-persistent-path>
 ```
 
-The client secret is sent in the request body (`client_secret_post`). This choice still has to be confirmed with Refract.
+The Refract token endpoint supports `client_secret_post`. When a client secret is configured, Clap sends `client_id` and `client_secret` in the `application/x-www-form-urlencoded` request body.
 
 The refresh token can change at every renewal. The server saves the new one in `refract-oauth.json`, encrypted with AES-256-GCM with a key derived from the **initial** token and the client ID. So keep the same value of `REFRACT_OAUTH_REFRESH_TOKEN` after the first start.
 
