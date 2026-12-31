@@ -2,7 +2,7 @@ import { auditMetadata } from './audit-metadata.js';
 import { t } from './language.js';
 import { RefractError } from './refract-client.js';
 
-const allowedDetails = ['stale_item_set', 'duplicate_list_name', 'ITEM_ALREADY_IN_LIST', 'remove_rewatches_first', 'unlisted_rewatches', 'not_watched', 'remove_in_app'];
+const allowedDetails = ['stale_item_set', 'duplicate_list_name', 'ITEM_ALREADY_IN_LIST', 'remove_rewatches_first', 'unlisted_rewatches'];
 
 const VERIFY_FIRST = t('Uncertain result: check the state in Refract before trying again. ', 'Résultat incertain : vérifiez l’état dans Refract avant de relancer. ');
 const REDUCE = t('Use limit and cursor, or filters or a shorter period.', 'Utilisez limit et cursor, ou des filtres ou une période plus courte.');

@@ -98,31 +98,6 @@ const rewatchSchema = z.object({
   scope: z.enum(rewatchScopes), season: nullableInteger,
   episode: episodeRefSchema.nullable().optional(), watched_at: calendarFactSchema.nullable().optional(),
 });
-export const favoriteSchema = workSchema.extend({ favorited_at: z.iso.datetime() });
-const episodeCoordinates = z.object({ season: z.int().min(0).max(10000), number: z.int().min(1).max(100000) });
-const movieRef = workSchema.extend({ type: z.literal('movie') });
-const showRef = workSchema.extend({ type: z.literal('show') });
-const positionFields = {
-  progress_percent: z.number().min(0).max(100), position_seconds: z.int().nullable(), duration_seconds: z.int().nullable(),
-  state: z.string().min(1), source: z.string().min(1), updated_at: z.iso.datetime(),
-};
-export const resumePositionSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal('movie'), movie: movieRef, show: z.null(), episode: z.null(), ...positionFields }),
-  z.object({ type: z.literal('episode'), movie: z.null(), show: showRef, episode: episodeCoordinates, ...positionFields }),
-]);
-export const previewRewatchSchema = rewatchSchema.extend({
-  id: refractIdSchema, season: episodeCoordinates.shape.season.nullable(),
-  episode: episodeCoordinates.nullable(), watched_at: calendarFactSchema.nullable(),
-}).refine(row => row.scope === 'episode' ? row.episode !== null && row.season === row.episode.season
-  : row.episode === null && (row.scope === 'season' ? row.season !== null : row.season === null));
-export const episodeRewatchResultSchema = z.discriminatedUnion("result", [
-  z.object({ result: z.literal('rewatched'), rewatch: previewRewatchSchema, revisit_ticked: z.boolean() }),
-  z.object({ result: z.literal('duplicate'), rewatch: z.null(), revisit_ticked: z.boolean() }),
-]);
-const searchEpisodeSchema = z.object({ type: z.literal('episode'), show: showRef, episode: episodeCoordinates });
-const clearedPosition = z.object({ cleared: z.literal(true), id: refractIdSchema,
-  type: z.enum(['movie', 'episode']), season: episodeCoordinates.shape.season.optional(), number: episodeCoordinates.shape.number.optional() });
-
 const changeBase = { action: z.enum(actions), changed_at: z.string() };
 const change = (type, keys, item) => z.object({
   type: z.literal(type), ...changeBase, ...keys, item: item.nullable(),
@@ -152,16 +127,6 @@ const pagedOrComplete = (item) => z.object({ data: z.array(item), next_cursor: z
 // Success schemas only: the MCP SDK explicitly exempts isError and
 // InputRequiredResult from outputSchema validation in both protocol eras.
 export const outputSchemas = {
-  get_favorites: page(favoriteSchema),
-  add_favorite: z.object({ data: favoriteSchema }),
-  remove_favorite: z.object({ data: z.object({ id: refractIdSchema, favorited: z.literal(false) }) }),
-  get_resume_positions: page(resumePositionSchema),
-  set_resume_position: z.object({ data: z.union([resumePositionSchema, clearedPosition]) }),
-  clear_resume_position: z.object({ data: clearedPosition }),
-  get_rewatches: page(previewRewatchSchema),
-  log_episode_rewatch: z.object({ data: episodeRewatchResultSchema }),
-  remove_episode_rewatch: z.object({ data: z.object({ id: refractIdSchema, removed: z.literal(true) }) }),
-  resolve_episode: z.object({ data: z.array(searchEpisodeSchema).max(1) }),
   search_library: z.object({
     data: z.array(searchMatchSchema).max(200), message: z.string().optional(),
     truncated: z.literal(true).optional(),

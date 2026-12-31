@@ -11,10 +11,6 @@ const WATCHLIST_URL = "https://getrefract.app/v1/watchlist";
 const STATS_URL = "https://getrefract.app/v1/stats";
 const CALENDAR_URL = "https://getrefract.app/v1/calendar";
 const LISTS_URL = "https://getrefract.app/v1/lists";
-const FAVORITES_URL = "https://getrefract.app/v1/favorites";
-const PROGRESS_URL = "https://getrefract.app/v1/progress";
-const REWATCHES_URL = HISTORY_URL + "/rewatches";
-const PREVIEW_COLLECTIONS = Object.freeze({ favorites: FAVORITES_URL, progress: PROGRESS_URL, rewatches: REWATCHES_URL });
 const CHANGES_URL = "https://getrefract.app/v1/changes";
 const SEARCH_URL = "https://getrefract.app/v1/search";
 export const CHANGE_CURSOR_FORMAT = /^[A-Za-z0-9_-]{1,200}$/;
@@ -27,10 +23,6 @@ export const REFRACT_ID_FORMAT = /^[A-Za-z0-9_-]{1,64}$/;
 export const LIBRARY_STATUSES = Object.freeze(["in_progress", "up_to_date", "completed", "planned", "on_hold", "dropped"]);
 export const IDEMPOTENCY_KEY_FORMAT = /^[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}$/;
 const PROBLEM_CODE_FORMAT = /^[A-Z][A-Z0-9_]{0,127}$/;
-
-export function clearsResumePosition(position, duration) {
-  return position >= duration * 0.9;
-}
 
 export class RefractError extends Error {
   constructor(message, { status, code, requestId, retryAfterSeconds, detail, uncertain, auditField } = {}) {
@@ -456,108 +448,7 @@ export function createRefractClient({ token, credentials, fetchImpl = globalThis
     yield* cursorPages(url, signal, "ratings", { rejectToken });
   }
 
-  async function previewMutation(url, signal, { validate, ...options }) {
-    let dispatched = false;
-    let completed = false;
-    budgets?.current()?.onFinalize((success, error) => {
-      if (!success && dispatched && error instanceof RefractError) error.uncertain = true;
-      return !success && completed && dispatched;
-    });
-    try {
-      const body = await fetchJson(url, signal, "media preview", {
-        ...options,
-        onDispatch: () => { dispatched = true; },
-        onRefused: () => { dispatched = false; },
-      });
-      if (validate && !validate(body)) throw protocolError("Refract returned an invalid media preview result.");
-      completed = true;
-      return body;
-    } catch (error) {
-      if (error instanceof RefractError) {
-        if (error.status < 500) dispatched = false;
-        if (dispatched) error.uncertain = true;
-      }
-      throw error;
-    }
-  }
-
-  function previewCollection(name) {
-    if (!Object.hasOwn(PREVIEW_COLLECTIONS, name)) throw new TypeError("Invalid media preview collection.");
-    return PREVIEW_COLLECTIONS[name];
-  }
-
   return {
-    async previewPage(collection, { type, limit = 50, cursor, signal } = {}) {
-      if (type !== undefined && (collection !== "favorites" || (type !== "movie" && type !== "show"))) {
-        throw new TypeError("Invalid media preview filter.");
-      }
-      return singlePage(previewCollection(collection), collection, { limit, cursor, signal, filters: { type } });
-    },
-
-    async *previewPages(collection, { signal } = {}) {
-      const url = new URL(previewCollection(collection));
-      url.searchParams.set("limit", String(PAGE_LIMIT));
-      yield* cursorPages(url, signal, collection, { rejectToken: true });
-    },
-
-    async changeFavorite(id, add, { signal, beforeRetry, validate }) {
-      validateWorkId(id);
-      return previewMutation(FAVORITES_URL + "/" + id, signal, {
-        method: add ? "PUT" : "DELETE", successStatuses: add ? [200, 201] : [204], beforeRetry, validate,
-      });
-    },
-
-    async changeResumePosition({ type, id, season, number }, payload, { signal, beforeRetry, validate }) {
-      validateWorkId(id);
-      let path = "/movies/" + id;
-      if (type === "episode") {
-        validateEpisodeCoordinates(season, number);
-        path = "/episodes/" + id + "/" + season + "/" + number;
-      } else if (type !== "movie") {
-        throw new TypeError("A movie or episode is required.");
-      }
-      return previewMutation(PROGRESS_URL + path, signal, {
-        method: payload === undefined ? "DELETE" : "PUT", payload,
-        successStatuses: payload === undefined ? [204] : [200, 204], beforeRetry, validate,
-      });
-    },
-
-    async logEpisodeRewatch(payload, { idempotencyKey, signal, beforeRetry, validate }) {
-      validateWorkId(payload.show_id);
-      validateEpisodeCoordinates(payload.season, payload.number);
-      if (typeof idempotencyKey !== "string" || !IDEMPOTENCY_KEY_FORMAT.test(idempotencyKey)) {
-        throw new TypeError("A valid UUID idempotency key is required.");
-      }
-      return idempotentPost(REWATCHES_URL, signal, "rewatches", {
-        payload, idempotencyKey, beforeRetry, validate, successStatuses: [200, 201], conflictDetails: ["not_watched"],
-      });
-    },
-
-    async removeEpisodeRewatch(id, { signal, beforeRetry }) {
-      validateWorkId(id);
-      await previewMutation(REWATCHES_URL + "/" + id, signal, {
-        method: "DELETE", successStatuses: [204], beforeRetry, conflictDetails: ["remove_in_app"],
-      });
-    },
-
-    async resolveEpisode({ id_type, id, season, number, numbering }, { signal } = {}) {
-      if (typeof id !== "string" || id.length > 36 || !(id_type === "imdb" ? /^tt\d+$/.test(id)
-        : (id_type === "tmdb" || id_type === "tvdb") && /^\d+$/.test(id))) {
-        throw new TypeError("Invalid external episode identifier.");
-      }
-      const url = new URL(SEARCH_URL + "/" + id_type + "/" + id);
-      url.searchParams.set("type", "episode");
-      for (const [key, value] of Object.entries({ season, number, numbering })) {
-        if (value !== undefined) url.searchParams.set(key, String(value));
-      }
-      const body = await fetchJson(url.href, signal, "external search", { retryUnavailable: false });
-      if (!Array.isArray(body?.data) || body.data.length > 1 || containsSecret(JSON.stringify(body))
-        || body.data.some(item => item?.type !== "episode")) {
-        throw protocolError("Refract returned an invalid episode search response.");
-      }
-      return body.data;
-    },
-
     async changes({ cursor, limit, signal } = {}) {
       if (cursor !== undefined && (typeof cursor !== "string" || !CHANGE_CURSOR_FORMAT.test(cursor))) {
         throw new TypeError("A valid changes cursor is required.");
