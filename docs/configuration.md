@@ -107,6 +107,8 @@ Details: [OAuth to Refract](access-security.md#oauth-to-refract).
 | Variable | Default | Values |
 | --- | --- | --- |
 | `MCP_TOOL_PROFILE` | `read-only` | `read-only`, `read-write` or `full`. See [profiles](access-security.md#profiles). |
+| `MCP_EXPERIMENTAL_MEDIA` | off | Set to `true` to enable [experimental media reads](tools/media-preview.md). |
+| `MCP_EXPERIMENTAL_MEDIA_WRITES` | off | Set to `true` in addition to preview reads. A write profile and explicit approval are required. |
 | `MCP_EXPORT_DATASETS` | all with `full`, none otherwise | Comma-separated list: `library`, `watchlist`, `history`, `ratings`, `lists`, `list_items`. Empty: export disabled. |
 | `MCP_CONFIRM_LOG_WATCH` | `true` | `true` or `false`. `false` removes the approval of `log_watch` only. |
 | `MCP_AUDIT_LOG` | `true` | `true` or `false`. See [audit log](access-security.md#audit-log). |

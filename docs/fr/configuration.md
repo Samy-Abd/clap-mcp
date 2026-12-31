@@ -107,6 +107,8 @@ Détails : [OAuth vers Refract](securite-des-acces.md#oauth-vers-refract).
 | Variable | Défaut | Valeurs |
 | --- | --- | --- |
 | `MCP_TOOL_PROFILE` | `read-only` | `read-only`, `read-write` ou `full`. Voir les [profils](securite-des-acces.md#profils). |
+| `MCP_EXPERIMENTAL_MEDIA` | désactivé | Définir à `true` pour activer les [lectures expérimentales de médias](outils/preversion-media.md). |
+| `MCP_EXPERIMENTAL_MEDIA_WRITES` | désactivé | Définir à `true` en plus des lectures expérimentales. Profil d’écriture et approbation explicite requis. |
 | `MCP_EXPORT_DATASETS` | tous avec `full`, aucun sinon | Liste séparée par des virgules : `library`, `watchlist`, `history`, `ratings`, `lists`, `list_items`. Vide : export désactivé. |
 | `MCP_CONFIRM_LOG_WATCH` | `true` | `true` ou `false`. `false` supprime l’accord de `log_watch` seulement. |
 | `MCP_AUDIT_LOG` | `true` | `true` ou `false`. Voir le [journal d’audit](securite-des-acces.md#journal-daudit). |
