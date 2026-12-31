@@ -184,7 +184,7 @@ function oauthCredentials(env, { fetchImpl = (...args) => globalThis.fetch(...ar
 
   async function requestTokens() {
     const form = new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refreshToken, client_id: clientId, resource: RESOURCE });
-    // The local contract does not specify client authentication: client_secret_post.
+    // Refract supports client_secret_post.
     if (clientSecret !== undefined) form.set('client_secret', clientSecret);
     let response;
     let body;
