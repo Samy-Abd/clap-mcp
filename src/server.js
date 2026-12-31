@@ -16,6 +16,7 @@ import { registerGetLibraryEntry } from './get-library-entry.js';
 import { registerGetListItems } from './get-list-items.js';
 import { registerGetLists } from './get-lists.js';
 import { registerGetRatings } from './get-ratings.js';
+import { registerGetProfile } from './get-profile.js';
 import { registerGetStats } from './get-stats.js';
 import { registerGetUpNext } from './get-up-next.js';
 import { registerGetWatchlist } from './get-watchlist.js';
@@ -111,6 +112,7 @@ export function createServerFactory(token, env = process.env, { approvalState, f
       }
     });
     const server = createPolicyRegistrar(mcpServer, policy, budgets, outputs, audit);
+    registerGetProfile(server, client);
     registerSearchLibrary(server, client);
     registerGetLibrary(server, client);
     registerGetLibraryEntry(server, client);

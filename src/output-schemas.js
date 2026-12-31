@@ -3,6 +3,7 @@ import { listSchema } from './get-lists.js';
 import { listItemSchema } from './get-list-items.js';
 import { calendarEntrySchema } from './get-calendar.js';
 import { statsSchema } from './get-stats.js';
+import { profileSchema } from './get-profile.js';
 import { statuses, media, targets, actions, visibilities, movieKinds, rewatchScopes } from './read-compatibility.js';
 
 // Refract response objects are projected with z.object (unknown keys are
@@ -149,6 +150,7 @@ export const outputSchemas = {
     z.object({ type: z.literal('episode_watch'), show_id: z.string(), season: integerSchema, number: integerSchema, removed: z.literal(true) }),
   ]) }),
   remove_rating: z.object({ data: z.object({ target: z.enum(['movie', 'show', 'episode']), id: z.string(), season: integerSchema.optional(), number: integerSchema.optional(), removed: z.literal(true) }) }),
+  get_profile: z.object({ data: profileSchema }),
   get_stats: z.object({ data: statsSchema }),
   get_analytics: z.object({ data: z.object({ group_by: z.enum(['day', 'month', 'year']), totals: countsSchema, periods: z.array(countsSchema.extend({ period: z.string() })), undated: countsSchema }) }),
   get_calendar: z.object({ start: z.string(), end: z.string(), timezone: z.string(), data: z.array(calendarEntrySchema) }),

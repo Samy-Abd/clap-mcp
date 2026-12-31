@@ -6,6 +6,16 @@ Rules shared by all tools (results, pagination, retries, errors): [common behavi
 
 [`search_library`](#search_library) · [`get_library`](#get_library) · [`get_library_entry`](#get_library_entry) · [`get_watchlist`](#get_watchlist) · [`get_up_next`](#get_up_next) · [`get_calendar`](#get_calendar) · [`get_stats`](#get_stats) · [`get_analytics`](#get_analytics)
 
+## `get_profile`
+
+See which Refract member this connection acts for. This read-only tool takes no arguments and requires `profile:read`.
+
+```json
+{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"get_profile","arguments":{}}}
+```
+
+**Result.** `data` contains the member’s ID, username, display name, avatar, bio, country, locale, time zone, profile URL, and account creation time. Refract can return null for public profile fields. When the API includes `credential.scopes`, Clap returns the scope names, including implied read scopes. Older servers can omit that block. A missing scope returns `INSUFFICIENT_SCOPE`. [Refract authentication](https://getrefract.app/developers/authentication)
+
 ## `search_library`
 
 Find a title in your library, or turn an external identifier into a Refract identifier.

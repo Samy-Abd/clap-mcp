@@ -6,6 +6,16 @@ Règles communes à tous les outils (résultats, pagination, reprises, erreurs) 
 
 [`search_library`](#outil-search_library) · [`get_library`](#outil-get_library) · [`get_library_entry`](#outil-get_library_entry) · [`get_watchlist`](#outil-get_watchlist) · [`get_up_next`](#outil-get_up_next) · [`get_calendar`](#outil-get_calendar) · [`get_stats`](#outil-get_stats) · [`get_analytics`](#outil-get_analytics)
 
+## Outil `get_profile`
+
+Identifiez le membre Refract associé à cette connexion. Cet outil en lecture seule ne prend aucun argument et requiert `profile:read`.
+
+```json
+{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"get_profile","arguments":{}}}
+```
+
+**Résultat.** `data` contient l’identifiant du membre, le nom d’utilisateur, le nom affiché, l’avatar, la bio, le pays, la langue, le fuseau horaire, l’URL du profil et la date de création du compte. Refract peut renvoyer null pour les champs publics du profil. Lorsque l’API inclut `credential.scopes`, Clap renvoie les noms des scopes, y compris les scopes de lecture implicites. Les anciennes réponses peuvent omettre ce bloc. Un scope manquant renvoie `INSUFFICIENT_SCOPE`. [Authentification Refract](https://getrefract.app/developers/authentication)
+
 ## Outil `search_library`
 
 Retrouvez une œuvre dans votre bibliothèque, ou convertissez un identifiant externe en identifiant Refract.
