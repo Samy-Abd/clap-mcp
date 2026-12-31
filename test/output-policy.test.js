@@ -96,7 +96,7 @@ for (const transport of ['stdio', 'http']) {
         versionNegotiation: era === '2025-11-25' ? { mode: 'legacy' } : { mode: { pin: era } },
       });
       const { tools } = await client.listTools();
-      assert.equal(tools.length, 26);
+      assert.equal(tools.length, 27);
       for (const { name } of tools) {
         const schema = tools.find(tool => tool.name === name).outputSchema;
         assert.equal(schema.type, 'object', name);

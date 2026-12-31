@@ -32,7 +32,8 @@ MCP client
 | Module | Rôle |
 | --- | --- |
 | `bin/clap-mcp.js` | Ligne de commande : stdio, `http`, `token`, `--help`, `--version`. |
-| `src/server.js` | Construit le serveur et enregistre les 26 outils. |
+| `src/server.js` | Construit le serveur et enregistre les outils MCP. |
+| `src/get-profile.js` | Consulte le membre connecté via `refract-client.js` et sélectionne les champs du profil et les noms des scopes. |
 | `src/access-policy.js` | Catégories, titres, profils et droits d’export. |
 | `src/refract-client.js` | Routes Refract, pagination, reprises, écritures idempotentes. |
 | `src/refract-quota.js` | Fenêtre glissante des requêtes sortantes. |

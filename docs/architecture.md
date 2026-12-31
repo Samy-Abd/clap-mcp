@@ -32,7 +32,8 @@ MCP client
 | Module | Role |
 | --- | --- |
 | `bin/clap-mcp.js` | Command line: stdio, `http`, `token`, `--help`, `--version`. |
-| `src/server.js` | Builds the server and registers the 26 tools. |
+| `src/server.js` | Builds the server and registers the MCP tools. |
+| `src/get-profile.js` | Reads the signed-in member via `refract-client.js` and projects profile fields and scope names. |
 | `src/access-policy.js` | Categories, titles, profiles and export permissions. |
 | `src/refract-client.js` | Refract routes, pagination, retries, idempotent writes. |
 | `src/refract-quota.js` | Sliding window for outgoing requests. |

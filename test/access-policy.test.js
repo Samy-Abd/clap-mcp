@@ -12,7 +12,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const token = 'refract-policy-test-token';
 const httpToken = 'mcp-policy-test-token-synthetic-secret-0123456789';
 const execFileAsync = promisify(execFile);
-const reads = ['search_library', 'get_library', 'get_library_entry', 'get_history', 'get_ratings',
+const reads = ['get_profile', 'search_library', 'get_library', 'get_library_entry', 'get_history', 'get_ratings',
   'get_up_next', 'get_watchlist', 'get_stats', 'get_analytics', 'get_calendar', 'get_lists', 'get_list_items', 'get_changes'];
 const writes = {
   log_watch: { type: 'movie', id: 'm_a' },

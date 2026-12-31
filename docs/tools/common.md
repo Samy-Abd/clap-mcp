@@ -2,7 +2,7 @@
 
 [Version française](../fr/outils/commun.md)
 
-These rules apply to all 26 tools. Each tool page links here and lists only what is specific to the tool.
+These rules apply to all MCP tools. Each tool page links here and lists only what is specific to the tool.
 
 The server answers in English by default. Set [`MCP_LANGUAGE=fr`](../configuration.md#language) for French tool descriptions, forms, error messages and command-line help. Codes and field names never change.
 

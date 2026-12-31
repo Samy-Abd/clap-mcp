@@ -2,7 +2,7 @@
 
 [English version](../../tools/common.md)
 
-Ces règles valent pour les 26 outils. Chaque page d’outil y renvoie et ne donne que ce qui est propre à l’outil.
+Ces règles valent pour tous les outils MCP. Chaque page d’outil y renvoie et ne donne que ce qui est propre à l’outil.
 
 Le serveur répond en anglais par défaut. Réglez [`MCP_LANGUAGE=fr`](../configuration.md#langue) pour avoir en français les descriptions d’outils, les formulaires, les messages d’erreur et l’aide en ligne de commande. Les codes et les noms de champs ne changent jamais.
 

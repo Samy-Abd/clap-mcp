@@ -8,7 +8,7 @@ const unavailable = () => Response.json({ code: 'UNAVAILABLE', request_id: 'req-
 test('discovery advertises locally resolved schemas and descriptive titles', async t => {
   const client = await connect(t, 'unavailable-retry');
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 26);
+  assert.equal(tools.length, 27);
   for (const tool of tools) {
     assert.ok(tool.title);
     if (['set_rating', 'set_status', 'update_list', 'reorder_list'].includes(tool.name)) assert.equal(tool.annotations.destructiveHint, true);

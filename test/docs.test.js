@@ -108,7 +108,7 @@ test('chaque outil est documenté et ses exemples respectent son schéma', { tim
   t.after(() => client.close());
   await client.connect(clientSide);
   const names = (await client.listTools()).tools.map(tool => tool.name).sort();
-  assert.equal(names.length, 26);
+  assert.equal(names.length, 27);
 
   for (const [readme, prefix, heading] of [['README.md', 'docs/tools/', name => `## \`${name}\``], ['docs/fr/README.md', 'docs/fr/outils/', name => `## Outil \`${name}\``]]) {
     const documents = all.filter(path => path.startsWith(prefix)).map(read).join('\n');

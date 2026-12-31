@@ -76,6 +76,7 @@ The server answers in English by default. Set [`MCP_LANGUAGE=fr`](docs/configura
 
 | Tool | Use |
 | --- | --- |
+| [`get_profile`](docs/tools/browse.md#get_profile) | View the Refract member and credential scopes. |
 | [`search_library`](docs/tools/browse.md#search_library) | Find a title by name or external ID. |
 | [`get_library`](docs/tools/browse.md#get_library) | Read the library. |
 | [`get_library_entry`](docs/tools/browse.md#get_library_entry) | Read one title and its rating. |

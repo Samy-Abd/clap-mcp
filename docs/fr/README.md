@@ -77,6 +77,7 @@ Le serveur répond en anglais par défaut. Réglez [`MCP_LANGUAGE=fr`](configura
 
 | Outil | Usage |
 | --- | --- |
+| [`get_profile`](outils/consultation.md#outil-get_profile) | Consulter le membre Refract et les scopes du jeton. |
 | [`search_library`](outils/consultation.md#outil-search_library) | Chercher par titre ou identifiant externe. |
 | [`get_library`](outils/consultation.md#outil-get_library) | Lire la bibliothèque. |
 | [`get_library_entry`](outils/consultation.md#outil-get_library_entry) | Lire une œuvre et sa note. |

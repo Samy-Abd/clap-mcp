@@ -116,11 +116,11 @@ for (const [name, vars, message] of [
   });
 }
 
-test('le Worker sert les 26 outils et journalise sans secret', async t => {
+test('le Worker sert les 27 outils et journalise sans secret', async t => {
   const calls = mockFetch(t);
   const logs = captureLogs(t);
   const client = await connectWorker(t, createWorker({ MCP_AUDIT_LOG: 'true' }).fetch);
-  assert.equal((await client.listTools()).tools.length, 26);
+  assert.equal((await client.listTools()).tools.length, 27);
   const result = await client.callTool({ name: 'get_library', arguments: {} });
   assert.ok(!result.isError, result.content[0]?.text);
   assert.equal(calls.length, 1);

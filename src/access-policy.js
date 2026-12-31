@@ -5,7 +5,7 @@ import { t } from './language.js';
 // This deployment policy restricts the single configured Refract principal.
 // It neither grants Refract scopes nor replaces the tools' approval forms.
 const toolKinds = Object.freeze({
-  search_library: 'read', get_library: 'read', get_library_entry: 'read',
+  get_profile: 'read', search_library: 'read', get_library: 'read', get_library_entry: 'read',
   get_history: 'read', get_ratings: 'read', get_up_next: 'read', get_watchlist: 'read',
   get_stats: 'read', get_analytics: 'read', get_calendar: 'read', get_lists: 'read',
   get_list_items: 'read', get_changes: 'read',
@@ -15,6 +15,7 @@ const toolKinds = Object.freeze({
   export_data: 'export',
 });
 const titles = Object.freeze({
+  get_profile: t('View the Refract profile', 'Consulter le profil Refract'),
   search_library: t('Search the library', 'Rechercher dans la bibliothèque'),
   get_library: t('View the library', 'Consulter la bibliothèque'),
   get_library_entry: t('View a title', 'Consulter une œuvre'),

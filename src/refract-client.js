@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { validateListFields } from "./list-fields.js";
 
+const PROFILE_URL = "https://getrefract.app/v1/me";
 const LIBRARY_URL = "https://getrefract.app/v1/library";
 const RATINGS_URL = "https://getrefract.app/v1/ratings";
 const HISTORY_URL = "https://getrefract.app/v1/history";
@@ -589,6 +590,14 @@ export function createRefractClient({ token, credentials, fetchImpl = globalThis
         method: "DELETE",
         successStatuses: [204],
       });
+    },
+
+    async profile({ signal } = {}) {
+      const body = await fetchJson(PROFILE_URL, signal, "profile");
+      if (containsSecret(JSON.stringify(body))) {
+        throw protocolError("Refract returned an invalid profile response.");
+      }
+      return body;
     },
 
     async stats({ signal } = {}) {

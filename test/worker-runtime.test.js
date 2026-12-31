@@ -40,7 +40,7 @@ test('le Worker configuré fonctionne dans workerd et garde les accords après �
 
   const client = await connectWorker(t, dispatch);
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 26);
+  assert.equal(tools.length, 27);
   assert.match(tools.find(tool => tool.name === 'set_watchlist').description, /liste à voir/);
   const library = await client.callTool({ name: 'get_library', arguments: {} });
   assert.ok(!library.isError, library.content[0]?.text);
