@@ -206,3 +206,14 @@ test('l’OAuth entrant fonctionne sans jeton statique', async t => {
   const names = (await (await connectWorker(t, app.fetch, token)).listTools()).tools.map(tool => tool.name);
   assert.ok(names.includes('get_library') && !names.includes('set_rating'));
 });
+
+test('le Worker transmet l’activation des jeux au profil HTTP du client', async t => {
+  const calls = mockFetch(t, () => Response.json({ data: [], next_cursor: null, has_more: false }));
+  const app = createWorker({ MCP_EXPERIMENTAL_GAMES: 'true', MCP_TOOL_PROFILE: 'read-only' });
+  const client = await connectWorker(t, app.fetch);
+  const { tools } = await client.listTools();
+  assert.ok(tools.some(tool => tool.name === 'get_game_library'));
+  const result = await client.callTool({ name: 'get_game_library', arguments: {} });
+  assert.deepEqual(result.structuredContent, { data: [], next_cursor: null, has_more: false });
+  assert.deepEqual(calls.map(call => [call.method, call.url]), [['GET', 'https://getrefract.app/v1/games/library?limit=50']]);
+});

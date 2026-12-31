@@ -11,6 +11,8 @@ import { registerGetAnalytics } from './get-analytics.js';
 import { registerGetCalendar } from './get-calendar.js';
 import { registerGetChanges } from './get-changes.js';
 import { registerGetHistory } from './get-history.js';
+import { registerGameTools } from './game-tools.js';
+import { createGameWriteRegistration } from './game-writes.js';
 import { registerGetLibrary } from './get-library.js';
 import { registerGetLibraryEntry } from './get-library-entry.js';
 import { registerGetListItems } from './get-list-items.js';
@@ -48,6 +50,8 @@ export function createServerFactory(token, env = process.env, { approvalState, f
   assertLanguage(env);
   const credentials = typeof token === 'string' ? staticCredentials(token) : token;
   const secrets = () => [...credentials.secrets(), env.MCP_HTTP_TOKEN];
+  const experimentalGames = env.MCP_EXPERIMENTAL_GAMES;
+  const experimentalGameWrites = env.MCP_EXPERIMENTAL_GAME_WRITES;
   const policy = createAccessPolicy(env);
   const budgets = createRequestBudgets(env);
   const outputs = createOutputPolicy(secrets);
@@ -57,6 +61,7 @@ export function createServerFactory(token, env = process.env, { approvalState, f
   let draining = false;
   const client = createRefractClient({ credentials, budgets, fetchImpl });
   const approvalStorage = approvalState || env.MCP_APPROVAL_STATE_DIR ? { state: approvalState, dir: env.MCP_APPROVAL_STATE_DIR, secret: createHash('sha256').update(JSON.stringify([credentials.stableSecret, env.MCP_HTTP_TOKEN ?? null, 'https://getrefract.app/v1'])).digest() } : undefined;
+  const registerGameWrites = createGameWriteRegistration(client, approvalStorage);
   const registerLogWatch = createLogWatchRegistration(client, approvalStorage, env);
   const registerReorderList = createReorderListRegistration(client, approvalStorage);
   const registerCreateList = createCreateListRegistration(client, approvalStorage);
@@ -75,7 +80,12 @@ export function createServerFactory(token, env = process.env, { approvalState, f
     if (!principal) return { policy, audit };
     const log = createAuditLogger({ enabled: logAudit, tokens: () => [...secrets(), principal.token], write: writeAudit });
     return {
-      policy: createAccessPolicy({ MCP_TOOL_PROFILE: principal.profile, MCP_EXPORT_DATASETS: principal.exportDatasets }),
+      policy: createAccessPolicy({
+        MCP_TOOL_PROFILE: principal.profile,
+        MCP_EXPORT_DATASETS: principal.exportDatasets,
+        MCP_EXPERIMENTAL_GAMES: experimentalGames,
+        MCP_EXPERIMENTAL_GAME_WRITES: experimentalGameWrites,
+      }),
       audit: event => log({ ...event, client: principal.label }),
     };
   }
@@ -114,6 +124,8 @@ export function createServerFactory(token, env = process.env, { approvalState, f
     registerSearchLibrary(server, client);
     registerGetLibrary(server, client);
     registerGetLibraryEntry(server, client);
+    registerGameTools(server, client);
+    registerGameWrites(server, context);
     registerGetHistory(server, client);
     registerGetRatings(server, client);
     registerGetUpNext(server, client);

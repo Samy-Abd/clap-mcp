@@ -3,6 +3,7 @@ import { listSchema } from './get-lists.js';
 import { listItemSchema } from './get-list-items.js';
 import { calendarEntrySchema } from './get-calendar.js';
 import { statsSchema } from './get-stats.js';
+import { gameExportSchemas, gameOutputSchemas } from './game-schemas.js';
 import { statuses, media, targets, actions, visibilities, movieKinds, rewatchScopes } from './read-compatibility.js';
 
 // Refract response objects are projected with z.object (unknown keys are
@@ -83,6 +84,7 @@ const historyItemSchema = z.discriminatedUnion('type', [
   episodeWatchSchema.extend({ type: z.literal('episode_watch') }),
 ]);
 export const exportRowSchemas = {
+  ...gameExportSchemas,
   library: libraryItemSchema,
   watchlist: libraryItemSchema.extend({ status: z.literal('planned') }),
   history: historyItemSchema,
@@ -126,6 +128,7 @@ const pagedOrComplete = (item) => z.object({ data: z.array(item), next_cursor: z
 // Success schemas only: the MCP SDK explicitly exempts isError and
 // InputRequiredResult from outputSchema validation in both protocol eras.
 export const outputSchemas = {
+  ...gameOutputSchemas,
   search_library: z.object({
     data: z.array(searchMatchSchema).max(200), message: z.string().optional(),
     truncated: z.literal(true).optional(),
@@ -161,5 +164,5 @@ export const outputSchemas = {
   modify_list_items: z.object({ data: z.union([listItemSchema, mutationResult]) }),
   get_changes: z.object({ cursor: z.string().optional(), data: z.array(changeSchema).optional(), next_cursor: z.string().optional(), has_more: z.boolean().optional() })
     .refine(value => value.cursor !== undefined ? value.data === undefined && value.next_cursor === undefined && value.has_more === undefined : value.data !== undefined && value.next_cursor !== undefined && value.has_more !== undefined),
-  export_data: z.object({ data: z.object({ dataset: z.enum(['library', 'watchlist', 'history', 'ratings', 'lists', 'list_items']), format: z.enum(['json', 'csv']), count: integerSchema, content: z.string() }), next_cursor: z.string().nullable(), has_more: z.boolean() }),
+  export_data: z.object({ data: z.object({ dataset: z.enum(Object.keys(exportRowSchemas)), format: z.enum(['json', 'csv']), count: integerSchema, content: z.string() }), next_cursor: z.string().nullable(), has_more: z.boolean() }),
 };

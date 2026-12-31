@@ -2,11 +2,7 @@ import * as z from 'zod/v4';
 import { t } from './language.js';
 import { refractErrorResponse } from './tool-response.js';
 import { knownReadEntry } from './read-compatibility.js';
-
-const normalize = (value) =>
-  typeof value === 'string'
-    ? value.normalize('NFD').replace(/([\p{Script=Latin}])\p{M}+/gu, '$1').toLowerCase().trim()
-    : '';
+import { normalizeTitle } from './title-search.js';
 
 const searchInput = z.strictObject({
   query: z.string().min(1).max(512).refine((value) => value.trim().length > 0, t('The title cannot be empty.', 'Le titre ne peut pas être vide.'))
@@ -49,7 +45,7 @@ export function registerSearchLibrary(server, client) {
         }
       }
       const { query } = args;
-      const needle = normalize(query);
+      const needle = normalizeTitle(query);
       const data = [];
       let truncated = false;
       try {
@@ -57,7 +53,7 @@ export function registerSearchLibrary(server, client) {
         for await (const page of client.libraryPages({ signal: ctx.signal })) {
           for (const item of page) {
             if (!knownReadEntry('search', item)) continue;
-            if (!normalize(item.title).includes(needle) && !normalize(item.original_title).includes(needle)) continue;
+            if (!normalizeTitle(item.title).includes(needle) && !normalizeTitle(item.original_title).includes(needle)) continue;
             if (data.length === 200) { truncated = true; break pages; }
             data.push({
               ids: {

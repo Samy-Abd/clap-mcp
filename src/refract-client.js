@@ -3,6 +3,9 @@ import { setTimeout as delay } from "node:timers/promises";
 import { validateListFields } from "./list-fields.js";
 
 const LIBRARY_URL = "https://getrefract.app/v1/library";
+const GAMES_URL = "https://getrefract.app/v1/games";
+const GAME_LIBRARY_URL = GAMES_URL + "/library";
+const GAME_SESSIONS_URL = GAMES_URL + "/sessions";
 const RATINGS_URL = "https://getrefract.app/v1/ratings";
 const HISTORY_URL = "https://getrefract.app/v1/history";
 const UP_NEXT_URL = "https://getrefract.app/v1/up-next";
@@ -10,6 +13,7 @@ const WATCHLIST_URL = "https://getrefract.app/v1/watchlist";
 const STATS_URL = "https://getrefract.app/v1/stats";
 const CALENDAR_URL = "https://getrefract.app/v1/calendar";
 const LISTS_URL = "https://getrefract.app/v1/lists";
+const GAME_RATINGS_URL = RATINGS_URL + "/games";
 const CHANGES_URL = "https://getrefract.app/v1/changes";
 const SEARCH_URL = "https://getrefract.app/v1/search";
 export const CHANGE_CURSOR_FORMAT = /^[A-Za-z0-9_-]{1,200}$/;
@@ -20,6 +24,7 @@ const UNAVAILABLE_RETRY_DELAY_MS = 200;
 export const CURSOR_FORMAT = /^[A-Za-z0-9_-]{1,512}$/;
 export const REFRACT_ID_FORMAT = /^[A-Za-z0-9_-]{1,64}$/;
 export const LIBRARY_STATUSES = Object.freeze(["in_progress", "up_to_date", "completed", "planned", "on_hold", "dropped"]);
+export const GAME_LIBRARY_STATUSES = Object.freeze(["in_progress", "completed", "planned", "on_hold", "dropped"]);
 export const IDEMPOTENCY_KEY_FORMAT = /^[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}$/;
 const PROBLEM_CODE_FORMAT = /^[A-Z][A-Z0-9_]{0,127}$/;
 
@@ -447,8 +452,58 @@ export function createRefractClient({ token, credentials, fetchImpl = globalThis
     yield* cursorPages(url, signal, "ratings", { rejectToken });
   }
 
+  async function searchExternal(url, signal, type) {
+    const body = await fetchJson(url.href, signal, 'external search', { retryUnavailable: false });
+    if (!body || typeof body !== 'object' || Array.isArray(body) || !Array.isArray(body.data) || body.data.length > 1
+        || containsSecret(JSON.stringify(body))) {
+      throw protocolError('Refract returned an invalid external search response.');
+    }
+    if (body.data.some((item) => type === 'game' ? item?.type !== 'game' : (item?.type === 'movie' || item?.type === 'show') && item.type !== type)) {
+      throw protocolError('Refract returned a title of the wrong media type.');
+    }
+    return body.data;
+  }
+
+  function gameCollectionUrl(collection, listId) {
+    switch (collection) {
+      case "playthroughs": return GAMES_URL + "/playthroughs";
+      case "sessions": return GAME_SESSIONS_URL;
+      case "ratings": return GAME_RATINGS_URL;
+      case "list_games":
+        validateWorkId(listId);
+        return LISTS_URL + "/" + listId + "/games";
+      default: throw new TypeError("Invalid game collection.");
+    }
+  }
+
+  async function gameWrite(url, signal, options) {
+    const { validate, ...request } = options;
+    let dispatched = false;
+    let completed = false;
+    budgets?.current()?.onFinalize((success, error) => {
+      if (!success && dispatched && error instanceof RefractError) error.uncertain = true;
+      return !success && completed && dispatched;
+    });
+    try {
+      const result = await fetchJson(url, signal, "games", {
+        ...request,
+        onDispatch: () => { dispatched = true; },
+        onRefused: () => { dispatched = false; },
+      });
+      if (validate && !validate(result)) throw protocolError("Refract returned an invalid game write response.");
+      completed = true;
+      return result;
+    } catch (error) {
+      if (dispatched && error instanceof RefractError && (error.status === undefined || error.status >= 500)) {
+        error.uncertain = true;
+      }
+      if (error instanceof RefractError && error.status < 500) dispatched = false;
+      throw error;
+    }
+  }
+
   return {
-    async changes({ cursor, limit, signal } = {}) {
+    async changes({ cursor, limit, signal, includeGames = false } = {}) {
       if (cursor !== undefined && (typeof cursor !== "string" || !CHANGE_CURSOR_FORMAT.test(cursor))) {
         throw new TypeError("A valid changes cursor is required.");
       }
@@ -459,6 +514,7 @@ export function createRefractClient({ token, credentials, fetchImpl = globalThis
       if (cursor !== undefined) {
         url.searchParams.set("cursor", cursor);
         url.searchParams.set("limit", String(Math.min(limit ?? 100, 500)));
+        if (includeGames) url.searchParams.set("include", "games");
       }
       const body = await fetchJson(url.href, signal, "changes");
       if (body === null || typeof body !== "object" || Array.isArray(body)
@@ -685,6 +741,83 @@ export function createRefractClient({ token, credentials, fetchImpl = globalThis
       });
     },
 
+    async gameLibraryPage({ status, limit = 50, cursor, signal } = {}) {
+      if (status !== undefined && !GAME_LIBRARY_STATUSES.includes(status)) throw new TypeError("Invalid game library status.");
+      return singlePage(GAME_LIBRARY_URL, "games library", { limit, cursor, signal, filters: { status } });
+    },
+
+    async *gameLibraryPages({ signal } = {}) {
+      const url = new URL(GAME_LIBRARY_URL);
+      url.searchParams.set("limit", String(PAGE_LIMIT));
+      yield* cursorPages(url, signal, "games library", { rejectToken: true });
+    },
+
+    async gamePage(collection, { listId, limit = 50, cursor, signal } = {}) {
+      return singlePage(gameCollectionUrl(collection, listId), "games " + collection, { limit, cursor, signal });
+    },
+
+    async *gamePages(collection, { listId, signal } = {}) {
+      const url = new URL(gameCollectionUrl(collection, listId));
+      url.searchParams.set("limit", String(PAGE_LIMIT));
+      yield* cursorPages(url, signal, "games " + collection, { rejectToken: true });
+    },
+
+    async setGameStatus(id, { status, signal, beforeRetry, validate }) {
+      validateWorkId(id);
+      if (!GAME_LIBRARY_STATUSES.includes(status)) throw new TypeError("Invalid game library status.");
+      return gameWrite(GAME_LIBRARY_URL + "/" + id, signal, {
+        method: "PUT", payload: { status }, successStatuses: [200, 201], beforeRetry, validate,
+      });
+    },
+
+    async removeGameFromLibrary(id, { signal, beforeRetry }) {
+      validateWorkId(id);
+      return gameWrite(GAME_LIBRARY_URL + "/" + id, signal, { method: "DELETE", successStatuses: [204], beforeRetry });
+    },
+
+    async setGamePlay(id, payload, { signal, beforeRetry, validate }) {
+      validateWorkId(id);
+      return gameWrite(GAME_LIBRARY_URL + "/" + id + "/play", signal, {
+        method: "PUT", payload, successStatuses: [200, 201], beforeRetry, validate, conflictDetails: ["not_in_library", "unknown_run"],
+      });
+    },
+
+    async logGameSession(payload, { idempotencyKey, signal, beforeRetry, validate }) {
+      validateWorkId(payload.game_id);
+      if (typeof idempotencyKey !== "string" || !IDEMPOTENCY_KEY_FORMAT.test(idempotencyKey)) throw new TypeError("Invalid idempotency key.");
+      return idempotentPost(GAME_SESSIONS_URL, signal, "game sessions", {
+        payload, idempotencyKey, beforeRetry, validate, successStatuses: [200, 201],
+        conflictDetails: ["not_in_library", "unknown_run", "day_full"],
+      });
+    },
+
+    async changeGameRating(id, payload, { signal, beforeRetry, validate }) {
+      validateWorkId(id);
+      return gameWrite(GAME_RATINGS_URL + "/" + id, signal, {
+        method: payload === undefined ? "DELETE" : "PUT", payload,
+        successStatuses: payload === undefined ? [204] : [200, 201], beforeRetry, validate,
+      });
+    },
+
+    async changeListGame(listId, id, action, { signal, beforeRetry, validate }) {
+      validateWorkId(id);
+      const add = action === "add";
+      if (!add && action !== "remove") throw new TypeError("Invalid list game action.");
+      return gameWrite(gameCollectionUrl("list_games", listId) + "/" + id, signal, {
+        method: add ? "PUT" : "DELETE", successStatuses: add ? [200, 201] : [204],
+        beforeRetry, validate, conflictDetails: ["ITEM_ALREADY_IN_LIST"],
+      });
+    },
+
+    async gameLibraryEntry(id, { signal } = {}) {
+      validateWorkId(id);
+      const item = await fetchJson(GAME_LIBRARY_URL + "/" + id, signal, "games library");
+      if (item?.type !== "game" || item.ids?.refract !== id || containsSecret(JSON.stringify(item))) {
+        throw protocolError("Refract returned an invalid game library entry.");
+      }
+      return item;
+    },
+
     async libraryEntry(id, { signal } = {}) {
       validateWorkId(id);
       const item = await fetchJson(`${LIBRARY_URL}/${id}`, signal, "library");
@@ -693,6 +826,15 @@ export function createRefractClient({ token, credentials, fetchImpl = globalThis
         throw protocolError("Refract returned an invalid library entry.");
       }
       return item;
+    },
+
+    async resolveGame(idType, id, { signal } = {}) {
+      const valid = idType === 'rmdb' ? IDEMPOTENCY_KEY_FORMAT.test(id) :
+        (idType === 'steam' || idType === 'igdb') && /^\d{1,36}$/.test(id);
+      if (typeof id !== 'string' || !valid) throw new TypeError('Invalid game external identifier.');
+      const url = new URL(SEARCH_URL + '/' + idType + '/' + id);
+      url.searchParams.set('type', 'game');
+      return searchExternal(url, signal, 'game');
     },
 
     async searchByExternalId(idType, id, type, { signal } = {}) {
@@ -704,15 +846,7 @@ export function createRefractClient({ token, credentials, fetchImpl = globalThis
       if (idType === 'imdb' && !/^tt\d+$/.test(id)) throw new TypeError('IMDb ids must start with tt and contain digits.');
       const url = new URL(`${SEARCH_URL}/${encodeURIComponent(idType)}/${encodeURIComponent(id)}`);
       url.searchParams.set('type', type);
-      const body = await fetchJson(url.href, signal, 'external search', { retryUnavailable: false });
-      if (!body || typeof body !== 'object' || Array.isArray(body) || !Array.isArray(body.data) || body.data.length > 1
-          || containsSecret(JSON.stringify(body))) {
-        throw protocolError('Refract returned an invalid external search response.');
-      }
-      if (body.data.some((item) => (item?.type === 'movie' || item?.type === 'show') && item.type !== type)) {
-        throw protocolError('Refract returned a title of the wrong media type.');
-      }
-      return body.data;
+      return searchExternal(url, signal, type);
     },
 
     async removeMovieWatch(playId, { signal } = {}) {

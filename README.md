@@ -77,6 +77,24 @@ The server answers in English by default. Set [`MCP_LANGUAGE=fr`](docs/configura
 | Tool | Use |
 | --- | --- |
 | [`search_library`](docs/tools/browse.md#search_library) | Find a title by name or external ID. |
+| [`get_game_library`](docs/tools/games.md#get_game_library) | Browse the games library (experimental, opt-in). |
+| [`get_game_library_entry`](docs/tools/games.md#get_game_library_entry) | View one game in the library (experimental, opt-in). |
+| [`search_games`](docs/tools/games.md#search_games) | Search the games library by title (experimental, opt-in). |
+| [`get_game_playthroughs`](docs/tools/games.md#get_game_playthroughs) | Browse playthroughs (experimental). |
+| [`get_game_sessions`](docs/tools/games.md#get_game_sessions) | Browse play sessions (experimental). |
+| [`get_game_ratings`](docs/tools/games.md#get_game_ratings) | Read game ratings (experimental). |
+| [`get_list_games`](docs/tools/games.md#get_list_games) | Browse games in a list (experimental). |
+| [`get_game_calendar`](docs/tools/games.md#get_game_calendar) | Read planned releases (experimental). |
+| [`get_game_stats`](docs/tools/games.md#get_game_stats) | Read game totals (experimental). |
+| [`get_game_changes`](docs/tools/games.md#get_game_changes) | Sync game changes (experimental). |
+| [`resolve_game`](docs/tools/games.md#resolve_game) | Resolve a catalogue ID with approval (experimental). |
+| [`set_game_status`](docs/tools/games.md#set_game_status) | Add a game or change its status (experimental). |
+| [`set_game_play`](docs/tools/games.md#set_game_play) | Update a playthrough (experimental). |
+| [`log_game_session`](docs/tools/games.md#log_game_session) | Log a dated session (experimental). |
+| [`set_game_rating`](docs/tools/games.md#set_game_rating) | Set a rating and visibility (experimental). |
+| [`remove_game_rating`](docs/tools/games.md#remove_game_rating) | Remove a rating (experimental). |
+| [`modify_list_games`](docs/tools/games.md#modify_list_games) | Add or remove list games (experimental). |
+| [`remove_game_from_library`](docs/tools/games.md#remove_game_from_library) | Remove a game and its data (experimental). |
 | [`get_library`](docs/tools/browse.md#get_library) | Read the library. |
 | [`get_library_entry`](docs/tools/browse.md#get_library_entry) | Read one title and its rating. |
 | [`get_watchlist`](docs/tools/browse.md#get_watchlist) | Read the watchlist. |

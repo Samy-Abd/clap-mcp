@@ -107,7 +107,9 @@ Détails : [OAuth vers Refract](securite-des-acces.md#oauth-vers-refract).
 | Variable | Défaut | Valeurs |
 | --- | --- | --- |
 | `MCP_TOOL_PROFILE` | `read-only` | `read-only`, `read-write` ou `full`. Voir les [profils](securite-des-acces.md#profils). |
-| `MCP_EXPORT_DATASETS` | tous avec `full`, aucun sinon | Liste séparée par des virgules : `library`, `watchlist`, `history`, `ratings`, `lists`, `list_items`. Vide : export désactivé. |
+| `MCP_EXPERIMENTAL_GAMES` | désactivé | Définir à `true` côté serveur pour activer les [consultations expérimentales de jeux](outils/jeux.md) dans tous les profils. |
+| `MCP_EXPERIMENTAL_GAME_WRITES` | désactivé | Définir à `true` avec les lectures expérimentales activées. Profil d’écriture et accord explicite requis. |
+| `MCP_EXPORT_DATASETS` | jeux de données vidéo avec `full`, aucun sinon | Liste séparée par des virgules : `library`, `watchlist`, `history`, `ratings`, `lists`, `list_items`. Les jeux expérimentaux doivent être autorisés séparément. Vide : export désactivé. |
 | `MCP_CONFIRM_LOG_WATCH` | `true` | `true` ou `false`. `false` supprime l’accord de `log_watch` seulement. |
 | `MCP_AUDIT_LOG` | `true` | `true` ou `false`. Voir le [journal d’audit](securite-des-acces.md#journal-daudit). |
 | `MCP_APPROVAL_STATE_DIR` | aucun (mémoire) | Chemin absolu. Voir [Conservation des approbations](outils/commun.md#conservation-des-approbations). |

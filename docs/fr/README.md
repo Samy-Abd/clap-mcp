@@ -78,6 +78,24 @@ Le serveur répond en anglais par défaut. Réglez [`MCP_LANGUAGE=fr`](configura
 | Outil | Usage |
 | --- | --- |
 | [`search_library`](outils/consultation.md#outil-search_library) | Chercher par titre ou identifiant externe. |
+| [`get_game_library`](outils/jeux.md#outil-get_game_library) | Consulter la bibliothèque de jeux (expérimental, sur activation). |
+| [`get_game_library_entry`](outils/jeux.md#outil-get_game_library_entry) | Consulter un jeu de la bibliothèque (expérimental, sur activation). |
+| [`search_games`](outils/jeux.md#outil-search_games) | Rechercher un jeu de la bibliothèque par titre (expérimental, sur activation). |
+| [`get_game_playthroughs`](outils/jeux.md#outil-get_game_playthroughs) | Consulter les parties (expérimental). |
+| [`get_game_sessions`](outils/jeux.md#outil-get_game_sessions) | Consulter les séances de jeu (expérimental). |
+| [`get_game_ratings`](outils/jeux.md#outil-get_game_ratings) | Consulter les notes de jeux (expérimental). |
+| [`get_list_games`](outils/jeux.md#outil-get_list_games) | Consulter les jeux d’une liste (expérimental). |
+| [`get_game_calendar`](outils/jeux.md#outil-get_game_calendar) | Consulter les sorties prévues (expérimental). |
+| [`get_game_stats`](outils/jeux.md#outil-get_game_stats) | Consulter les statistiques de jeux (expérimental). |
+| [`get_game_changes`](outils/jeux.md#outil-get_game_changes) | Synchroniser les jeux (expérimental). |
+| [`resolve_game`](outils/jeux.md#outil-resolve_game) | Résoudre un identifiant de catalogue avec approbation (expérimental). |
+| [`set_game_status`](outils/jeux.md#outil-set_game_status) | Ajouter un jeu ou modifier son statut (expérimental). |
+| [`set_game_play`](outils/jeux.md#outil-set_game_play) | Modifier une partie (expérimental). |
+| [`log_game_session`](outils/jeux.md#outil-log_game_session) | Enregistrer une séance datée (expérimental). |
+| [`set_game_rating`](outils/jeux.md#outil-set_game_rating) | Définir une note et sa visibilité (expérimental). |
+| [`remove_game_rating`](outils/jeux.md#outil-remove_game_rating) | Retirer une note de jeu (expérimental). |
+| [`modify_list_games`](outils/jeux.md#outil-modify_list_games) | Ajouter ou retirer un jeu d’une liste (expérimental). |
+| [`remove_game_from_library`](outils/jeux.md#outil-remove_game_from_library) | Retirer un jeu et ses données (expérimental). |
 | [`get_library`](outils/consultation.md#outil-get_library) | Lire la bibliothèque. |
 | [`get_library_entry`](outils/consultation.md#outil-get_library_entry) | Lire une œuvre et sa note. |
 | [`get_watchlist`](outils/consultation.md#outil-get_watchlist) | Lire la liste à voir. |

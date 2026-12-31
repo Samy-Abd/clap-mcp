@@ -107,7 +107,9 @@ Details: [OAuth to Refract](access-security.md#oauth-to-refract).
 | Variable | Default | Values |
 | --- | --- | --- |
 | `MCP_TOOL_PROFILE` | `read-only` | `read-only`, `read-write` or `full`. See [profiles](access-security.md#profiles). |
-| `MCP_EXPORT_DATASETS` | all with `full`, none otherwise | Comma-separated list: `library`, `watchlist`, `history`, `ratings`, `lists`, `list_items`. Empty: export disabled. |
+| `MCP_EXPERIMENTAL_GAMES` | off | Set to `true` on the server to enable [experimental game reads](tools/games.md) in all profiles. |
+| `MCP_EXPERIMENTAL_GAME_WRITES` | off | Set to `true` with experimental game reads enabled. A write profile and explicit approval are required. |
+| `MCP_EXPORT_DATASETS` | video datasets with `full`, none otherwise | Comma-separated list: `library`, `watchlist`, `history`, `ratings`, `lists`, `list_items`. Experimental game datasets require explicit permission. Empty: export disabled. |
 | `MCP_CONFIRM_LOG_WATCH` | `true` | `true` or `false`. `false` removes the approval of `log_watch` only. |
 | `MCP_AUDIT_LOG` | `true` | `true` or `false`. See [audit log](access-security.md#audit-log). |
 | `MCP_APPROVAL_STATE_DIR` | none (memory) | Absolute path. See [keeping approvals](tools/common.md#keeping-approvals). |

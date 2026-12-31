@@ -19,11 +19,11 @@ const ENVELOPE_BYTES = 4096;
 const MAX_UPSTREAM_PAGES = 20;
 
 const inputSchema = z.strictObject({
-  dataset: z.enum(['library', 'watchlist', 'history', 'ratings', 'lists', 'list_items']).default('library')
+  dataset: z.enum(Object.keys(exportRowSchemas)).default('library')
     .describe(t('Collection to export, library by default.', 'Collection à exporter, library par défaut.')),
   format: z.enum(['json', 'csv']).default('json').describe(t('Export format, json by default.', 'Format de l’export, json par défaut.')),
   list_id: z.string().min(1).max(64).regex(REFRACT_ID_FORMAT).optional()
-    .describe(t('List ID, required only for list_items.', 'Identifiant de la liste, requis uniquement pour list_items.')),
+    .describe(t('List ID, required for list_items and list_games.', 'Identifiant de la liste, requis pour list_items et list_games.')),
   limit: z.number().int().min(1).max(MAX_LIMIT).default(DEFAULT_LIMIT)
     .describe(t(
       'Maximum number of rows per page, 500 by default, 2000 at most. The page may be shorter.',
@@ -36,8 +36,8 @@ const inputSchema = z.strictObject({
     )),
   from: daySchema.optional().describe(t('history only: first day included, in YYYY-MM-DD format.', 'history uniquement : premier jour inclus, au format YYYY-MM-DD.')),
   to: daySchema.optional().describe(t('history only: last day included, in YYYY-MM-DD format.', 'history uniquement : dernier jour inclus, au format YYYY-MM-DD.')),
-}).refine(({ dataset, list_id }) => (dataset === 'list_items') === (list_id !== undefined), {
-  path: ['list_id'], message: t('list_id is required only for list_items.', 'list_id est requis uniquement pour list_items.'),
+}).refine(({ dataset, list_id }) => (['list_items', 'list_games'].includes(dataset)) === (list_id !== undefined), {
+  path: ['list_id'], message: t('list_id is required only for list_items and list_games.', 'list_id est requis uniquement pour list_items et list_games.'),
 }).refine(({ dataset, from, to }) => dataset === 'history' || (from === undefined && to === undefined), {
   path: ['from'], message: t('from and to are reserved for dataset=history.', 'from et to sont réservés à dataset=history.'),
 }).refine(({ from, to }) => from === undefined || to === undefined || from <= to, {
@@ -58,6 +58,11 @@ const columns = {
   ratings: ['target', 'value', 'work', 'episode', 'completed_on', 'rated_at', 'updated_at'],
   lists: ['id', 'name', 'description', 'visibility', 'is_smart', 'item_count', 'url', 'created_at', 'updated_at'],
   list_items: ['type', 'is_anime', 'ids', 'title', 'original_title', 'year', 'position', 'note', 'added_at'],
+  game_library: ['type', 'ids', 'title', 'original_title', 'year', 'status', 'owned', 'rating', 'replay_count', 'added_at', 'updated_at', 'last_played_at', 'play', 'replay'],
+  game_playthroughs: ['game', 'run_number', 'state', 'playtime_minutes', 'progress_percent', 'target', 'ownership', 'edition_id', 'platforms', 'started_on', 'finished_on', 'updated_at'],
+  game_sessions: ['id', 'game', 'played_at', 'minutes', 'source', 'platform', 'store'],
+  game_ratings: ['game', 'value', 'completed_on', 'rated_at', 'updated_at'],
+  list_games: ['type', 'ids', 'title', 'original_title', 'year', 'position', 'note', 'added_at'],
 };
 
 function csvCell(value) {
@@ -89,6 +94,11 @@ async function fetchPage(client, dataset, listId, collection, cursor, signal) {
       return page;
     }
     case 'watchlist': return client.watchlistPage(options);
+    case 'game_library': return client.gameLibraryPage(options);
+    case 'game_playthroughs': return client.gamePage('playthroughs', options);
+    case 'game_sessions': return client.gamePage('sessions', options);
+    case 'game_ratings': return client.gamePage('ratings', options);
+    case 'list_games': return client.gamePage('list_games', { ...options, listId });
     case 'ratings': return client.ratingsPage(options);
     case 'history': {
       const { collection: name, field, workType, type } = historyCollections[collection];

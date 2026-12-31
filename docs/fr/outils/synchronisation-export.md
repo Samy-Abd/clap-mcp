@@ -65,7 +65,7 @@ Exportez une collection en JSON ou en CSV, page par page. Le serveur n’écrit 
 | --- | --- | --- | --- |
 | `dataset` | non | `library`, `watchlist`, `history`, `ratings`, `lists`, `list_items` | `library` |
 | `format` | non | `json`, `csv` | `json` |
-| `list_id` | pour `list_items`, refusé sinon | `id` de liste | aucun |
+| `list_id` | pour `list_items` et `list_games`, refusé sinon | `id` de liste | aucun |
 | `limit` | non | lignes par page, entier de 1 à 2000 | 500 |
 | `cursor` | non | `next_cursor` de la page précédente, 2048 caractères au plus | première page |
 | `from`, `to` | non, `history` seulement | jours `YYYY-MM-DD` inclus, `from` pas après `to` | sans borne |
@@ -78,6 +78,8 @@ Exportez une collection en JSON ou en CSV, page par page. Le serveur n’écrit 
 | `ratings` | `ratings:read` | target, value, work, episode, completed_on, rated_at, updated_at |
 | `lists` | `lists:read` | id, name, description, visibility, is_smart, item_count, url, created_at, updated_at |
 | `list_items` | `lists:read` | type, is_anime, ids, title, original_title, year, position, note, added_at |
+
+Les exports expérimentaux `game_library` (`library:read`), `game_playthroughs` et `game_sessions` (`history:read`), `game_ratings` (`ratings:read`) et `list_games` (`lists:read`) exigent `MCP_EXPERIMENTAL_GAMES=true` et une autorisation explicite du jeu de données. Le profil `full` seul ne les active pas.
 
 ```json
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"export_data","arguments":{"dataset":"lists","format":"csv"}}}

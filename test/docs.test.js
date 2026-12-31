@@ -23,6 +23,7 @@ const pages = {
   'docs/live-check.md': 'docs/fr/essai-reel.md',
   'docs/tools/common.md': 'docs/fr/outils/commun.md',
   'docs/tools/browse.md': 'docs/fr/outils/consultation.md',
+  'docs/tools/games.md': 'docs/fr/outils/jeux.md',
   'docs/tools/library.md': 'docs/fr/outils/bibliotheque.md',
   'docs/tools/watches-and-ratings.md': 'docs/fr/outils/visionnages-notes.md',
   'docs/tools/lists.md': 'docs/fr/outils/listes.md',
@@ -102,13 +103,13 @@ test('chaque outil est documenté et ses exemples respectent son schéma', { tim
   t.mock.method(process.stderr, 'write', () => true);
   t.mock.method(globalThis, 'fetch', async () => Response.json({ code: 'SERVER_ERROR' }, { status: 500 }));
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-  const factory = createServerFactory('refract-fake-test-token', { MCP_TOOL_PROFILE: 'full', MCP_AUDIT_LOG: 'false', MCP_MAX_TOOL_CALLS_PER_MINUTE: '1000' });
+  const factory = createServerFactory('refract-fake-test-token', { MCP_TOOL_PROFILE: 'full', MCP_EXPERIMENTAL_GAMES: 'true', MCP_EXPERIMENTAL_GAME_WRITES: 'true', MCP_AUDIT_LOG: 'false', MCP_MAX_TOOL_CALLS_PER_MINUTE: '1000' });
   await factory({ era: 'legacy' }).connect(serverSide);
   const client = new Client({ name: 'docs-tests', version: '1' });
   t.after(() => client.close());
   await client.connect(clientSide);
   const names = (await client.listTools()).tools.map(tool => tool.name).sort();
-  assert.equal(names.length, 26);
+  assert.equal(names.length, 44);
 
   for (const [readme, prefix, heading] of [['README.md', 'docs/tools/', name => `## \`${name}\``], ['docs/fr/README.md', 'docs/fr/outils/', name => `## Outil \`${name}\``]]) {
     const documents = all.filter(path => path.startsWith(prefix)).map(read).join('\n');
