@@ -78,6 +78,16 @@ Le serveur répond en anglais par défaut. Réglez [`MCP_LANGUAGE=fr`](configura
 | Outil | Usage |
 | --- | --- |
 | [`get_profile`](outils/consultation.md#outil-get_profile) | Consulter le membre Refract et les scopes du jeton. |
+| [`get_favorites`](outils/preversion-media.md#outil-get_favorites) | Consulter les favoris (expérimental). |
+| [`add_favorite`](outils/preversion-media.md#outil-add_favorite) | Ajouter un favori (expérimental). |
+| [`remove_favorite`](outils/preversion-media.md#outil-remove_favorite) | Retirer un favori (expérimental). |
+| [`get_resume_positions`](outils/preversion-media.md#outil-get_resume_positions) | Consulter les positions de reprise (expérimental). |
+| [`set_resume_position`](outils/preversion-media.md#outil-set_resume_position) | Définir une position de reprise (expérimental). |
+| [`clear_resume_position`](outils/preversion-media.md#outil-clear_resume_position) | Effacer une position de reprise (expérimental). |
+| [`get_rewatches`](outils/preversion-media.md#outil-get_rewatches) | Consulter les revisionnages (expérimental). |
+| [`log_episode_rewatch`](outils/preversion-media.md#outil-log_episode_rewatch) | Enregistrer un revisionnage d’épisode (expérimental). |
+| [`remove_episode_rewatch`](outils/preversion-media.md#outil-remove_episode_rewatch) | Retirer un revisionnage d’épisode (expérimental). |
+| [`resolve_episode`](outils/preversion-media.md#outil-resolve_episode) | Résoudre un identifiant externe d’épisode (expérimental). |
 | [`search_library`](outils/consultation.md#outil-search_library) | Chercher par titre ou identifiant externe. |
 | [`get_library`](outils/consultation.md#outil-get_library) | Lire la bibliothèque. |
 | [`get_library_entry`](outils/consultation.md#outil-get_library_entry) | Lire une œuvre et sa note. |

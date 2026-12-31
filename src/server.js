@@ -9,6 +9,7 @@ import { createModifyListItemsRegistration } from './modify-list-items.js';
 import { createCreateListRegistration } from './create-list.js';
 import { registerGetAnalytics } from './get-analytics.js';
 import { registerGetCalendar } from './get-calendar.js';
+import { createMediaPreviewRegistration } from './media-preview.js';
 import { registerGetChanges } from './get-changes.js';
 import { registerGetHistory } from './get-history.js';
 import { registerGetLibrary } from './get-library.js';
@@ -58,6 +59,9 @@ export function createServerFactory(token, env = process.env, { approvalState, f
   let draining = false;
   const client = createRefractClient({ credentials, budgets, fetchImpl });
   const approvalStorage = approvalState || env.MCP_APPROVAL_STATE_DIR ? { state: approvalState, dir: env.MCP_APPROVAL_STATE_DIR, secret: createHash('sha256').update(JSON.stringify([credentials.stableSecret, env.MCP_HTTP_TOKEN ?? null, 'https://getrefract.app/v1'])).digest() } : undefined;
+  const mediaPreview = env.MCP_EXPERIMENTAL_MEDIA;
+  const mediaPreviewWrites = env.MCP_EXPERIMENTAL_MEDIA_WRITES;
+  const registerMediaPreview = createMediaPreviewRegistration(client, approvalStorage);
   const registerLogWatch = createLogWatchRegistration(client, approvalStorage, env);
   const registerReorderList = createReorderListRegistration(client, approvalStorage);
   const registerCreateList = createCreateListRegistration(client, approvalStorage);
@@ -76,7 +80,12 @@ export function createServerFactory(token, env = process.env, { approvalState, f
     if (!principal) return { policy, audit };
     const log = createAuditLogger({ enabled: logAudit, tokens: () => [...secrets(), principal.token], write: writeAudit });
     return {
-      policy: createAccessPolicy({ MCP_TOOL_PROFILE: principal.profile, MCP_EXPORT_DATASETS: principal.exportDatasets }),
+      policy: createAccessPolicy({
+        MCP_TOOL_PROFILE: principal.profile,
+        MCP_EXPORT_DATASETS: principal.exportDatasets,
+        MCP_EXPERIMENTAL_MEDIA: mediaPreview,
+        MCP_EXPERIMENTAL_MEDIA_WRITES: mediaPreviewWrites,
+      }),
       audit: event => log({ ...event, client: principal.label }),
     };
   }
@@ -114,6 +123,7 @@ export function createServerFactory(token, env = process.env, { approvalState, f
     const server = createPolicyRegistrar(mcpServer, policy, budgets, outputs, audit);
     registerGetProfile(server, client);
     registerSearchLibrary(server, client);
+    registerMediaPreview(server, context);
     registerGetLibrary(server, client);
     registerGetLibraryEntry(server, client);
     registerGetHistory(server, client);

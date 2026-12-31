@@ -1,10 +1,24 @@
 import { performance } from 'node:perf_hooks';
 import { auditMetadata } from './audit-metadata.js';
 import { t } from './language.js';
+import { clearsResumePosition } from './refract-client.js';
 
 // This deployment policy restricts the single configured Refract principal.
 // It neither grants Refract scopes nor replaces the tools' approval forms.
+const mediaPreviewKinds = {
+  get_favorites: 'read',
+  add_favorite: 'write',
+  remove_favorite: 'remove',
+  get_resume_positions: 'read',
+  set_resume_position: 'write',
+  clear_resume_position: 'remove',
+  get_rewatches: 'read',
+  log_episode_rewatch: 'write',
+  remove_episode_rewatch: 'remove',
+  resolve_episode: 'write',
+};
 const toolKinds = Object.freeze({
+  ...mediaPreviewKinds,
   get_profile: 'read', search_library: 'read', get_library: 'read', get_library_entry: 'read',
   get_history: 'read', get_ratings: 'read', get_up_next: 'read', get_watchlist: 'read',
   get_stats: 'read', get_analytics: 'read', get_calendar: 'read', get_lists: 'read',
@@ -16,6 +30,16 @@ const toolKinds = Object.freeze({
 });
 const titles = Object.freeze({
   get_profile: t('View the Refract profile', 'Consulter le profil Refract'),
+  get_favorites: t("Experimental · View favorites", "Expérimental · Consulter les favoris"),
+  add_favorite: t("Experimental · Add a favorite", "Expérimental · Ajouter un favori"),
+  remove_favorite: t("Experimental · Remove a favorite", "Expérimental · Retirer un favori"),
+  get_resume_positions: t("Experimental · View resume positions", "Expérimental · Consulter les positions de reprise"),
+  set_resume_position: t("Experimental · Set a resume position", "Expérimental · Définir une position de reprise"),
+  clear_resume_position: t("Experimental · Clear a resume position", "Expérimental · Effacer une position de reprise"),
+  get_rewatches: t("Experimental · View rewatches", "Expérimental · Consulter les revisionnages"),
+  log_episode_rewatch: t("Experimental · Log an episode rewatch", "Expérimental · Enregistrer un revisionnage d’épisode"),
+  remove_episode_rewatch: t("Experimental · Remove an episode rewatch", "Expérimental · Retirer un revisionnage d’épisode"),
+  resolve_episode: t("Experimental · Resolve an episode identifier", "Expérimental · Résoudre un identifiant d’épisode"),
   search_library: t('Search the library', 'Rechercher dans la bibliothèque'),
   get_library: t('View the library', 'Consulter la bibliothèque'),
   get_library_entry: t('View a title', 'Consulter une œuvre'),
@@ -53,6 +77,8 @@ function denied() {
 
 export function createAccessPolicy(env = process.env) {
   const profile = env.MCP_TOOL_PROFILE ?? 'read-only';
+  const preview = env.MCP_EXPERIMENTAL_MEDIA === 'true';
+  const previewWrites = preview && env.MCP_EXPERIMENTAL_MEDIA_WRITES === 'true';
   if (!profiles.includes(profile)) {
     throw new Error(t('MCP_TOOL_PROFILE must be full, read-only or read-write.', 'MCP_TOOL_PROFILE doit valoir full, read-only ou read-write.'));
   }
@@ -69,6 +95,7 @@ export function createAccessPolicy(env = process.env) {
   const exports = new Set(allowedDatasets);
   function isVisible(name) {
     const kind = toolKinds[name];
+    if (Object.hasOwn(mediaPreviewKinds, name) && !(kind === "read" ? preview : previewWrites)) return false;
     if (kind === 'export') return exports.size > 0;
     if (kind === 'read') return true;
     if (kind === 'write') return profile !== 'read-only';
@@ -84,6 +111,7 @@ export function createAccessPolicy(env = process.env) {
       if (profile === 'read-only' && name === 'search_library' && args.id_type !== undefined) return false;
       if (name === 'export_data') return exports.has(args.dataset ?? 'library');
       if (profile === 'read-write') {
+        if (name === 'set_resume_position' && clearsResumePosition(args.position_seconds, args.duration_seconds)) return false;
         if ((name === 'set_watchlist' || name === 'modify_list_items') && args.action === 'remove') return false;
         if (name === 'update_list' && args.description === null) return false;
       }

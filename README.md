@@ -77,6 +77,16 @@ The server answers in English by default. Set [`MCP_LANGUAGE=fr`](docs/configura
 | Tool | Use |
 | --- | --- |
 | [`get_profile`](docs/tools/browse.md#get_profile) | View the Refract member and credential scopes. |
+| [`get_favorites`](docs/tools/media-preview.md#get_favorites) | Read favorites (experimental). |
+| [`add_favorite`](docs/tools/media-preview.md#add_favorite) | Add a favorite (experimental). |
+| [`remove_favorite`](docs/tools/media-preview.md#remove_favorite) | Remove a favorite (experimental). |
+| [`get_resume_positions`](docs/tools/media-preview.md#get_resume_positions) | Read resume positions (experimental). |
+| [`set_resume_position`](docs/tools/media-preview.md#set_resume_position) | Set a resume position (experimental). |
+| [`clear_resume_position`](docs/tools/media-preview.md#clear_resume_position) | Clear a resume position (experimental). |
+| [`get_rewatches`](docs/tools/media-preview.md#get_rewatches) | Read rewatches (experimental). |
+| [`log_episode_rewatch`](docs/tools/media-preview.md#log_episode_rewatch) | Log an episode rewatch (experimental). |
+| [`remove_episode_rewatch`](docs/tools/media-preview.md#remove_episode_rewatch) | Remove an episode rewatch (experimental). |
+| [`resolve_episode`](docs/tools/media-preview.md#resolve_episode) | Resolve an external episode ID (experimental). |
 | [`search_library`](docs/tools/browse.md#search_library) | Find a title by name or external ID. |
 | [`get_library`](docs/tools/browse.md#get_library) | Read the library. |
 | [`get_library_entry`](docs/tools/browse.md#get_library_entry) | Read one title and its rating. |
